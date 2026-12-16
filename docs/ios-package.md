@@ -1,0 +1,199 @@
+# iOS 安装包（TestFlight 内测）
+
+糯米机的 iOS 原生包：用 Capacitor 把网页应用装进 WKWebView，通过 TestFlight 公开链接分发，链接发在 Discord 社区里。这份文档记录这个包**和网页版、安卓包不一样的地方，以及每处为什么这样定**。改 iOS 构建、给 iOS 包增减功能、或提审前核对时先读。
+
+状态：2026-12-02 通过 TestFlight 外部测试审核，开放测试中。
+
+- 年龄只靠首次启动确认页的自行确认（见下文「首次启动确认页」），不另做人工核验。出现合规问题时，处理方式是关闭 TestFlight 测试通道。
+- TestFlight 的每个构建 90 天后过期，已安装的会打不开，要在过期前上传新构建。
+
+## 代码与构建
+
+- 和网页版、安卓包同一分支、同一套源码。平台差异靠构建时变量和运行时平台判断处理，不另开分支。
+- 打包命令是 `pnpm build:ios`：下载 Live2D 核心库、以 `VITE_NATIVE_TARGET=ios` 构建网页部分、同步进 `ios/` 工程，之后在 Xcode 里签名归档。这个变量同时关掉安卓专用的原生推送通道。
+- 代码里用 [`utils/iosPackage.ts`](../utils/iosPackage.ts) 的 `packageHas(功能名)` 判断这份构建带不带某个功能。判断放在「功能是否生效」处：从网页版导入的备份可能带着已开启的配置，在 iOS 包里同样不生效，数据原样保留。
+- iOS 包从 dev / master 构建。安卓「同包内置 canary」那套构建变量（`SULLY_ANDROID_DUAL_CHANNEL`）不用于 iOS：审核后可切换到另一套前端属于审核指南 2.3.1 / 2.5.2 禁止的隐藏功能。
+- `ios/` 原生工程提交进仓库。Xcode 工程不含签名证书，原生改动需要有记录。
+- 只支持 iPhone（Xcode 的 `TARGETED_DEVICE_FAMILY` 为 `1`，主 App 和通知服务扩展一致）。界面按手机竖屏设计，没有在 iPad 上验证过；声明支持 iPad 时审核可能拿 iPad 测。iPad 上仍能以 iPhone 兼容模式安装运行。适配 iPad 的计划见 [`plans/apple-platforms-roadmap.md`](../plans/apple-platforms-roadmap.md)。
+- 图标用 `assets/icon.png` 的粉色水母，缩成 1024 并去掉透明通道；启动图是米白底、水母居中。两者替换了 Capacitor 生成工程时自带的蓝色十字，`utils/iosPackageShell.test.ts` 防止换回默认图。
+- 主屏显示名用「糯米机」，不带「OS」字样（审核指南 5.2.5 不允许让人误以为是系统组件）。
+- 应用包名 `com.friedsully.os`，只写在 Xcode 工程里。`capacitor.config.json` 的 `appId` 是沿用下来的壳标识，不与 iOS 包名混用。
+- 设置页底部的版本卡在 iOS 包里写平台「iOS TF」和苹果构建号（Xcode 的 `MARKETING_VERSION` 与 `CURRENT_PROJECT_VERSION`，每次上传 TestFlight 要把构建号加一），不显示离线缓存那行，也不查询、不上报 Service Worker 版本：WKWebView 没有 Service Worker。目前只走 TestFlight 分发，Xcode 直装的开发包同样显示「iOS TF」。
+
+## 安装包里不加载包外代码
+
+审核指南 2.5.2 要求应用自包含，不下载、不执行会改变功能的代码。对应到这个仓库：
+
+| 项目 | 做法 |
+|---|---|
+| KaTeX、html2canvas | 作为依赖打进包，不从 CDN 取 |
+| Live2D Cubism Core | 构建 iOS 包时下载到 `public/vendor/`，随包分发，不提交进仓库 |
+| 使用统计 | 原生包直接向统计服务发送事件，不加载远程统计脚本 |
+| 高德地点查询 | 直接请求 JSON 接口，不使用返回脚本的 callback 方式 |
+| 网页更新、canary 切换 | 原生包里不启用 |
+
+Live2D 的处理依据是 Live2D Proprietary Software License Agreement 第 5 条：Redistributable Code 可以随作品分发给最终用户，但须原样分发，且不得置于要求公开源码的许可之下。所以它能进安装包，不能进仓库；用户协议里要有一句不得提取、再分发该组件（5.2.2）。
+
+AI 生成的 HTML 卡片、协同工作作品、美化装扮、桌面的自制模板组件都是不可执行的内容（卡片和模板组件的 iframe 不带 `allow-scripts`，作品与装扮只有样式和数据），不在此限。协同工作里唯一带代码的作品是「App 制作」：这个制作器在 iOS 包里不出现，备份恢复来的这类作品只能看静态预览、装不了。模板组件的沙盒为什么永远不开脚本权限，见 [`launcher-widgets.md`](./launcher-widgets.md) 的「安全模型」。
+
+## iOS 包不带的功能
+
+| 功能 | 原因 |
+|---|---|
+| 哔哔的微博接入 | 同上；哔哔本体保留 |
+| 美化投稿 | 投稿有作者账号，但没有删除账号的途径（5.1.1(v)）；凭码领取与装扮库浏览保留，装扮库补举报入口 |
+| 打赏入口（赞赏码） | 给开发者的打赏须走应用内购买（3.1.1） |
+| 主屏图标编辑器 | 注入网页图标对原生应用无效 |
+| 应用管理与自定义 App | 用户导入的 App 包是包外代码，装上就会执行，不符合 2.5.2 |
+
+这些功能在网页版和安卓包里不受影响。
+
+各项的闸落在哪里：
+
+- 小红书没有统一的启用判断，闸在配置的来源处：`gateXhsForPackage`（`utils/xhsMcpConfig.ts`）让界面、提示词、聊天工具和云端快照读到的小红书配置一律是关闭，存储和备份导出用原值。新增直接读 `os_realtime_config` 的地方也要过这道闸。
+- 微博、美化投稿的闸在各自的请求出口和「是否已接入」的判定处。
+- 自定义 App（[`custom-apps.md`](./custom-apps.md)）的闸落在每个入口和安装处：应用管理不进内置 App 清单；`isAppInPackage`（`constants.tsx`）让 `openApp` 打不开应用管理和运行页，`openCustomApp`、`openAppManager` 一开头就返回；`installCustomApp` 直接拒装；桌面不画 `capp:` 图标；启动时不出「上次没有正常退出」的提示；冷启动快照不报安装数。从网页版备份恢复来的 App 和它们的数据照常留在库里、照常进出备份，桌面上的格子按「数据往返无损」原样写回。运行库和渲染器仍在包里，但没有入口能走到它们，判断放在「是否生效」处，构建时不另外剔除。`utils/customAppsPackageGate.test.ts` 钉住。
+- 公开装扮库的举报入口见 [`beauty-share.md`](./beauty-share.md)。读者给作者的留言（Repo）经人工审核后才转交，iOS 包保留。
+
+### 内置剧情预设
+
+内置剧情预设「夜班放映室」在 iOS 包里保留全部条目，只把相处场景的镜头轴默认放在 M0（含蓄，关键处切镜）；网页版和安卓包默认 M1。
+
+- 预设里接触轴管日常身体距离，余波轴管事后留痕，只有镜头轴决定相处场面写到多细。审核包的默认内容不宜带「把场面完整写出来」的指令（审核指南 1.1），所以只收这一轴的默认值。
+- M1、M2 两档照常保留。内置预设只读，复制一份后在自己的预设里开关条目即可换档。
+- 已保存的剧情带着自己的预设快照，从网页版导入的剧情和用户自己的预设原样使用，不经过这道默认值。
+- 实现是 `tightenNightScreeningForIosPackage`（`utils/storyTheater.ts`），按条目 id 改默认。预设正文更新后镜头轴的 id 或档位有变化，`utils/storyTheaterIos.test.ts` 会挂，两处一起改。
+
+### 数据往返无损
+
+用户把数据从网页版迁到 iOS 包，在 iOS 包里正常用一段时间，再导回网页版，这些功能的数据要和迁过来时一样：不清掉、不改写、不标记结束、不重排、不截断。iOS 包里只是没有入口、不生效。
+
+做法是读的时候在内存里做一份视图，写的时候以存储里的原值为底，只合并用户这次真正改动的部分，看不到的条目原位保留。不靠「iOS 包里不让保存」来回避。闸在网页版和安卓包里走原来的代码路径。
+
+| 数据 | 保存时怎么保留 | 实现 |
+|---|---|---|
+| 桌面图标顺序 | 小红书两个 App、应用管理和自定义 App 留在存储顺序里原来的格子上 | `launcherOrderForSave`（`utils/packageHiddenEntries.ts`） |
+| 桌面坐标布局 | 小红书两个 App、应用管理和自定义 App 带着原来的页号和格子写回存储，回到网页版优先占回原位 | `mergeLayoutForSave`（`utils/launcherLayout.ts`） |
+| 悬浮球快捷导航 | 只写改动的那一格，其余格子按存储原值写回 | `setNavigationBallSlot`（`utils/navigationBall.ts`） |
+| 哔哔接话任务 | 挂在微博帖子上的任务不因「帖子看不到」被标记结束 | `prepareFriendFeedEmotionTask`（`utils/friendFeedEmotion.ts`） |
+| 实时感知里的小红书配置 | 保存时不写这两项；存储与备份导出用原值 | `gateXhsForPackage`、`updateRealtimeConfig` |
+
+从没保存过桌面顺序的用户，在 iOS 包里第一次重排后，小红书两个 App 回到网页版时排在末尾：存储里本来就没有它们的位置可以保留。桌面坐标布局同理，第一次在 iOS 包里整理桌面时存储里还没有它们的坐标，回到网页版后它们补到从第一页起的第一个空位。
+
+新增「按这份构建过滤列表再保存」或「看不到就当失效清理」的代码时按同样的方式处理，并在 `utils/iosPackageRoundTrip.test.ts` 或对应功能的 iOS 测试里加一条往返用例。
+
+麦当劳与瑞幸点单已下线：网页版与 iOS 安装包均不再提供该入口，旧消息里的点单卡片仍可只读展示。
+
+## 官方包识别
+
+安卓靠核对安装包签名证书，iOS 对应核对「开发者团队编号 + 应用包名」，由一个原生插件读出后与代码里登记的官方值比对。自行构建或重新签名的包团队编号不同，照常显示来源提示；官方包不显示。原生插件是 `ios/App/App/AppIdentityPlugin.swift`，团队编号取自钥匙串默认访问组的前缀，随实际签名变化。官方团队编号登记在 `utils/deploymentSource.ts`，是在真机上由这个插件读出来核对过的值。
+
+官方 iOS 包可以用官方中转（「大陆连接优化」）。中转服务端按请求来源放行（`infra/amsg-relay/relay.py` 的 `ALLOWED_ORIGINS`），名单里有 iOS 安装包的来源 `capacitor://localhost`；重新签名的包来源相同，服务端分不出来，由客户端按团队编号挡下。
+
+中转令牌对应 Discord 账号，中转按账号记每日流量，所以隐私清单和后台的隐私标签申报「用户 ID」：关联身份、不用于跟踪、用途为 App 功能。按账号记的流量字节数和请求次数只用于限额，不描述用户在 App 里做了什么，不另报「使用数据」；「其他使用数据」那一项已按使用统计申报为不关联身份，改成关联会让标签误称统计数据关联身份。
+
+## 使用统计
+
+原生包（iOS 与安卓）参与使用统计，见 [`analytics.md`](./analytics.md)。只有被识别为官方包的才上报：统计地址随 `.env.capacitor` 提交在仓库里，自行构建的包不应把数据发到官方统计。首次上报前向用户展示一次告知弹窗。页面打开耗时不在原生包里上报，安装包从本机读页面，和网页版不可比。苹果后台的隐私标签与隐私清单一致，统计申报三类，都不关联身份、不用于跟踪、用途为分析：产品交互、其他使用数据、粗略位置（统计服务器按截短后的 IP 记到国家或地区）。隐私政策写明。
+
+## 提审需要的材料
+
+- 应用内可打开的隐私政策与用户协议，以及后台填写的网址。隐私政策的事实依据是 [`data-flows.md`](./data-flows.md)。
+- `Info.plist` 权限用途说明五条：相机、麦克风、语音识别、使用期间定位、存入相册。从相册选图走系统选择器，不申请读相册；定位只申请使用期间。
+- 开发区域与本地化只声明简体中文。应用进程里的系统界面跟这个声明走，显示中文：网页里长按出现的拷贝菜单、文件输入框弹出的「照片图库 / 选取文件」菜单。由系统另起进程画的界面跟手机的系统语言走：权限弹窗的标题和按钮、分享面板、文件选择器；用途说明是我们写的，始终是中文。网页里的 `navigator.language` 和不写地区的日期、数字格式也跟系统语言走，不跟这个声明。（模拟器把系统语言设为日语时实测）
+- 隐私清单 `ios/App/App/PrivacyInfo.xcprivacy`：收集的数据见「使用统计」和「官方包识别」里的官方中转；需要申报理由的系统接口只有文件时间戳（`C617.1`，来自 `@capacitor/filesystem`，该插件没有自带清单）。新增 Capacitor 插件时重新核对这几类接口。读者给作者的留言（Repo）符合苹果的可选披露条件（不常用、非主要功能、表单显示用户自己填的署名、每次提交都要勾选同意），不申报；这几个条件有变化就改为申报「其他用户内容」。
+- 出口合规：`Info.plist` 里 `ITSAppUsesNonExemptEncryption` 为 `false`，上传构建后不用再答加密问卷。安装包里的 pdf.js 和 zip.js 各带一份用 JavaScript 实现的标准加密算法（打开加密 PDF、WinZip AES），属于「系统之外的业界标准算法」这一档；按苹果的要求，这一档只有在法国区 App Store 上架时才需要提交法国的加密声明。应用目前只走 TestFlight 内测，所以不需要材料。将来若在 App Store 上架，且上架地区包含法国，先补这份声明，再决定这个键是否还能保持 `false`。
+- 审核演示入口：应用需要用户自带模型接口，审核人员无法自备。「设置 → API 配置 → 对话」里的「演示模式」用随包的假模型在本机给出固定回复，不联网，实现与取舍见 [`fake-llm.md`](./fake-llm.md#应用内演示模式)。它是所有还没接模型的用户都看得到的普通入口，位置在提审备注里写明。
+- 通知权限在用到时申请，不在启动时申请：角色约好稍后发消息、要排本地通知时才问（`utils/chatParser.ts`）。
+
+## 推送
+
+iOS 的 WKWebView 没有 Service Worker 和 Web Push，iOS 包的主动消息通知走苹果的原生推送（APNs）：用户自己的 Worker 把通知加密后发给官方的转发点，转发点用开发者账号的推送密钥交给 APNs，手机上的通知服务扩展解密后显示。转发点和苹果只经手密文。链路、取舍、转发点的部署与待验证项见 [`ios-native-push.md`](./ios-native-push.md)。
+
+- 原生推送是默认，iOS 15 及以上通知显示角色头像（头像存在本机，不经过推送）。Bark 等第三方推送 App 仍可选，由用户自己的 Worker 发给对应服务器，正文不加密。
+- 仓库里的 `utils/nativeAmsgPush.ts` 按 FCM 编写，属于安卓的私有构建；FCM 需要设备连接谷歌服务，iOS 构建关掉了这条（`VITE_AMSG_NATIVE_PUSH=false`）。
+
+## 状态栏与键盘
+
+iOS 包按 iOS 全屏 PWA 处理：`isIOSStandaloneWebApp()`（`utils/iosStandalone.ts`）在 iOS 包里恒为真。两者都常驻系统状态栏、没有地址栏，安全区、键盘避让、应用自带状态栏的默认显隐共用一套逻辑；WKWebView 不报 `display-mode: standalone`，所以按构建认。
+
+- **状态栏用系统的**。应用自带的时间电量条默认隐藏，用户在外观里显式选过的照旧。系统状态栏的字色不设置，由系统按底下的颜色自动切换（iOS 26 模拟器上深色底显示白字、浅色底显示黑字）。启动时隐藏系统状态栏、改字色那几步只在安卓包里做；`setOverlaysWebView` 在 iOS 上没有实现，调用会抛错。
+- **键盘弹出时整个网页窗口缩短**：`capacitor.config.json` 的 `Keyboard.resize` 是 `native`（这个选项只对 iOS 生效）。`body` 模式只改 body 的高度，会被样式里的 `min-height` 撑回去，网页可视区也不变矮，输入框整个压在键盘下面。`native` 模式下可视区跟着变矮，全屏 PWA 的「应用高度跟随可视区」直接生效。
+- **键盘浅色、窗口底色白色**：网页声明的配色方案是浅色，Safari 里键盘因此是浅色，`Keyboard.style` 也写 `light`，两边一致（这个选项也只对 iOS 生效）。WebView 缩短后，键盘底部地球仪和麦克风那一排是半透明的，透出来的是原生窗口的底色；窗口默认没有底色、显示成黑色，第三方输入法下尤其明显，所以在 `AppDelegate` 里把窗口底色设成白色。
+- 回归守卫在 `utils/iosPackageShell.test.ts`。
+
+## WebKit 残留的临时文件
+
+网页每次用 `createWritable()` 往私有文件区（OPFS）写文件，WebKit 都先在 App 的 `tmp/com.apple.WebKit.Networking/` 下写一份同样大小的 `FileSystemWritableStream*` 副本。写完关闭、连正式文件也删掉以后，这份副本仍然留着。文件选择器选中的文件也会被拷到 `tmp/WKFileUploadPanel-*`，用完同样不删。2026-12 真机实测：这些文件放了 3 天、经过多次冷启动都还在，系统也没有清理，计入设置里的「文稿与数据」。备份导出、云端下载都会写 OPFS，所以每做一次就多占一份和备份一样大的空间。
+
+网页碰不到 `tmp`，所以由 `AppDelegate` 在冷启动时删掉这两类文件。这个时候页面还没开始运行，不会有正在写的流，也不会有正在读的选中文件。从后台切回前台不清，残留留到下次冷启动。回归守卫在 `utils/iosPackageShell.test.ts`。
+
+App 容器里有哪些文件、各多大，可以用 `xcrun devicectl device info files --device <设备> --domain-type appDataContainer --domain-identifier com.friedsully.os` 查看。TestFlight 装的包也能列出来，不需要装开发版。
+
+## 自动备份与「文件」App
+
+iOS 包定期把整合备份写进 `Documents/自动备份`，只留最近几份，细节见 [`auto-backup.md`](./auto-backup.md)。
+
+- `Info.plist` 打开了 `UIFileSharingEnabled` 和 `LSSupportsOpeningDocumentsInPlace`，`Documents` 出现在「文件」App 的 我的 iPhone › 糯米机 里，用户可以直接拷走或在导入时选中。
+- 原生插件 `ios/App/App/AutoBackupPlugin.swift`（页面里叫 `AutoBackup`，在 `MainViewController.swift` 注册）提供可用空间、建文件夹并排除出 iCloud 设备备份、`beginBackgroundTask` 续时三样；写文件用 `@capacitor/filesystem`。
+- 网页数据（IndexedDB 等）在 WKWebView 里拿不到持久化许可，存储用量面板和存储空间组件里原来的「持久化许可」在 iOS 包里换成自动备份的状态。
+
+## 后台音频
+
+`Info.plist` 的 `UIBackgroundModes` 仍保留 `audio`：语音消息与通话音频在锁屏后不被系统立刻掐断。音乐 App 已下线，这里不再涉及本地曲库的后台续播，原生侧依旧不设置 `AVAudioSession` 的类别。
+
+## 震动
+
+iPhone 的网页内核不支持 `navigator.vibrate`。iOS 包启动时把它接到原生触感（`utils/iosHaptics.ts` 与 `ios/App/App/NativeHapticsPlugin.swift`），页面里照旧调用 `navigator.vibrate`。手机马达只能「敲一下」，振动模式里每段「震」换成一下触感，按时长分轻、中、重，停顿照原样排开。用户在系统设置里关了「系统触感」时不震。
+
+## 调试工具
+
+设置「关于」里有一行「调试工具」，点「打开」调出调试面板，只在 iOS 安装包里显示。打开后只在这次运行有效，重启 App 收起。iOS 包不认网页版「连点版本号 5 下」的手势：审核指南 2.3.1(a) 不允许隐藏、未写明的功能，入口要看得见，并在提审备注里写明位置。面板只有本机的诊断开关、日志记录和假模型切换，不下载代码，也不会让上文停用的功能生效。
+
+## 首次启动确认页
+
+实现与判定规则见 [`legal-consent.md`](./legal-consent.md)。
+
+新安装的用户在所有平台上看到：成年确认、隐私政策与用户协议、对话对象是 AI、聊天内容发往用户自己配置的服务商。已有用户不重新确认。
+
+内置角色 Sully 的人设不暗示背后有真人操作，与这一页的「对话对象是 AI」保持一致。
+
+## 使用过程中的提示
+
+前三项只在 iOS 安装包里生效，网页版和安卓包不带，实现见 [`in-use-notices.md`](./in-use-notices.md)。
+
+- **AI 标识**：内置聊天主题的输入框占位文字写明对方是 AI。它常驻可见，又不出现在气泡上，截图里不显眼。用户自己导入的美化可以改掉输入框外观，那是用户的选择。
+- **自伤求助信息**：只在本机匹配用户自己发出的、明确表达自伤意图的说法，口头禅不算。命中后在聊天记录之外显示一张可关闭的求助卡片，不进聊天记录、不发给模型、不上报。不交给模型判断，是为了结果确定，也不往角色提示词里加东西。
+- **连续使用提醒**：连续使用每满 2 小时弹窗提醒一次，默认开启，设置里可以关。依据是《人工智能拟人化互动服务管理暂行办法》第十八条；用弹窗是因为点掉即消失，不在聊天记录里留痕。
+- **反馈与联系方式**：设置里的反馈入口、隐私政策和用户协议统一写 `legal@yukine.cc`，运营方署名「糯米机开发组」。
+
+## 屏幕使用时间与健康数据
+
+计划中的两项系统能力：角色锁住用户选定的 App，以及读取睡眠、步数等健康数据。方案、要申请的权限与包名、用途说明草稿和隐私约束见 [`ios-screen-time-health.md`](./ios-screen-time-health.md)。
+
+其他原生能力（小组件、闹钟、灵动岛、来电等）和更多设备（iPad、Mac、Apple Watch）的后续方向记在 [`plans/apple-platforms-roadmap.md`](../plans/apple-platforms-roadmap.md)。
+
+## 模型请求的跨域
+
+iOS 包不接原生网络通道，模型请求和网页版一样直接从网页发。
+
+页面来源是 `capacitor://localhost`。在同一台模拟器里，用 iOS 包和 Safari 里的普通 https 网页对 15 家常见服务商（OpenAI、Anthropic、DeepSeek、Gemini、OpenRouter、硅基流动、Moonshot、通义、智谱、xAI、Groq、Mistral、火山方舟、MiniMax、Together）各发模型列表和对话请求，结果逐项一致；服务端对两种来源的预检和响应头也相同。两边一起失败的几项，是服务商在 401 报错里不带跨域头，带有效 Key 时不受影响。
+
+只按来源放行的服务（例如官方中转，见上文「官方包识别」）会挡掉 iOS 包，这类要在服务端名单里加上 `capacitor://localhost`。`CapacitorHttp` 在 iOS 上可用，将来真需要原生通道时可以直接接。
+
+## 真机验证清单
+
+模拟器（iOS 26.4）上已经确认：自动备份写出、改名、保留份数和「文件」可见的标记（见 [`auto-backup.md`](./auto-backup.md)）、复制按钮、首启确认页与告知弹窗、演示模式聊天、备份导出拉起分享面板、本地音频的文件选择器、麦克风 / 语音识别 / 定位三条用途说明的显示、模型服务商的跨域（见上文）、系统界面语言（见「提审需要的材料」）、键盘弹出与收起时的布局。
+
+还要装到真机上确认的：
+
+- 键盘：真机上的键盘动画、切换输入法、收起后高度是否完全恢复
+- 相机的权限弹窗与拍照（模拟器直接放行，不弹授权）；语音识别的实际转写
+- 大备份导出的内存与配额。导出文件写在 `Library/Caches`，分享完成或取消后都不删除，下次同名导出覆盖
+- 聊天图片保存、长按图片「存储图像」、分享面板里的存图是否正常弹出相册授权
+- 本地音频：大文件的存储配额
+- 换一个团队重新签名后是否判为非官方
+- 上传 TestFlight 后后台有没有隐私清单或推送权限相关的警告邮件
+- 原生推送整条链路，清单见 [`ios-native-push.md`](./ios-native-push.md#还没验证的)
+- 装扮库举报入口的复制按钮与邮件链接
+- 自动备份，清单见 [`auto-backup.md`](./auto-backup.md#还没在真机上验证的)

@@ -1,0 +1,101 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+.npm-cache
+dist
+dist-ssr
+*.local
+
+references/*
+
+# build artifact — `pnpm run build:workers` 原样复制过来的，与源文件逐字节相同；
+# 提交的那份在 worker/amsg/deno-proxy.ts
+public/amsg-deno-proxy.ts
+
+# build artifact — 每次 `pnpm run build` 都会重新打，跟着提交只会让跑完构建的人
+# 平白多一条 diff。提交的那份在 worker/amsg/worker.bundle.js（wrangler.toml 的
+# main 指着它，手动 wrangler deploy 要用）。
+#
+# 发布链路都会自己生成，不会因为仓库里没有它就少东西：
+#   - GitHub Pages：deploy-pages.yml 跑 `pnpm run build`
+#   - Netlify：本地构建后上传 dist
+#   - 用户自部署的 worker 仓库：sync-workers-repo.yml 跑 `pnpm build:workers`
+public/amsg-worker.bundle.js
+
+# Live2D Cubism Core：许可证允许随安装包分发、不允许进仓库。
+# 用 `node scripts/fetch-live2d-core.mjs` 取，说明见 public/vendor/README.md。
+/public/vendor/live2dcubismcore.min.js
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# xiaohongshu-skills (cloned dependency)
+xiaohongshu-skills/
+
+# wrangler 本地开发：.dev.vars 装的是 worker secrets（master key / VAPID 私钥），
+# .wrangler/ 是本地 D1 数据与缓存，两样都不进仓库。
+**/.dev.vars
+**/.dev.vars.*
+!**/.dev.vars.example
+**/.wrangler/
+
+# git worktrees
+.worktrees/
+.claude/
+.codex/
+.pnpm-store/
+/.cache/retained-build-assets/
+
+# Local research downloads, QA builds/screenshots and temporary worktrees.
+/.tmp/
+
+# TIAO-Capacitor local Android toolchain and caches (D: only, never committed)
+.android-sdk/
+.gradle-user-home/
+
+/.cache/retained-build-assets-test/
+# Local workbenches, previews, QA and builds. Keep the shared 48-bone fitting reference.
+/output/*
+!/output/clothing-rebuild-0920/
+/output/clothing-rebuild-0920/*
+!/output/clothing-rebuild-0920/wardrobe-current-body.glb
+
+# Local Worker checks and generated artwork previews.
+/art/**/qa/**/state-*.json
+/art/**/*skill-qa/state-*.json
+/worker/beauty-share/output/
+/art/acid-orbit/preview.bundle.js
+/art/acid-orbit/preview.bundle.css
+/public/instant-worker.bundle.js
+
+# Private Halloween reference art and design packs must stay outside the repository.
+/art/halloween-2026/**/*.png
+/art/halloween-2026/**/*.jpg
+/art/halloween-2026/**/*.jpeg
+/art/halloween-2026/**/*.webp
+/art/halloween-2026/**/*.svg
+/art/halloween-2026/*.zip
+
+# Local development scratch files and unreleased 3D source/intermediate assets.
+/tmp/
+/art/halloween-2026/**/*.glb
+/art/pets/halloween-2026/**/*.glb
+/art/pets/halloween-2026/**/*.png
+/art/chibi/princess-carry-2026/**/*.png
+/art/photo-mode-2026/**/*.png
+/art/toon-style-2026/**/*.png

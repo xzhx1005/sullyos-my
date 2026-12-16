@@ -1,0 +1,352 @@
+# 出站数据流盘点
+
+这份文档列出应用里所有会离开用户设备的数据，按接收方分成三类：官方运营的后端、用户自己部署的后端、第三方服务。它是隐私政策的事实底稿，内容以代码为准，行号对应提交 `2d0b0491`。
+
+新增任何后端、出站请求、代理路由，或改变某条请求带的内容、留存方式时，同步更新这份文档。
+
+## 先交代的几件事
+
+- **官方主代理是默认值。** 很多功能经 `proxy.friedsully.com` 转发（`utils/proxyWorker.ts:25`）。用户可以在「设置 → 网络代理 (Worker)」换成自己部署的地址，换了之后这些流量不再经过官方。下文说「经官方代理」都指默认配置。
+- **部署形态影响路由。** `utils/staticWebDeployment.ts:1-8` 把 `friedsully.com`、`github.io`、`*.workers.dev` 和 `file:` 认作静态部署。官方网页版属于这一类，语音合成与识别在这里走官方主代理；只有 Vercel 这类带 serverless 的部署才走同源 `/api/*`。
+- **iOS 包。** `docs/ios-package.md` 列了 iOS 包不带的功能，各功能在自己的启用判定和请求出口处用 `utils/iosPackage.ts` 的 `packageHas()` 拦截。表中「iOS 包」一列写「不带」的，在 iOS 包里不发出对应请求；从网页版导入的相关配置和凭据留在本机，不使用。
+- **自定义 App 自己不发出站请求，调模型由宿主代发。** 用户在应用管理里装的第三方小应用，代码只在隔离框里的 Worker 中运行，内容策略禁止它联网。它调模型时，宿主用用户自己配置的对话 API（角色默认对话 API，否则全局）把请求发到用户选的模型服务，App 拿不到凭据；请求里是 App 给的提示词，以角色身份生成时再加上这个 App 已获授权范围内的角色数据（角色设定、世界书；用户资料和记忆要另有授权才带），聊天记录只有 App 自己读来放进提示词时才有。不挂 MCP 工具和联网搜索，不经官方后端。每次调用都要用户确认，除非用户在应用管理里关了逐次询问；次数有上限。它存的数据在主库里，跟着用户自己的备份走，见 [`custom-apps.md`](./custom-apps.md)。
+- **统计以外没有报错上报。** 仓库里没有 Sentry 之类的报错上报，报错只写本机日志。
+
+## 总表
+
+| 接收方 | 归属 | 用途 | 触发 | 带了什么 | 是否留存 | iOS 包 |
+|---|---|---|---|---|---|---|
+| `receipts.friedsully.com` | 官方 | 翻阅公开署名、认领 11 月投喂小票 | 打开或翻页仅送页码；提交查询时发送线索 | 实付金额、付款分钟与账单时区，或原始留言前两个字搭配实付金额、完整留言署名中的一项 | 月度索引保存在 Worker Secrets；查询不写库 | 不带 |
+| `proxy.friedsully.com` | 官方 | 语音、搜索、Notion、飞书、WebDAV、微博、小红书、链接展开、一键部署 | 用户开启对应功能 | 用户的各类凭据、文本、录音、备份文件、Cookie | 不落库；有边缘缓存；日志不带目标地址 | 保留；微博、小红书两路不带 |
+| `beauty.friedsully.com` | 官方 | 美化投稿、凭码领取、读者 Repo | 用户点 | 作者码和密码、作品、署名、联系说明、留言、设备 id 哈希、IP 哈希 | D1 与 R2；作品元数据不删 | 不带投稿；凭码领取、读者 Repo 保留 |
+| `beauty-library.friedsully.com` | 官方 | 公开装扮库 | 打开装扮库 | 不带用户数据 | 静态文件 | 保留 |
+| `amsg-relay.friedsully.com` | 官方 | 主动消息中转、一键部署中转 | 用户主动开启 | 经过的全部明文，含 API Key 和后端密钥 | 按 Discord 账号记每日流量，90 天 | 保留（仅官方包） |
+| `apns-relay.friedsully.com` | 官方 | iOS 包的系统通知转交 APNs | 用户在 iOS 包里开了系统推送，用户自己的 Worker 发推送时 | 设备令牌、加密后的通知（角色名与正文）、发送时间 | 不落库、不写日志；限流计数在 Cloudflare 边缘短暂保存 | 只有 iOS 包用 |
+| `stats.friedsully.com` | 官方 | 使用统计 | 默认开，先看告知弹窗 | 页面路径、事件枚举、屏幕、语言、UA、截断后的 IP | 服务器 35 天，网盘归档 12 个月 | 保留，直发 |
+| 静态站托管（Cloudflare、GitHub Pages 等） | 官方 | 加载网页 | 打开网页版 | 平台的普通访问记录 | 平台侧 | 安装包从本机读页面 |
+| `api/*` serverless | 仅 Vercel 类部署 | 语音合成与识别 | 该部署形态下用语音 | 用户 Key、文本、录音 | 函数日志里有部分文本 | 不适用 |
+| 用户自己的主动消息 Worker | 用户自部署 | 主动消息、即时对话、云端生成 | 填了 Worker 地址后默认每轮 | 完整提示词、聊天、图片、模型凭据、工具凭据、推送订阅 | 用户的 D1；部分无期限 | 保留，推送走 APNs 转发点 |
+| 用户自配 MCP 与其代理 | 用户自部署或第三方 | 工具调用 | 用户添加后 | 工具参数、用户的 token | 用户侧 | 保留 |
+| 用户填的模型、向量、Supabase、WebDAV、GitHub 地址 | 用户选择 | 对话生成、记忆、备份 | 用户配置后；自定义 App 调模型时经用户确认 | 聊天全文、记忆、备份文件、Key；自定义 App 的提示词和已授权的角色数据 | 服务商侧 | 保留（iOS 包没有自定义 App） |
+| 决策模型（默认 `generativelanguage.googleapis.com` 或 `openrouter.ai`，地址可改） | 第三方，用户配置 | 自习室填空题批改时复核同义答案；开着智能语境时判断每条私聊消息的语境；日常记忆整理时判断记忆之间的关联 | 用户配了决策模型，且对应用途开关开着（三项默认开，可在决策模型设置里逐项关掉）；交卷时有没精确对上的填空题（自习室填空题）／开着智能语境发私聊消息（聊天智能语境）／自动整理出新记忆（记忆关联） | 题目的题干、标准答案和用户答案；或最近几轮对话（当前用户轮和之前 6 条，用「用户 / 角色」标注，不带名字）；或新旧记忆的房间、心情和正文前 80 字；Key 在请求头 | 服务商侧；Gemini 免费额度的请求内容会被服务商用于改进产品 | 保留 |
+| 生图接口（OpenAI 兼容 `/images/edits`、`/images/generations`，地址由用户填写） | 第三方，用户配置 | 聊天里按语境生成一张图；哔哔本地动态按角色写的配图描述生成真实配图 | 用户在设置 → API 配置 → 生图里接入并开启，且角色在私聊回复里写出 `[[GEN_IMAGE: …]]`（合照或给用户拍照写 `[[GEN_IMAGE_WITH_USER: …]]`），或哔哔刷新本地动态后产生带 `imageCards` 的新帖 | 设置里的生图提示词（画风/构图）拼上角色写的画面描述；有参考图时走 `/images/edits`，带上本机读出的图片数据（角色人设里上传的那张；带用户的聊天画面再加上用户档案里上传的那张），没有参考图时只发文字走 `/images/generations`；Key 在请求头 | 服务商侧 | 保留 |
+| 语音服务商（ElevenLabs、Fish Audio、MiniMax、Replicate） | 第三方 | 合成、识别、作曲 | 用户配置后 | 文本、录音、Key | 服务商侧 | 保留 |
+| 地图（BigDataCloud、高德、Geoapify） | 第三方 | 把定位换成地名 | 用户开启真实定位后 | 设备坐标 | 服务商侧 | 保留 |
+| 天气、热搜、节日数据源 | 第三方 | 实时信息 | 用户开启后 | 城市名、平台名、国家代码 | 服务商侧 | 保留 |
+| `v1.apizero.cn` | 第三方 | 链接卡片的正文提取、视频解析 | 默认开，首次询问 | 用户分享的链接 | 服务商侧 | 保留 |
+| 推送服务（Web Push、APNs、FCM、Bark、WxPusher、MeoW） | 第三方 | 主动消息推送 | 用户开启推送后 | 消息正文（Web Push 与 APNs 加密，其余明文） | 服务商侧 | APNs（经官方转发点），Bark 等可选；Web Push 不可用 |
+| CDN、字体、图床 | 第三方 | 静态素材 | 默认 | IP、UA、Referer | 服务商侧 | 保留 |
+| Cloudflare API、GitHub raw | 第三方 | 一键部署、Worker 自动更新 | 用户一键部署后 | 用户的 CF Token 与后端密钥（经官方代理或中转） | 用户的 CF 账号 | 保留 |
+
+## 官方运营的后端
+
+### 打赏小票查询
+
+打开名单时从专用 Worker 按页读取最多 12 个展示署名及分页信息。查询表单把用户选择的线索放在 POST 请求体中，时间包含账单时区，无时间的查询也不提交时区。Worker Secrets 保存精确到分的金额、北京收款分钟、名单位置、原始署名、匿名小名和原始留言。导入忽略支付账号和所有交易单号。唯一命中才返回该笔留言和所在页署名。页面只在内存保留当前页和本次认领。Worker 关闭运行日志，响应禁止缓存，Cloudflare 边缘按来源 IP 短期限流。角色形象、选图和 PNG 在本机合成。详见 [打赏页](./sully-support.md)。
+
+### 主代理 `proxy.friedsully.com`
+
+线上 Worker 名为 `sully-n`（`docs/friend-feed-weibo.md:87`），代码在 `worker/index.js`。由 CI 的 `scripts/deploy-proxy-worker.mjs` 部署，部署时只替换脚本正文，面板上的环境变量、密钥、日志设置原样保留（`scripts/deploy-proxy-worker.mjs:3-11`、`:170-179`）。所以 `worker/wrangler.proxy.toml:6-7` 写的日志关闭不代表线上状态。
+
+整体行为：
+
+- 不鉴权、不限速。CORS 把请求的 Origin 原样回写，没有 Origin 时给 `*`（`worker/index.js:295-303`）。
+- 没有绑定 KV、D1、R2。用到的存储只有边缘缓存和 isolate 内存。
+- 全文件 8 处 console 输出，都不打凭据、请求体和目标地址。`/webdav`、`/github`、`/cf-api`、`/fetch-webpage` 只记路由、方法、上游状态码和正文长度；其余几处记的是回退原因和上游报错的文字。
+- 读三个可选环境变量作为运营方凭据兜底：`XHS_COOKIE`（`:2767`）、`RNOTE_API_KEY`（`:2241`、`:2292`）、`JINA_API_KEY`（`:3082`）。线上配没配，代码看不出。
+
+各路由（客户端什么时候调、带了什么、Worker 转给谁）：
+
+| 路由 | 客户端触发 | 带了什么 | 转给 | 留存 |
+|---|---|---|---|---|
+| `/elevenlabs/tts`、`/fishaudio/tts` | 官方网页版用语音合成；安卓或 iOS 包用 ElevenLabs 流式合成 | 要朗读的文本、voice_id、用户 Key | ElevenLabs、Fish Audio | 无 |
+| `/minimax/stt`、`/fishaudio/stt`、`/elevenlabs/stt` | 通话里选付费识别（安卓或 iOS 包与官方网页版都走这里） | 录音、用户 Key | 对应服务商 | 无 |
+| `/replicate/*` | 作曲 App 里用户点生成 | 歌词、风格、用户的 Replicate token | Replicate | 无 |
+| `/search`、`/news` | 开启联网搜索或新闻后 | 搜索词、用户的 Brave Key | Brave Search | 无 |
+| `/notion/*` | 开启 Notion 后 | 用户的 Notion token、数据库 id、日记和笔记内容 | Notion | 无 |
+| `/feishu/*` | 开启飞书后 | 请求体里有用户的 app_id 和 app_secret，加上表格记录 | 飞书开放平台 | 无 |
+| `/netease/*` 已随音乐 App 下线，Worker 路由保留但客户端不再调用 | — | — | — | — |
+| `/weibo`、`/weibo-image` | 旧版本客户端的扫码绑定与同步；当前哔哔已移除这些入口，不再调用 | 旧版本每次请求的 body 里带整个微博 Cookie 和 UID | 微博，只读 | 无 |
+| `/api/*` | 开启小红书后（默认地址就是这里） | 请求头里的小红书 Cookie、搜索词、评论、发帖内容和图片地址 | 小红书各接口；评论不全时把笔记 id 发给 rnote.dev | 评论边缘缓存 300 秒 |
+| `/expand-url`、`/fetch-webpage` | 聊天里发出带链接的消息（默认开，首次询问） | 用户分享的链接 | 链接本身；`/fetch-webpage` 先把完整链接发给 `r.jina.ai` | 无 |
+| `/webdav` | 网页版做 WebDAV 云备份或恢复 | 整份备份文件、WebDAV 用户名和密码 | 用户的 WebDAV 服务器 | 无 |
+| `/github` | 用户在风险提示后开启 GitHub 备份代理 | GitHub token、备份文件 | GitHub API | 无 |
+| `/cf-api` | 一键部署主动消息后端（没开中转或中转失败时） | 用户的 Cloudflare API Token；上传的 Worker 里带新生成的主密钥、VAPID 私钥、服务端令牌 | Cloudflare API | 无 |
+| `/amsg-bundle` | 一键部署 | 不带用户数据 | GitHub raw | 120 秒缓存 |
+
+代码位置：路由在 `worker/index.js:164-277`（微博）、`:897-1152` 与 `:4458-4562`（网易云，客户端已不再调用）、`:1163-2782`（小红书）、`:2785-2858`（WebDAV）、`:2868-2996`（一键部署）、`:3001-3131`（链接）、`:3136-3204`（GitHub）、`:3207-3408`（Notion、飞书）、`:4118-4374`（语音）、`:4564-4602`（搜索）。客户端调用处在 `utils/elevenLabsTts.ts:304-326`、`utils/elevenLabsStream.ts:85-88`、`utils/fishAudioTts.ts:322`、`utils/speechToText.ts:279-310`、`utils/realtimeFetchCore.ts:80-89`、`:149-155`、`:405-410`、`utils/realtimeContext.ts:115-125`、`utils/xhsMcpClient.ts:153-158`、`apps/Chat.tsx:285-292`、`utils/webpageExtractor.ts:80`、`utils/webdavClient.ts:46-47`、`utils/githubClient.ts:114-118`、`utils/cfProvision.ts:426-439`。
+
+几个细节：
+
+- 网页版的 WebDAV 备份所有请求都经 `/webdav`（`utils/webdavClient.ts:46-47`）；原生包的读写直连，只有列目录和建目录经代理（`:69-73`）。个人云备份固定带上主动消息的后端连接，里面有主密钥和服务端令牌（`context/OSContext.tsx:3226-3227`）。所以网页版用 WebDAV 备份时，这些密钥连同整份备份经过官方主代理，只转发，不落盘。
+- 用户自己的主动消息 Worker 在后台调搜索、Notion、飞书、小红书工具时，用的也是这个代理，带着对应凭据（`worker/amsg/src/index.ts:3350-3361`）。
+- 删除：Worker 不持久化用户数据，没有删除接口；边缘缓存等到期自动失效。
+
+### 美化分享 `beauty.friedsully.com`
+
+代码在 `worker/beauty-share`，部署在官方 Cloudflare 账号，自定义域名写在 `worker/beauty-share/wrangler.jsonc:6-8`。日志关闭（`:16`），源码里没有 console 输出。客户端默认地址在 `utils/beautyShareConfig.ts:1`，只在用户主动操作（注册、登录、投稿、领码、写 Repo）时请求。
+
+收到并存下的内容（D1 `sullyos-beauty-share`，R2 两个桶）：
+
+| 表或位置 | 内容 |
+|---|---|
+| `authors` | 作者码、角色、密码哈希（PBKDF2 加服务端 pepper，`worker/beauty-share/src/auth.ts:12-16`）、创建时间 |
+| `sessions` | 会话 token 的 SHA-256；作者会话 30 天，管理员 8 小时（`auth.ts:17-22`） |
+| `submissions` | 作者码、类型、分享码、版本指针、删除时间、是否隐藏 |
+| `revisions` | 作品元数据（名字、署名、联系说明最多 160 字、发放平台、许可、作者留言最多 2000 字，`utils/beautyShareContract.ts:68-81`）、文件位置、大小、哈希、审核意见、封面图 |
+| `beauty_repos` | 读者写给作者的 Repo：读者署名（60 字）、反馈正文（1200 字）、状态、时间；幂等键是 `sha256(pepper:设备id:请求id)`（`index.ts:321`），不存原始设备 id |
+| `limits` | 限流键，含 `sha256(pepper:IP)`（`index.ts:179-180`）和设备 id 的哈希（`:328`） |
+| R2 私有桶 | 作品包 `packages/<workId>/<revision>.json`（`index.ts:108-111`） |
+| R2 公开桶 | `catalog.json` 与已公开作品的文件和封面，CDN 缓存 600 秒（`worker/beauty-share/src/catalog.ts:9`、`:40-56`） |
+
+设备 id 是客户端 localStorage `sully-beauty-repo-device` 里的随机 UUID（`utils/beautyUsage.ts:57-61`）。
+
+清理：每天一次的定时任务（`wrangler.jsonc:14`，`index.ts:150-166`）删除已删作品和被替换版本的 R2 文件，以及过期会话和限流记录。`submissions`、`revisions` 的行（含署名、联系说明、留言、封面）不删；`beauty_repos` 没有删除逻辑；作者账号没有删除接口。
+
+用户能做的删除：
+
+- 作者删除作品：`DELETE /api/submissions/:id`（`index.ts:251-255`）。这是软删除，立即撤销访问并重建公开目录，公开桶里的旧文件随之删除（`catalog.ts:57-63`）；CDN 上可能还有最多 600 秒缓存。
+- 作者取消公开：`POST /api/submissions/:id/hide-catalog`（`index.ts:295-305`）。
+- 读者写的 Repo，读者和作者都删不了；管理员只能改它的状态（`index.ts:362-382`）。
+
+公开装扮库 `beauty-library.friedsully.com` 是同一个 Worker 生成的静态快照，客户端读取时 `credentials: 'omit'`（`utils/beautyCatalogClient.ts:6`、`:13`），不带用户数据。
+
+### 主动消息中转 `amsg-relay.friedsully.com`
+
+运营方自费的 VPS（`docs/amsg2-relay.md:20`、`:30`），服务端代码 `infra/amsg-relay/relay.py`，配置 `infra/amsg-relay/Caddyfile`。客户端写死在 `utils/amsgRelay.ts:10`。
+
+触发：三个条件同时满足才走中转：官方渠道、用户打开开关、令牌格式合法（`utils/amsgRelay.ts:52-63`）。令牌由 Discord 机器人发放（`relay.py:520-529`）。打开前有倒数 5 秒的确认窗，写明中转看得到经过的全部内容（`components/settings/ActiveMsgGlobalSettingsModal.tsx:2783-2806`）。服务端按 Origin 只放行官方来源（`relay.py:46-47`、`:437-439`）。
+
+经过的流量：
+
+- 浏览器发给用户主动消息 Worker 的全部请求，按路径白名单放行（`relay.py:36`），包括取解密钥匙的 `/get-user-key`、角色快照、模型凭据、即时对话、推送订阅。
+- 一键部署：`/_cf-api` 转到 Cloudflare API（`relay.py:53-55`、`:372-427`），请求头里有用户的 CF Token，上传的 Worker 里有主密钥、VAPID 私钥、服务端令牌；`/_deploy/<文件>` 转到 GitHub raw，代码包在内存缓存 2 分钟（`:56-62`、`:340-370`）。
+- 推送不经过中转。
+
+能看到什么：Caddy 在中转机上解开 TLS 再交给本机服务（`infra/amsg-relay/Caddyfile:16-41`），所以中转在内存里能拿到明文的路径、请求头（含服务端令牌、用户 id、UA）和请求体、响应体。主动消息的加密钥匙由 Worker 下发（见「用户自己部署的后端」一节），经过中转的 `/get-user-key` 响应里就有这把钥匙。令牌能对应到 Discord 账号。Caddy 和中转服务都去掉了 IP 相关的头（`Caddyfile:33-38`、`relay.py:82-87`），UA、Origin、Referer、Accept-Language 原样转给用户的 Worker（`relay.py:466`、`:472-473`）。
+
+日志：Caddy 运行时日志丢弃，站点没有访问日志（`Caddyfile:3-13`）；aiohttp 访问日志关闭（`relay.py:493-494`）；服务自身只记启动、网关状态和错误类型名，进 systemd journal（`:314`、`:569`、`:635`、`:644`、`:649`）。
+
+落盘：SQLite `/var/lib/amsg-relay/relay.db`（`relay.py:176-184`）。
+
+| 表 | 内容 | 保留 |
+|---|---|---|
+| `tokens` | Discord 用户 id、令牌的 SHA-256、领取日、最后使用日、最后核对日 | 30 天不用即删 |
+| `usage` | Discord 用户 id、日期、上下行字节数、请求次数 | 90 天 |
+| `banned` | Discord 用户 id | 无期限 |
+
+不存路径、Worker 域名、IP 和具体时刻。清理每小时跑一次（`relay.py:72-73`、`:289-293`、`:639-645`），每天用 Discord 接口复查成员身份（`:295-316`）。
+
+删除：用户在 Discord 里重新领令牌，旧令牌立即作废；流量记录用户删不了，90 天后自动删除。
+
+过渡站点：统计服务器的 `infra/Caddyfile:79-113` 还留着一段转发，DNS 缓存未过期、仍连到旧机器的客户端会在统计服务器上解开 TLS，再转给中转机。这段同样去掉了 IP 头，不写日志。
+
+统计服务器的每日隐私自检（`infra/assert-privacy.sh`）和审计 CI 不连中转机，中转机的配置也不在配置指纹清单里（`infra/README.md:12`）。
+
+iOS 包：保留，只有官方包能用。`utils/deploymentSource.ts` 按包名 `com.friedsully.os` 加签名的团队编号识别官方 iOS 包，其他团队签的包客户端不走中转。中转服务端的来源白名单（`relay.py` 的 `ALLOWED_ORIGINS`）里有 iOS 安装包的来源 `capacitor://localhost`，重签的包来源相同，服务端分不出来。隐私清单申报「用户 ID」（关联身份，用途为 App 功能），见 `docs/ios-package.md`「官方包识别」。
+
+### iOS 通知转发 `apns-relay.friedsully.com`
+
+开发者账号下的 Cloudflare Worker，代码 `worker/apns-relay/`，设计见 [`ios-native-push.md`](./ios-native-push.md)。APNs 的推送签名密钥绑定开发者账号，不能下发到各用户的 Worker，所以 iOS 包的通知由用户自己的 Worker 发到这里，再由它交给 APNs。
+
+- 收到的是标准 Web Push 投递：地址里是设备令牌，请求体是 RFC 8291 加密的密文（`worker/apns-relay/src/index.ts` 的 `handleRequest`）。转发点不解密，原样转成 base64 交给 APNs。
+- 密文里只有角色名、截短的正文、角色 id 和是否静音（`utils/amsgApnsPush.ts` 的 `buildApnsAlertContent`），不带头像、任务 id、思考和情绪等附加信息。解密私钥只在手机钥匙串里。通知上的角色头像由主 App 存在手机本地的共享文件夹里，扩展在本机读取，不联网。
+- 不写数据库，`wrangler.toml` 显式关闭 Workers Logs（请求地址里就是设备令牌）。每个设备令牌每分钟最多 30 条，计数由 Cloudflare 的限流绑定在边缘保存。
+- 返回给用户 Worker 的报错只有苹果的原因代码，不带令牌。
+
+### 使用统计 `stats.friedsully.com`
+
+自托管 umami，部署在官方 VPS。唯一上报出口是 `utils/analytics.ts`。
+
+触发：默认开。官方网页版和原生包首次上报前弹一次告知弹窗，点「参与」之前一条都不发。以下情况不发任何请求：构建时没配统计地址（自行部署的网页版）、本机或局域网地址、设置里关闭、浏览器开了 Do Not Track。网页版的统计地址来自构建环境变量，不在仓库里；原生包的写在 `.env.capacitor:3-4`。
+
+带了什么：
+
+- 网页版加载远程 `script.js`（`utils/analytics.ts:342-379`），上报页面路径（不含查询串和 `#` 后内容）、版本标签、事件名和固定枚举属性、页面性能耗时；浏览器自带的 UA、语言、屏幕、来源域名。
+- 原生包直接 `POST /api/send`（`utils/analytics.ts:246-283`），带屏幕尺寸、语言、页面标题、固定主机名（`sullyos-ios` 或 `sullyos-android`）、路径、版本标签、事件，`credentials: 'omit'`。不发页面性能。
+- 事件属性只用代码里写死的枚举，不含对话、设定、输入文字、配置内容和报错原文（`docs/analytics.md`「永远不会收集」）。
+
+服务器侧（`infra/`）：
+
+- Caddy 把 IP 截断成 IPv4 /24、IPv6 /48 后再交给 umami，清掉可伪造的真实 IP 头和 CDN 地理头，运行时日志与访问日志都丢弃（`infra/Caddyfile:6-21`、`:26-30`、`:51-68`）。
+- umami 开了 `PRIVATE_MODE`、`DISABLE_TELEMETRY`、`DISABLE_UPDATES`，只读截断后的 IP 头，数据库不对外开端口（`infra/docker-compose.yml:28-35`、`:61`）。
+- umami 的 `session` 表存浏览器、系统、设备类型、屏幕、语言、国家（`infra/umami-schema.sql:226-239`）；数据库触发器在写入时清空地区和城市（`infra/umami-privacy-trigger.expected.txt`）。访客 id 是服务端算的哈希，盐每月轮换。
+- 保留（`infra/prune.sh:1-23`）：服务器上留最近 35 天明细；更早的按月导出成压缩 CSV，归档到 Google Drive（`gdrive:umami-archive`），归档留 12 个月；长期只留月度汇总。
+- `/mcp*` 是只读分析接口，Bearer token 鉴权，不对外开放数据（`infra/Caddyfile:42-44`）。
+
+删除：统计数据不关联账号，应用里没有删除自己统计记录的入口；关掉开关后不再上报。
+
+iOS 包：保留，原生包直发，不加载远程脚本。
+
+### 网页托管
+
+官方网页版是静态站点，由 Cloudflare Worker `sully-os-site` 托管静态资源（`wrangler.jsonc`，`worker/static-site-not-found.ts`），canary 是同域名下 `/canary*` 路径（`wrangler.canary.jsonc:8-10`），另有 GitHub Pages 部署（`.github/workflows/deploy-pages.yml`）。这些只提供页面文件，不处理用户数据，托管平台自身会有访问记录。网页更新检查和 canary 跳转都是同源请求，不带用户数据（`public/release-channel-gate.js:15-25`）。
+
+iOS 安装包从本机读页面，不从这里加载。
+
+### `api/` serverless 函数
+
+`api/elevenlabs`、`api/fishaudio`、`api/minimax` 只在 Vercel 类部署上生效；官方网页版属于静态部署，不走这里（`utils/staticWebDeployment.ts:1-8`）。函数只转发，不持久化。配了环境变量时会用运营方的 Key 兜底（`api/elevenlabs/tts.ts:43-44`、`api/fishaudio/tts.ts:34-35`、`api/minimax/t2a.ts:51-56`）。会进函数日志的内容：MiniMax 合成打待合成文本的前 80 字、voice_id、group_id（`api/minimax/t2a.ts:68-79`）；Fish Audio 打 reference_id 和文本长度（`api/fishaudio/tts.ts:48-53`）；MiniMax 音色上传与克隆打 voice_id、file_id 和上游返回的前 200 到 300 字（`api/minimax/upload.ts:68`、`api/minimax/voice-clone.ts:56-60`、`:72`）。`api/elevenlabs/stt.ts:36` 允许把 Key 放在 URL 参数里。有没有官方的 Vercel 部署在用这些函数，见最后一节。
+
+## 用户自己部署的后端
+
+### 主动消息 2.0 Worker
+
+每个用户部署在自己的 Cloudflare 账号里，脚本名 `sullyos-amsg`，带 D1 和 Durable Object（`worker/amsg/wrangler.toml`，一键部署见 `utils/cfProvision.ts:1-27`）。服务端逻辑主要在上游包 `@rei-standard/amsg-server` 和 `worker/amsg/src/`。
+
+触发：
+
+- 没填 Worker 地址时一个请求都不发。填了地址、总开关没被关掉，即视为开启（`utils/amsgGlobalGate.ts:26-36`）。
+- 即时对话：连接验证成功过就默认开（`utils/activeMsgStore.ts:231-236`）。除非某个角色被显式关掉（`utils/amsgInstantChat.ts:476-480`），每次发消息都 POST `/instant-chat`（`hooks/useChatAI.ts:828-844`），包括从没打开过主动消息面板的角色。
+- 定时主动消息：角色开启主动消息并有待发任务时上传角色快照（`utils/amsgStateSync.ts:188-196`）。
+- 云端生成（日程、人格模拟、梦境）：各有开关，默认开（`utils/cloudGen/settings.ts:21-24`）。
+- 启动时自动补传快照和凭据、补收消息、检查 Worker 更新（`context/OSContext.tsx:2222`、`utils/activeMsgRuntime.ts:3097`、`:3101`）。
+
+上传的内容：
+
+| 内容 | 说明 | 位置 |
+|---|---|---|
+| 角色快照 | 完整系统提示词：角色设定、世界书、用户资料（名字、简介）、群聊背景、生活记录摘要（经期、用药、记账、运动）、Notion 和飞书日记标题、记忆召回、最近对话转写、作息、歌单、角色与设备时区 | `utils/activeMsgClient.ts:1127-1416`，`utils/lifeRecords.ts:404-410` |
+| 即时对话 | 本轮发给模型的完整消息，图片还原成 base64；Worker 认图片外置时，图片按内容哈希单独上传（大图切成 2 MiB 一段）、只传云端还没有的，消息里换成令牌（带图总量超过 16 MiB 时从最老的开始降成文字）；Worker 太旧时图片内联（超过 2 MiB 时降级）；角色名、公网头像地址 | `utils/activeMsgClient.ts` 的 `sendInstantChat`、`packInstantChatMessages`，`utils/amsgChatBlobs.ts` |
+| 定位 | 即时对话里带地名文字，前提是该角色被授权看位置；不带坐标。定时任务固定写「位置未知」 | `utils/chatRequestPayload.ts:397`，`utils/userLocation.ts:153-205` |
+| 模型凭据 | 每个角色的 API 地址、Key、模型名；即时对话每轮都带 | `utils/amsgLlmCredentials.ts:29-39`、`:79-85` |
+| 工具配置 | 天气城市和 Key、热搜 Key、Notion Key 和库 id、飞书 app_id 和 app_secret、小红书 Cookie 与账号信息、自配 MCP 的地址和 token 与自定义请求头、代理地址 | `utils/amsgToolPack.ts:133-177`，`utils/mcpClient.ts:176-207` |
+| 推送订阅 | Web Push 的 endpoint 和密钥（iOS 包是 APNs 转发点地址加本机生成的公钥），或 FCM token，或第三方推送服务的 token | `utils/activeMsgClient.ts:2501`、`:2614-2630` |
+| 身份 | `X-User-Id`（本机生成的 UUID）和服务端令牌 | `utils/activeMsgStore.ts:372-379` |
+
+加密方式：请求体用 AES-GCM 加密，钥匙是 `SHA256(主密钥 + 用户 id)`。Worker 自己能算出这把钥匙，并通过 `/get-user-key` 下发给客户端（上游包 `amsg-server` 的 `dist/chunk-NRKDZY72.mjs:377-380`、`:953-977`）。Worker 收到后解开，再加密写进 D1。所以它是传输加密加静态加密，Worker 能读到全部内容。主密钥存两处：用户 Worker 的 secret，和本机 IndexedDB 库 `ActiveMsg` 表 `kv` 的 `global-config`（`utils/activeMsgStore.ts:8-20`、`:345-370`）。
+
+主密钥会随这些途径离开本机：个人云备份（WebDAV、GitHub）固定带上后端连接（`context/OSContext.tsx:3226-3227`）；分享备份时勾了「带上后端连接」；连接码 `SULLY-AMSG2:` 是未加密的 base64 JSON，含 Worker 地址、用户 id、服务端令牌、主密钥（`utils/amsgConnectionCode.ts:4-23`）。
+
+D1 表与保留（建表在上游包 `chunk-NRKDZY72.mjs:5094-5356`，清理在每次定时触发时执行，`:3480-3511`）：
+
+| 数据 | 保留 |
+|---|---|
+| 已发送或失败的定时任务 | 7 天；一次性任务发送成功后立即删 |
+| 待收消息 `message_outbox` | 客户端确认收到后 7 天，最长 28 天 |
+| 即时对话输入 | 本轮结束即删，7 天兜底（`worker/amsg/src/index.ts:1360-1376`） |
+| 即时对话的聊天图片 `amsg:chat-blob` | 按最后一次被引用保留 7 天：每轮对话受理时给超过一天没动的图续期，不再被引用后 7 天内清掉；全部图片在库里最多占 250 MB，超了从最久没被引用的清起（`worker/amsg/src/index.ts` 的 `clientStateTtl` 与 `clientStateQuota`，`docs/amsg2-chat-blobs.md`） |
+| 后台任务输入 `amsg:job`、`amsg:cloud-gen` | 跑完即删，3 天兜底 |
+| 诊断 `amsg:diagnostic` | 7 天 |
+| 推送附件 | 30 天 |
+| 角色快照、全局配置（含工具配置）、推送订阅、模型凭据、`cloud_data_owners`、`worker_diagnostics` | 无过期时间 |
+
+用户内容所在的列都是密文；明文列只有时间、状态、角色 id、打码后的错误摘要和诊断计数。
+
+日志进用户自己账号的 Workers Logs（`worker/amsg/wrangler.toml:27-31`，一键部署也打开，`utils/cfProvision.ts:1383`）。不打 IP、推送 endpoint、用户 id。会带用户内容的有：每次 MCP 调用的参数和返回内容前 800 字（`utils/mcpFireCore.ts:773-779`）；小红书用户 id、昵称、笔记标题和片段（`utils/agenticTools.ts:524-646`）；天气城市名（`worker/amsg/src/realtimeWorld.ts:136`、`:151`、`:262`）；重复副作用的完整内容（`worker/amsg/src/classifier.ts:452`）；打过码的上游错误摘要（`worker/amsg/src/index.ts:3930`）；设了 `AMSG_DEBUG_LLM_RAW=1` 时的模型原文片段（`worker/amsg/src/skipDiagnostics.ts:205-212`）。
+
+Worker 之外的出站（都从用户自己的 Worker 发出）：模型服务商；天气、热搜、节日数据源直连；搜索、Notion、飞书、小红书默认经官方主代理（`worker/amsg/src/index.ts:3350-3361`）；用户自配的 MCP 直连；推送服务；自动更新时从 GitHub raw 拉代码包（`worker/amsg/src/selfUpdate.ts:37-40`，6 小时一次，canary 30 分钟），并用 Worker 自己的 CF Token 调 Cloudflare API。
+
+删除：
+
+- 「云端数据管理」可以按选中项清，也可以按角色彻底移除（`components/settings/AmsgCloudDataModal.tsx:193-214`）。
+- 删角色时同步清云端数据（`context/OSContext.tsx:3519-3600`，`utils/amsg2CharCleanup.ts:124-192`）；总开关关着时先记在本机，开启后补送。即时对话的聊天图片不归单个角色，删角色不清，按保留期过期。
+- 「重置全部数据」会调用 `wipeAmsgCloudData`（`utils/amsgStateSync.ts:878-920`），清任务、快照、凭据、推送订阅，不清已投递的待收消息、`cloud_data_*`、`worker_diagnostics`；总开关关着时跳过云端（`:941`）。
+- 关掉总开关只暂停本机并摘掉云端定时触发，云端数据保留（`utils/amsgGlobalSwitch.ts:88-176`）。
+- 应用里没有删除 Worker 本身的入口，要去用户自己的 Cloudflare 面板删。
+
+iOS 包：保留，包括一键部署。WKWebView 没有 Web Push，推送走 APNs 转发点（见上文「iOS 通知转发」），第三方推送可选。
+
+### MCP 代理与 MCP 服务器
+
+用户自配的 MCP 由客户端直连用户填的地址，可选套一层用户自己的 CORS 代理（`<代理>?target=<地址>`，本机程序或用户部署的 `worker/mcp-proxy`），不走官方代理（`utils/mcpClient.ts:12-13`、`:244-279`）。带用户的 token、自定义请求头和工具参数。`worker/mcp-proxy` 不存数据，有内网地址拦截（`worker/mcp-proxy/worker.js:44-69`），模板里打开了平台日志（`wrangler.toml:13-17`），记不记目标地址取决于用户自己的账号设置。开启主动消息后，MCP 配置会上传到用户的 Worker，标成破坏性的工具默认不上传（`utils/mcpClient.ts:180-186`）。
+
+### 用户自己填的其他地址
+
+| 地址 | 用途 | 带了什么 | 位置 |
+|---|---|---|---|
+| 模型 API（OpenAI 兼容或 Anthropic） | 所有对话与生成 | 聊天内容、角色设定、世界书、记忆、图片；Key 在请求头 | `hooks/useChatAI.ts:361`，`utils/anthropicApi.ts:223-245` |
+| 角色对话 API | 存钱罐茶席生成角色留言 | 角色上下文、近期对话节选、店名、餐牌、店员、当日虚构剧情和近期留言。收支流水与预算金额留在本机。 | `apps/BankApp.tsx`，`utils/bank/cafeGuestbook.ts` |
+| Embedding、Rerank | 记忆宫殿 | 记忆文本、Key | `utils/memoryPalace/embedding.ts:138-145`，`rerank.ts:54` |
+| Supabase | 远程向量库 | 记忆向量与 id、anon key | `utils/memoryPalace/supabaseVector.ts:20-32` |
+| WebDAV、GitHub | 云备份 | 整份备份（含主动消息后端连接）、凭据 | `utils/webdavClient.ts`，`utils/githubClient.ts` |
+| 本机程序（`localhost:6677`、`localhost:3001`、QQ 桥） | 外置大脑、工具箱、QQ 桥 | QQ 桥会把聊天内容发给本机 NapCat | `utils/brainAgent.ts:38`，`utils/toolbox.ts:3`，`apps/QQBridge.tsx:60` |
+| 假模型 | 调试 | 完整提示词；配了口令时在内存留最近 20 条请求体 | `utils/fakeLlmSwitch.ts`，`worker/fake-llm/src/index.ts:34-57` |
+
+模型请求由浏览器直连用户填的地址，没有经官方后端的路径（`utils/anthropicApi.ts:222`）。Embedding 输入框默认预填 `api.siliconflow.cn`（`apps/MemoryPalaceApp.tsx:1013`）。
+
+## 第三方服务
+
+### 经官方主代理转发的上游
+
+ElevenLabs、Fish Audio、MiniMax（识别）、Replicate、Brave Search、Notion、飞书开放平台、微博、小红书、`r.jina.ai`、`rnote.dev`、用户的 WebDAV 服务器、GitHub API、Cloudflare API。这些上游收到的是用户自己的凭据和对应内容，经由官方主代理发出，所以上游看到的来源 IP 是 Cloudflare 的，不是用户的。细节见「主代理」一节。
+
+运营方凭据兜底：没带 Cookie 的小红书请求以 `XHS_COOKIE` 发出；rnote.dev 在线上配了 Key 时一律用运营方的 Key；`/fetch-webpage` 配了 `JINA_API_KEY` 就带上。
+
+### 客户端直连的服务
+
+私聊里用户发出的表情包默认参与看图：配了独立识图 API 时，表情原图发往该识图 API，对话模型只收到文字描述；没配识图时原图随对话请求直接发给当前对话模型。两处都要角色上「让 TA 看懂我发的表情图片」保持开启（默认开），关掉后只把表情名称写进上下文。描述按消息缓存在本机，同一条表情不会重复识别。群聊仍只传表情名称。
+
+哔哔中用户自发帖的即时评论和手动刷新评论区，会将本帖上传的配图发送至本轮评论所用的对话 API。若开启独立识图，原图发送至该识图 API，评论模型接收文字描述。描述随本机帖子图片缓存。配图的私聊分享设置另行生效。
+
+群聊小游戏沿用成员的对话 API、人设、群聊场景世界书和记忆召回。画手收到谜底，暗选的成员各自只收到自己的回合；「谁最懂 TA」揭晓时由主角读猜测并评选。角色猜画只向已配置并开启的独立识图 API 发送渲染好的 PNG 和固定猜词说明。用户不启用识图时可以自己猜画。游戏没有独立后端，服务商侧按原 API 的留存方式处理。
+
+私聊与记忆总结按原消息范围读取契约卡片。创建胶囊只记标题、作者和解锁日，主动拆封才将正文写入私聊。角色在云端回复中写的信会作为待执行动作随回执送回本机。已开启生活记录和待办分项的角色可读取覆盖用户当天的未完成个人待办；全局隐藏优先。
+
+时光契约中的查看、计数、编辑、选择桌面纪念日均使用本机数据。手动要求角色留言、见证或拆封回信时，条目标题及相应的打卡次数或已拆胶囊正文沿角色对话 API 发送。生成角色日程时包含该角色当天已确认的约定时间和活动；已配置日程云端代跑时，这部分内容随该次请求发给用户自己的 Worker。关闭网页后的通知沿用各自已有的设置。
+
+| 服务 | 触发 | 带了什么 | 位置 |
+|---|---|---|---|
+| ElevenLabs、Fish Audio（原生包普通合成） | 用户配置语音后 | 文本、Key | `utils/elevenLabsTts.ts:304-326`，`utils/fishAudioTts.ts:356-359` |
+| MiniMax 合成（官方网页版和原生包都直连） | 用户配置语音后 | 文本、Key | `utils/minimaxEndpoint.ts:145-197` |
+| 浏览器或系统语音识别 | 通话里选免费识别 | 音频交给浏览器或系统处理 | `utils/speechToText.ts:691-715` |
+| BigDataCloud | 开启真实定位，选免费档 | 设备坐标（URL 参数）；`credentials: 'omit'`，不带 Referer | `utils/userLocation.ts:85-89` |
+| 高德 | 开启真实定位，选高德 | 用户的高德 Key、GCJ02 坐标（URL 参数） | `utils/amapUserLocation.ts:32-47` |
+| Geoapify | 开启真实定位，选 Geoapify | 用户的 Key、坐标（URL 参数） | `utils/geoapifyUserLocation.ts:16-29` |
+| wttr.in、Open-Meteo、OpenWeatherMap | 开启天气后聊天取天气；桌面放了天气组件时，组件挂载或回到前台、缓存满 30 分钟才再取一次（失败后也隔 30 分钟，多个组件只发一个请求） | 用户手填的城市名；OpenWeatherMap 的 Key 在 URL 参数里。不带设备坐标，直连、不经过 Worker 或代理 | `utils/realtimeWorldCore.ts:132`、`:152`、`:185`、`:226`（当前天气），`:340`、`:382`、`:421`（桌面组件的预报），频率控制在 `components/launcher/widgetData/online.ts` |
+| `news.orz.ai`、Hacker News | 开启新闻 | 平台名 | `utils/realtimeWorldCore.ts:619`、`:649` |
+| jsDelivr（holiday-cn）、`date.nager.at`、`malaysia-holiday.dydxsoft.my` | 开启节日 | 国家代码、年份 | `utils/userHolidays.ts:155-159` |
+| `v1.apizero.cn` | 聊天里发链接（默认开，首次询问） | 用户分享的链接、项目方共享的 Key（URL 参数） | `utils/videoParser.ts:96-103`，`utils/webpageExtractor.ts:379-386` |
+| Firecrawl | 用户填了 Key | 要抓取的链接、Key | `utils/firecrawl.ts:89-94` |
+| Brave Search（浏览器 App） | 实验开关加用户 Key | 搜索词、Key | `apps/BrowserApp.tsx:243-247` |
+| Open Food Facts（`world.openfoodfacts.org`） | 用户在生活记录「饮食」主动扫描或输入商品条码查询时 | 商品条码数字（EAN/UPC URL 路径）；`credentials: 'omit'`，不带账号身份或饮食记录 | `utils/foodBarcodeApi.ts` |
+| 微博图片 CDN | 旧微博快照按已保存的远程地址显示；当前哔哔不再同步或经微博图片代理读取 | IP | `apps/FriendFeedImages.tsx`、`apps/FriendFeedAvatar.tsx`、`components/chat/FriendFeedShareCard.tsx` |
+| 决策模型：Google Gemini（`generativelanguage.googleapis.com/v1beta/decisions`）、OpenRouter（`openrouter.ai/api/alpha/decisions`），或用户改填的地址 | 用户在「设置 → API 配置 → 决策模型」填了 Key，且对应用途开关开着（默认开）：自习室交卷时有写了答案、又没精确对上的填空题（自习室填空题）；开着智能语境时每条私聊消息（聊天智能语境）（含 3D 家园、协同工作和主动消息打包，同一条消息重复构建不重发）；日常记忆整理出新记忆、又有旧记忆可比时（记忆关联）；设置页点「测试连接」（不看用途开关） | 填空题：题干、标准答案、用户答案（合成一份 JSON）和固定的判断问题。智能语境：清洗后的当前用户轮和之前 6 条消息（去掉图片和 data URI，每条最多 500 字）和固定的是非题。记忆关联：新记忆和最近 8 条旧记忆的房间、心情、正文前 80 字和固定的是非题。Gemini 的 Key 在 `x-goog-api-key` 头，OpenRouter 的在 `Authorization` 头。测试连接只发一句固定的天气描述。演示模式下不发；直连，不经过 Worker 或代理 | `utils/decisionApi.ts`，`utils/studyQuizGrading.ts`，`utils/memoryPalace/contextDecisions.ts`，`utils/memoryPalace/links.ts` |
+
+定位的规则：默认关闭；落在用户设置的隐藏地点圈内时不发任何地图请求；三家地图都由设备直连，不经 Worker 或代理；原始坐标不进提示词，模型只看到地名文字（`docs/user-location.md`）。
+
+### 推送服务
+
+只给主动消息 2.0 用，由用户自己的 Worker 发出。
+
+- Web Push（Apple、Google、Mozilla 及 UnifiedPush）：推送内容里带消息正文、角色名、头像地址、任务 id、思考与情绪评估等附加信息（`worker/amsg/src/agentic.ts:621-648`、`worker/amsg/src/index.ts:2958-2985`），按 RFC 8291 aes128gcm 加密，推送服务只看到密文和 endpoint。VAPID 密钥由每个用户本地生成（`utils/vapidGen.ts:22`）；Worker 没配联系邮箱时，VAPID 声明里填占位地址 `mailto:noreply@sullyos.app`（`worker/amsg/src/index.ts:3450-3451`）。
+- FCM：用户 Worker 配了 FCM 密钥才启用，推送标题、正文和整条内容是明文（`worker/amsg/src/nativeFcm.ts:98-148`）。官方安卓包用 UnifiedPush，iOS 构建关闭了这条（`package.json:11`）。
+- Bark（`api.day.app`）、WxPusher、MeoW（`api.chuckfang.com`）：用户填了对应 token 后启用，请求体是明文正文加带角色 id 的跳转链接（`utils/amsgThirdPartyPush.ts:17-19`、`:227-244`）。
+- APNs（iOS 包）：订阅地址指向官方转发点时，Worker 只发显示用的精简内容（角色名、截到 2000 字节的正文、角色 id、是否静音），同样按 RFC 8291 加密，静默类不发（`worker/amsg/src/nativeFcm.ts` 的 `createHybridPushTransport`）。转发点与苹果只看到密文和设备令牌。iOS 包的 WKWebView 没有 Service Worker 和 Push API，Web Push 不可用；Bark 等第三方推送仍可选。
+
+### Cloudflare API 与 GitHub
+
+- 一键部署时，用户的 CF Token 发往 `api.cloudflare.com`，中途经中转（开启时）或官方主代理（`utils/cfProvision.ts:426-457`）。这枚 Token 之后写进用户 Worker 的 secret，供自动更新和定时触发开关使用，由 Worker 直接调 Cloudflare API（`worker/amsg/src/selfUpdate.ts:31`、`worker/amsg/src/cronTrigger.ts:91-119`）。
+- 代码包从项目方维护的部署仓库 `sullyos-workers` 经 GitHub raw 拉取，只读，不带用户数据（`worker/amsg/src/selfUpdate.ts:37-40`）。浏览器一键部署时依次试中转、主代理、GitHub raw 直连、同源静态包（`utils/cfProvision.ts:953-972`）。
+
+### 静态素材、字体、脚本
+
+默认加载，带的只有 IP、UA 和 Referer。
+
+| 来源 | 用途 | 位置 |
+|---|---|---|
+| `fonts.googleapis.com`、`fonts.gstatic.com` | 启动时加载字体 | `index.html:31` |
+| jsDelivr、`cdn.statically.io`、`raw.githubusercontent.com` 上的素材仓库 | 内置角色、场景图、BGM，镜像轮换 | `utils/assetUrl.ts:31-37` |
+| `sharkpan.xyz`、cdnjs 的 twemoji、`api.dicebear.com`、`transparenttextures.com`、`p1.music.126.net` | 各 App 的图片；dicebear 的参数是 AI 生成的 NPC 名 | `apps/BankApp.tsx:37`，`apps/BrowserApp.tsx:10`，`apps/SocialApp.tsx:522`，`apps/GameApp.tsx:1218`，`apps/music/NeteaseProfilePage.tsx:457` |
+| `cubism.live2d.com` | 网页版本地没有 Live2D 核心库时加载远程脚本；iOS 包只用包内文件 | `utils/live2dCore.ts:54-58`、`:80-82` |
+| 统计脚本 | 网页版加载，见「使用统计」 | `utils/analytics.ts:342` |
+
+Service Worker 刷新缓存时会重新请求上面白名单里的字体和素材（`worker/staticCache.ts:27-37`），白名单里还有 `unpkg.com/katex`，代码里没找到实际引用。KaTeX、html2canvas、Tailwind 都打进包里，不从 CDN 取。
+
+## 没能从代码确认的
+
+- 官方主代理 `sully-n` 线上跑的是不是当前代码；配没配 `XHS_COOKIE`、`RNOTE_API_KEY`、`JINA_API_KEY`；Workers Logs、Tail Worker、Logpush 实际开没开、日志保留多久。部署脚本沿用面板设置，仓库里的配置不能作证。
+- 美化分享的日志与 Logpush 是否确实关闭；这个 Worker 没有部署流水线，线上代码是否与仓库一致。
+- Cloudflare 平台自身对官方 Worker 和静态站请求的元数据（IP、UA、URL）记录与保留期。
+- 是否存在官方的 Vercel 或 Netlify 前端部署；如果有，`api/*` 函数日志里的文本片段由谁保管、保留多久。
+- GitHub Pages、Cloudflare 静态托管、Vercel 的访问日志与保留期。
+- 网页版构建注入的统计地址与站点 id（来自仓库变量）。统计服务器线上配置与 `infra/` 副本一致，由每日审计 CI 比对，比对结果要看 CI 记录。
+- Google Drive 上统计归档的访问权限与实际保留情况。
+- 中转机 journald 的保留期；线上 `relay.py` 和 Caddyfile 与仓库副本是否一致（审计 CI 不覆盖中转机）。
+- 统计服务器上那段过渡用的中转转发是否已经删除。
+- 旧彼方后端 `noir2.cc.cd` 现在由谁控制、留着哪些数据（客户端已不再请求）。
+- 旧的 `worker/post-office` 独立部署是否仍在运行（模板里日志是开的）。
+- `beauty-library.friedsully.com` 的 CDN 缓存实际时长。
+- `sullyos.app` 域名的归属（推送服务会看到这个占位联系地址）。
+- 第三方服务各自的日志与留存：apizero、jina、rnote、Firecrawl、wttr.in、Open-Meteo、`news.orz.ai`、`date.nager.at`、jsDelivr、`sharkpan.xyz`、Bark、WxPusher、MeoW、各推送服务、各地图与语音服务商。
+- iOS 真机上推送能力检测的实际结果，以及各模型服务商在 WKWebView 里会不会因跨域限制连不上。

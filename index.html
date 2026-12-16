@@ -1,0 +1,373 @@
+
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" translate="no">
+  <head>
+    <meta charset="utf-8" />
+    <!-- 保留正常访问；请求搜索引擎不收录本站。不要用 robots.txt 阻止爬虫读取此声明。 -->
+    <meta name="robots" content="noindex" />
+    <!-- 关掉浏览器自动翻译：SullyOS 本身就是中文 App，翻译纯属添乱（甚至「中译中」），
+         还会改动 React 托管的 DOM 触发 insertBefore/removeChild 白屏。translate="no" + 这两个 meta
+         覆盖 Chrome/Edge/三星 等主流浏览器。utils/translateCrashGuard 作为兜底护栏仍保留。 -->
+    <meta name="google" content="notranslate" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="application-name" content="SullyOS·糯米机" />
+    <title>SullyOS·糯米机</title>
+    
+    <!-- PWA Settings -->
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <meta name="theme-color" content="#0f1115" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="SullyOS·糯米机" />
+    
+    <!-- Updated Icons -->
+    <link rel="icon" type="image/png" href="./icons/jellyfish-192.png?v=38b1adde1d" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/jellyfish-180.png?v=38b1adde1d" />
+
+    <script src="%BASE_URL%vendor/tailwind-3.4.17.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@300;400;500;600&family=Nunito:wght@400;500;600;700;800;900&family=Noto+Sans+SC:wght@400;500;700;900&family=DM+Serif+Display:ital@0;1&family=Caveat:wght@400;500;600;700&family=Shippori+Mincho:wght@400;500;600;700&family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Ma+Shan+Zheng&family=Long+Cang&family=ZCOOL+KuaiLe&family=ZCOOL+XiaoWei&display=swap" rel="stylesheet" crossorigin="anonymous" media="print" onload="this.media='all'">
+    <script>
+      // 紫罗兰 / 靛蓝 / 紫色三套写死的配色，每一档先读 --sully-system-tint-*，没有就用原色。
+      // canary 里系统界面容器（.sully-system-ui）设了这些变量，整片换成版本主题金色；别处不受影响。
+      // 见 docs/canary-channel.md「金黄主题」。
+      const sullyTintable = (shades) => Object.fromEntries(Object.entries(shades).map(([shade, hex]) => {
+        const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(' ');
+        return [shade, `rgb(var(--sully-system-tint-${shade}, ${rgb}) / <alpha-value>)`];
+      }));
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['var(--app-font)', 'sans-serif'],
+            },
+            colors: {
+              violet: sullyTintable({ 50: '#f5f3ff', 100: '#ede9fe', 200: '#ddd6fe', 300: '#c4b5fd', 400: '#a78bfa', 500: '#8b5cf6', 600: '#7c3aed', 700: '#6d28d9', 800: '#5b21b6', 900: '#4c1d95', 950: '#2e1065' }),
+              indigo: sullyTintable({ 50: '#eef2ff', 100: '#e0e7ff', 200: '#c7d2fe', 300: '#a5b4fc', 400: '#818cf8', 500: '#6366f1', 600: '#4f46e5', 700: '#4338ca', 800: '#3730a3', 900: '#312e81', 950: '#1e1b4b' }),
+              purple: sullyTintable({ 50: '#faf5ff', 100: '#f3e8ff', 200: '#e9d5ff', 300: '#d8b4fe', 400: '#c084fc', 500: '#a855f7', 600: '#9333ea', 700: '#7e22ce', 800: '#6b21a8', 900: '#581c87', 950: '#3b0764' }),
+              primary: 'hsl(var(--primary-hue), var(--primary-sat), var(--primary-lightness))', 
+              'primary-focus': 'hsl(var(--primary-hue), var(--primary-sat), calc(var(--primary-lightness) - 10%))',
+              'primary-light': 'hsl(var(--primary-hue), var(--primary-sat), 92%)',
+              surface: 'rgba(255, 255, 255, 0.75)',
+              'surface-glass': 'rgba(255, 255, 255, 0.35)',
+            },
+            opacity: Object.fromEntries(Array.from({ length: 101 }, (_, i) => [i, (i / 100).toString()])),
+            animation: {
+              'fade-in': 'fadeIn 0.35s cubic-bezier(0.4, 0, 0.2, 1)',
+              'slide-up': 'slideUp 0.35s cubic-bezier(0.25, 1, 0.5, 1)',
+              'slide-down': 'slideDown 0.35s cubic-bezier(0.25, 1, 0.5, 1)',
+              'pop-in': 'popIn 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
+              'float-up': 'floatUp 3s ease-out forwards',
+              'wiggle': 'wiggle 0.5s ease-in-out infinite',
+              'bounce-slow': 'bounceSlow 2s ease-in-out infinite',
+              'float': 'floatDrift 4s ease-in-out infinite alternate',
+              'glow-pulse': 'glowPulse 3s ease-in-out infinite',
+              'shimmer': 'shimmer 2.5s ease-in-out infinite',
+              'dot-pulse': 'dotPulse 1.2s ease-in-out infinite',
+              'app-open': 'appOpen 0.4s cubic-bezier(0.16, 1, 0.3, 1)',
+              'notif-pop': 'notifPop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1)',
+            },
+            keyframes: {
+              fadeIn: {
+                '0%': { opacity: '0', transform: 'scale(0.97) translateY(4px)' },
+                '100%': { opacity: '1', transform: 'scale(1) translateY(0)' },
+              },
+              slideUp: {
+                '0%': { transform: 'translateY(100%)', opacity: '0' },
+                '100%': { transform: 'translateY(0)', opacity: '1' },
+              },
+              slideDown: {
+                '0%': { transform: 'translateY(-100%)', opacity: '0' },
+                '100%': { transform: 'translateY(0)', opacity: '1' },
+              },
+              popIn: {
+                '0%': { opacity: '0', transform: 'scale(0.5)' },
+                '60%': { transform: 'scale(1.05)' },
+                '100%': { opacity: '1', transform: 'scale(1)' },
+              },
+              floatUp: {
+                '0%': { opacity: '1', transform: 'translateY(100vh) scale(1)' },
+                '50%': { opacity: '1' },
+                '100%': { opacity: '0', transform: 'translateY(-50px) scale(1.5)' },
+              },
+              wiggle: {
+                '0%, 100%': { transform: 'translate(-50%, -100%) rotate(-3deg)' },
+                '50%': { transform: 'translate(-50%, -100%) rotate(3deg)' },
+              },
+              bounceSlow: {
+                '0%, 100%': { transform: 'translateY(0)' },
+                '50%': { transform: 'translateY(-10px)' },
+              },
+              floatDrift: {
+                '0%': { transform: 'translateY(0) scale(1)', opacity: '0.3' },
+                '100%': { transform: 'translateY(-30px) scale(1.1)', opacity: '0.6' },
+              },
+              glowPulse: {
+                '0%, 100%': { boxShadow: '0 0 15px rgba(139, 92, 246, 0.15)' },
+                '50%': { boxShadow: '0 0 25px rgba(139, 92, 246, 0.3)' },
+              },
+              shimmer: {
+                '0%': { backgroundPosition: '-200% 0' },
+                '100%': { backgroundPosition: '200% 0' },
+              },
+              dotPulse: {
+                '0%, 80%, 100%': { opacity: '0.3', transform: 'scale(0.8)' },
+                '40%': { opacity: '1', transform: 'scale(1.1)' },
+              },
+              appOpen: {
+                '0%': { opacity: '0', transform: 'translateY(8%) scale(0.95)' },
+                '100%': { opacity: '1', transform: 'translateY(0) scale(1)' },
+              },
+              notifPop: {
+                '0%': { opacity: '0', transform: 'translateY(-130%)' },
+                '70%': { opacity: '1', transform: 'translateY(6%)' },
+                '100%': { opacity: '1', transform: 'translateY(0)' },
+              },
+            }
+          }
+        }
+      }
+    </script>
+    <style>
+      :root {
+        --primary-hue: 245; 
+        --primary-sat: 25%;
+        --primary-lightness: 65%;
+        /* 安全区单一来源：原生 env 与 JS 探测值 --standalone-safe-area-*（见 utils/iosStandalone.ts）取大，
+           iOS 全屏 PWA 下原生 env 偶发返回 0 时由探测值兜底。新增 App 一律引用这三个变量。 */
+        --safe-top: max(env(safe-area-inset-top, 0px), var(--standalone-safe-area-top, 0px));
+        --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--standalone-safe-area-bottom, 0px));
+        /* 全屏界面顶栏让开「安全区 + SullyOS 顶部状态栏(时间/电量, 约 1.5rem)」；背景仍铺满，只挪控件。 */
+        /* --sully-top-banners：通话中／见面中横条显示时由 PhoneShell 写在根节点上，横条并进顶部预留区，App 顶栏跟着下移、不被横条盖住。 */
+        --chrome-top: calc(var(--safe-top) + 1.5rem + var(--sully-top-banners, 0px));
+        --app-height: 100lvh;
+        --keyboard-inset: 0px;
+        --app-font: 'Quicksand', sans-serif;
+      }
+      /* canary 金黄主题：系统界面里的紫色系换成金色（500 往上压白字，取深一些的蜂蜜金）。 */
+      html[data-release-channel='canary'] .sully-system-ui {
+        --sully-system-tint-50: 255 251 235; --sully-system-tint-100: 254 243 199; --sully-system-tint-200: 253 230 138;
+        --sully-system-tint-300: 250 208 80; --sully-system-tint-400: 232 172 40; --sully-system-tint-500: 191 128 14;
+        --sully-system-tint-600: 166 108 10; --sully-system-tint-700: 135 87 11; --sully-system-tint-800: 110 71 14;
+        --sully-system-tint-900: 89 58 16; --sully-system-tint-950: 54 34 8;
+      }
+      /* 动森风格皮肤：拉丁/数字用 Nunito（圆润），中文用 ZCOOL KuaiLe（可爱），保留 Noto Sans SC 兜底。
+         选择 html[data-skin] 而非 :root，优先级更高，能盖过运行时注入的 --app-font。 */
+      html[data-skin="animalcrossing"] {
+        --app-font: 'Nunito', 'ZCOOL KuaiLe', 'Noto Sans SC', sans-serif;
+      }
+      html, body, #root {
+        width: 100%;
+        min-height: var(--app-height, 100lvh);
+        height: var(--app-height, 100lvh);
+      }
+      body {
+        background-color: #0f1115;
+        color: #0f172a;
+        color-scheme: light;
+        margin: 0;
+        overflow: hidden;
+        /* Critical: Prevent browser back/forward swipe navigation AND vertical rubber-banding */
+        overscroll-behavior: none;
+        /* Prevent text selection to feel like an app */
+        user-select: none;
+        -webkit-user-select: none;
+        height: var(--app-height);
+        min-height: var(--app-height);
+        width: 100vw;
+        font-family: var(--app-font);
+      }
+      /* 顶部时钟/电量条被隐藏时（外观开关或平台默认，由 PhoneShell 切换 .sully-statusbar-hidden），
+         chrome-top 不再需要那 1.5rem 状态栏预留，退化成 safe-top，
+         避免用 --chrome-top 让位的顶栏（交换日记/彼方/剧场等）顶部多留空白。 */
+      html.sully-statusbar-hidden {
+        --chrome-top: calc(var(--safe-top) + var(--sully-top-banners, 0px));
+      }
+      /* 紧凑显示：时间/电量嵌入安全区左右两侧，App 顶栏从安全区底部开始。
+         无刘海设备仍至少留 1.5rem 给时间栏；有灵动岛时不把按钮顶进遮挡区。 */
+      html.sully-statusbar-compact {
+        --chrome-top: calc(max(var(--safe-top), 1.5rem) + var(--sully-top-banners, 0px));
+      }
+      /* 深色／浅色顶栏声明：App 在当前显示的顶栏节点上标 data-statusbar-tone，SullyOS 状态栏字色跟着换（见 docs/ui-conventions.md「顶栏与状态栏」）。
+         只认前台 App 容器（PhoneShell 的 data-sully-foreground-app）里的声明：桌面组件、悬浮设置等别处挂着的 App 片段不该改状态栏。 */
+      /* 进了 App 桌面字色就没意义了（深色外观的白字落在 App 浅色顶栏上看不清），App 里默认深字；桌面仍跟桌面字色。
+         这条必须写在 light/dark 两条之前：优先级相同，靠先后让 App 自己的声明盖过它。 */
+      html:has([data-sully-foreground-app]:not([data-sully-foreground-app="launcher"])) {
+        --sully-statusbar-fg: #1f2937;
+      }
+      html:has([data-sully-foreground-app] [data-statusbar-tone="light"]) {
+        --sully-statusbar-fg: #fff;
+      }
+      html:has([data-sully-foreground-app] [data-statusbar-tone="dark"]) {
+        --sully-statusbar-fg: #1f2937;
+      }
+      /* 外壳本身可多画一段 home 安全区，但不能因此把根页面变成可拖动的滚动容器。 */
+      html.ios-standalone {
+        height: var(--app-visible-height, 100dvh);
+        min-height: 0;
+        overflow: hidden;
+        overscroll-behavior: none;
+      }
+      body.ios-standalone {
+        min-height: var(--app-height);
+        height: var(--app-height);
+        overscroll-behavior: none;
+      }
+      body.ios-standalone #root {
+        min-height: var(--app-height);
+        height: var(--app-height);
+      }
+      /* Global scroll behavior fix */
+      .no-overscroll {
+        overscroll-behavior: none;
+      }
+      .overscroll-contain {
+        overscroll-behavior: contain;
+      }
+      /* Re-enable selection for inputs */
+      input, textarea {
+        user-select: text;
+        -webkit-user-select: text;
+      }
+      .no-scrollbar::-webkit-scrollbar {
+        display: none;
+      }
+      .no-scrollbar {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+      }
+      /* 默认细滚动条：盖掉浏览器又粗又灰的原生滚动条（.no-scrollbar 仍可隐藏） */
+      *::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      *::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      *::-webkit-scrollbar-thumb {
+        background: rgba(140, 140, 160, 0.3);
+        border-radius: 999px;
+      }
+      *::-webkit-scrollbar-thumb:hover {
+        background: rgba(140, 140, 160, 0.5);
+      }
+      /* 阅读器细滚动条（明暗主题通用，半透明） */
+      .vr-reader-scroll {
+        scrollbar-width: thin;
+        scrollbar-color: rgba(140,140,140,0.35) transparent;
+      }
+      .vr-reader-scroll::-webkit-scrollbar {
+        width: 5px;
+      }
+      .vr-reader-scroll::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      .vr-reader-scroll::-webkit-scrollbar-thumb {
+        background: rgba(140,140,140,0.35);
+        border-radius: 999px;
+      }
+      .vr-reader-scroll::-webkit-scrollbar-thumb:hover {
+        background: rgba(140,140,140,0.55);
+      }
+      input:focus, textarea:focus, select:focus {
+        outline: none;
+      }
+      /* Utility for Safe Area —— 统一引用单一来源变量 */
+      .pb-safe {
+        padding-bottom: var(--safe-bottom);
+      }
+      /* 软键盘弹出时（iosStandalone 在 body 上挂 .ios-keyboard-open），收掉底部给 home 条留的 safe 间隙，
+         让聊天输入栏直接贴住键盘：① 外壳容器不再把底边钉在 safe 上方，铺到可视区底；② 输入栏收掉自己的 pb-safe 白条。
+         键盘收起后 class 移除，两者各自回到 safe 让位。app 高度跟随可视区由 utils/iosStandalone.ts 处理。
+         （外壳 bottom 用 !important 盖过 PhoneShell 给它设的 inline style。） */
+      .sully-chat-inputbar {
+        transition: padding-bottom 0.18s ease-out;
+      }
+      /* With contain, WebKit extends the shell backing into the native bar.
+         Match the visible header instead of extending the fallback pink gradient. */
+      html[data-ios-status-bar-contained] .sully-phone-shell {
+        background: var(--ios-status-bar-color, #0f1115);
+      }
+
+      /* The native keyboard can expose the document canvas beyond the resized chat.
+         Override PhoneShell's inline desktop wallpaper on both canvas backgrounds.
+         Blend translucent chat colors over an opaque base without resizing any content. */
+      html.sully-ios:has(.sully-chat-root .sully-chat-inputbar:focus-within, body.ios-keyboard-open .sully-chat-root .sully-chat-inputbar),
+      html.sully-ios:has(.sully-chat-root .sully-chat-inputbar:focus-within, body.ios-keyboard-open .sully-chat-root .sully-chat-inputbar) > body {
+        background: linear-gradient(var(--ios-inputbar-color, transparent), var(--ios-inputbar-color, transparent)),
+                    linear-gradient(var(--ios-chat-stage-color, transparent), var(--ios-chat-stage-color, transparent)),
+                    #e5e5ea !important;
+      }
+
+      body.ios-keyboard-open .sully-shell-content {
+        bottom: 0 !important;
+      }
+      body.ios-keyboard-open .sully-chat-inputbar {
+        padding-bottom: 0;
+      }
+      /* 通话页：键盘弹起时收起大头像英雄区（约 300px），把可视区让给消息列表 + 输入框。
+         可视区收到键盘上方后若不收起大头像，会把输入框顶出可视区。用 max-height 过渡平滑收起。 */
+      .sully-call-hero {
+        transition: max-height 0.2s ease-out, opacity 0.2s ease-out, padding 0.2s ease-out;
+        max-height: 420px;
+      }
+      body.ios-keyboard-open .sully-call-hero {
+        max-height: 0;
+        opacity: 0;
+        padding-top: 0;
+        padding-bottom: 0;
+        overflow: hidden;
+        pointer-events: none;
+      }
+      /* Gecko 渲染引擎与系统「减弱透明度」偏好下统一关闭实时背景采样模糊与滚动容器内的投影滤镜，
+         避免高分屏滚动时逐帧重算高斯模糊导致掉帧；各卡片与导航栏由组件同步提供高对比度半透纯色底。 */
+      html[data-reduced-blur] *,
+      html[data-reduced-blur] *::before,
+      html[data-reduced-blur] *::after {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+      }
+      html[data-reduced-blur] .launcher-desktop [class*="drop-shadow"],
+      html[data-reduced-blur] .sully-chat-root [class*="drop-shadow"] {
+        filter: none !important;
+      }
+      @media (prefers-reduced-transparency: reduce) {
+        *, *::before, *::after {
+          -webkit-backdrop-filter: none !important;
+          backdrop-filter: none !important;
+        }
+        .launcher-desktop [class*="drop-shadow"],
+        .sully-chat-root [class*="drop-shadow"] {
+          filter: none !important;
+        }
+      }
+      @supports (-moz-appearance: none) {
+        *, *::before, *::after {
+          -webkit-backdrop-filter: none !important;
+          backdrop-filter: none !important;
+        }
+        .launcher-desktop [class*="drop-shadow"],
+        .sully-chat-root [class*="drop-shadow"] {
+          filter: none !important;
+        }
+      }
+    </style>
+    <script>
+      (function () {
+        var ua = navigator.userAgent || '';
+        var gecko = /\bGecko\/\d/i.test(ua) && !/\blike Gecko\b/i.test(ua);
+        var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches;
+        // 「减弱模糊」开关（键名与 utils/blurPolicy.ts 的 REDUCED_BLUR_PREF_KEY 相同）：在首屏之前读，冷启动不先画一帧毛玻璃。
+        var user = false;
+        try { user = localStorage.getItem('sullyos_reduced_blur_v1') === '1'; } catch (e) {}
+        if (user || gecko || reduced) document.documentElement.setAttribute('data-reduced-blur', '');
+      })();
+    </script>
+</head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/index.tsx"></script>
+  </body>
+</html>
