@@ -1,0 +1,54 @@
+name: PR 自动打标签
+
+# 用 pull_request 给同仓分支的 PR 自动贴模块与规模标签；
+# 来自外部 fork 的 PR 只有只读令牌，由 job 条件跳过贴标避免权限报错。
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+# 同一 PR 的多次更新依次打标，避免不同轮次交错添加、删除规模标签。
+concurrency:
+  group: pr-labeler-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  label:
+    name: 按改动文件与规模贴标签
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 稀疏检出标签配置与统计脚本
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github
+            scripts
+
+      - name: 按 .github/labeler.yml 贴模块与平台标签
+        id: scope
+        continue-on-error: true
+        uses: actions/labeler@v7
+        with:
+          configuration-path: .github/labeler.yml
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 安装 Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: 统计有效增删行数并贴规模标签
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/pr-size-labeler.mjs
+
+      - name: 核对模块标签步骤结果
+        if: steps.scope.outcome == 'failure'
+        run: exit 1

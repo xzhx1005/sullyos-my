@@ -1,0 +1,214 @@
+# PR 改了哪些文件 → 自动贴哪些标签
+#
+# 规则说明：
+#   - any-glob-to-any-file：改动里只要有一个文件命中列表中的任一模式，就贴这个标签
+#   - any-glob-to-all-files：改动里的每个文件都至少命中列表中的某一条模式，才贴这个标签
+#   - 只加不删（没开 sync-labels），手动贴的标签不会被冲掉
+#
+# 新增标签前先在仓库 Labels 里建好同名标签与说明，避免自动生成灰色无描述标签。
+
+# ── 平台与壳层 ───────────────────────────────────────────────────
+
+'os: iOS/iPadOS':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'ios/**'
+          - 'utils/ios*'
+          - 'worker/apns-relay/**'
+          - '.github/workflows/deploy-apns-relay.yml'
+
+'os: android':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'capacitor.config.json'
+          - '.env.capacitor'
+          - 'scripts/sync-native-*'
+          - 'public/sullyos-update.json'
+
+PWA:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'public/manifest*.webmanifest'
+          - 'components/WebUpdateNotice*'
+          - 'utils/iosStandalone*'
+          - 'utils/iosStatusBarEdge*'
+
+# ── 系统与基础设施 ───────────────────────────────────────────────
+
+'scope: amsg':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'worker/amsg/**'
+          - 'infra/amsg-relay/**'
+          - '.github/workflows/test-amsg-relay.yml'
+          - 'utils/amsg*'
+          - 'utils/activeMsg*'
+          - 'utils/cloudGen/**'
+          - 'utils/instantTraceLog*'
+          - 'utils/instantPushLegacyCleanup*'
+          - 'utils/nativeAmsgPush*'
+          - 'components/Amsg*'
+          - 'components/os/CloudGen*'
+          - 'components/chat/ActiveMsg*'
+          - 'components/chat/InstantChat*'
+          - 'components/chat/AwayMessageSettingsModal.tsx'
+          - 'components/settings/ActiveMsg*'
+          - 'components/settings/Amsg*'
+          - 'components/settings/amsgSettings.css'
+
+'scope: pushSubscription':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'utils/push*'
+          - 'utils/vapidGen.ts'
+          - 'utils/unifiedPush*'
+          - 'utils/iosNativePush*'
+          - 'utils/amsgApnsPush*'
+          - 'utils/amsgThirdPartyPush*'
+          - 'components/settings/Push*'
+          - 'worker/apns-relay/**'
+          - 'ios/App/NotificationService/**'
+
+'scope: sw':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'worker/sw-keep-alive.ts'
+          - 'worker/staticCache*'
+          - 'worker/staticCodeFetch*'
+          - 'worker/diagnosticNotification.ts'
+          - 'public/sw-keep-alive.js'
+          - 'public/startup-recovery.js'
+          - 'utils/swVersion.ts'
+          - 'scripts/static-cache-build*'
+          - 'scripts/startup-recovery*'
+          - 'components/settings/WebCacheControl.tsx'
+
+'scope: indexedDb':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'utils/db.ts'
+          - 'utils/db.*.ts'
+          - 'components/DatabaseGuard*'
+          - 'components/DatabaseDiagnosticDetails.tsx'
+
+'scope: canary':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'components/Canary*'
+          - 'components/settings/CanaryChannelControl.tsx'
+          - 'utils/canary*'
+          - 'public/release-channel-gate.js'
+          - 'wrangler.canary.jsonc'
+          - '.github/workflows/deploy-canary.yml'
+
+'scope: privacy':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'legal/**'
+          - 'components/legal/**'
+          - 'infra/Caddyfile'
+          - 'infra/docker-compose.yml'
+          - 'infra/assert-privacy.sh'
+          - 'infra/audit-entry.sh'
+          - 'infra/prune.sh'
+          - 'infra/umami-*'
+          - 'scripts/audit-online-bundle*'
+          - 'utils/analytics*'
+          - '.github/workflows/privacy-audit.yml'
+
+# ── 功能模块与独立应用 ───────────────────────────────────────────
+
+'scope: beauty':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'apps/Appearance.tsx'
+          - 'components/appearance/**'
+          - 'components/chat/*Decoration*'
+          - 'components/chat/BubbleMaker.tsx'
+          - 'components/chat/LegacyBubbleMakerEntry.tsx'
+          - 'components/chat/ChatAppearanceWardrobe.tsx'
+          - 'components/chat/ChatFineTunePanel.tsx'
+          - 'components/chat/ChromeCssEditor.tsx'
+          - 'components/chat/CssCodeEditor.tsx'
+          - 'components/chat/OutfitCollection*'
+          - 'components/chat/PsycheAppearanceEditor.tsx'
+          - 'utils/beauty*'
+          - 'utils/chatDecoration*'
+          - 'utils/decoration*'
+          - 'worker/beauty-share/**'
+          - 'presets/appearance/**'
+          - 'presets/chat/**'
+
+'scope: friendFeed':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'apps/FriendFeed*'
+          - 'apps/friendFeed*'
+          - 'apps/useFriendFeedPullRefresh.ts'
+          - 'components/chat/FriendFeed*'
+          - 'utils/friendFeed*'
+          - 'worker/weibo*'
+
+'scope: chibi':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'apps/room3d/chibi/**'
+          - 'apps/CharCreatorDevApp.tsx'
+          - 'components/character/HomeFigure*.tsx'
+          - 'components/character/Chibi*.tsx'
+          - 'utils/chibi*'
+          - 'art/chibi/**'
+
+'scope: memory':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'apps/MemoryPalaceApp.tsx'
+          - 'utils/memoryPalace/**'
+          - 'utils/memory*'
+          - 'components/Memory*'
+          - 'components/chat/Memory*'
+          - 'docs/supabase-memory-vectors.sql'
+
+'scope: collaboration':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'features/collaboration/**'
+          - 'utils/collaboration*'
+
+'scope: diary':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'apps/JournalApp.tsx'
+          - 'components/journal/**'
+          - 'utils/journal*'
+          - 'utils/__tests__/journalStickers.test.ts'
+
+'scope: xhs':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'apps/Xhs*.tsx'
+          - 'worker/xhs-lite/**'
+          - 'utils/xhs*'
+          - 'scripts/xhs-bridge.mjs'
+          - 'scripts/patch-xhs-publish.py'
+          - 'scripts/start-xhs.bat'
+
+'scope: mcd':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'components/mcd/**'
+          - 'components/chat/McdCard.tsx'
+          - 'utils/mcd*'
+
+'scope: search':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'utils/chatMessageSearch*'
+          - 'utils/searchSnippet*'
+          - 'utils/memoryPalace/*Search*'
+
+# 整个 PR 只动了文档才算文档 PR，顺手改一句 README 不会被贴上
+documentation:
+  - changed-files:
+      - any-glob-to-all-files:
+          - '**/*.md'

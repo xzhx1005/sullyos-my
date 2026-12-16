@@ -1,0 +1,92 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  # Finish deployment and save its history before the next release starts.
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # main/master can both exist, but one production site must have one history.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      GITHUB_PAGES: 'true'
+      # Reruns retain earlier artifacts; deploy only this attempt's uniquely named upload.
+      PAGES_ARTIFACT_NAME: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+      # 使用统计。值存在仓库的 Variables 里，不写死在这份 YAML——
+      # fork 出去的仓库继承得到工作流、继承不到 Variables，构建出来就是零统计的版本
+      # （两个变量缺任何一个，统计脚本压根不会加载）。详见 docs/analytics.md。
+      VITE_UMAMI_SCRIPT_URL: ${{ vars.UMAMI_SCRIPT_URL }}
+      VITE_UMAMI_WEBSITE_ID: ${{ vars.UMAMI_WEBSITE_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        env:
+          # The full Vite build plus static-cache manifest can exceed default V8 heap.
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: pnpm run build
+
+      - name: Verify build asset retention
+        run: node --test scripts/prepare-retained-build-assets.test.mjs
+
+      # Keep previous hashed chunks reachable by tabs that are still running them.
+      # Restore after build so historical files never enter the new SW manifest.
+      - name: Restore previous build assets
+        id: retained-assets
+        uses: actions/cache/restore@v6
+        with:
+          path: .cache/retained-build-assets
+          key: site-assets-pages-v1-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: site-assets-pages-v1-${{ github.ref_name }}-
+
+      - name: Retain recent hashed build assets
+        run: node scripts/prepare-retained-build-assets.mjs --dist dist --history .cache/retained-build-assets
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          name: ${{ env.PAGES_ARTIFACT_NAME }}
+          path: ./dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: ${{ env.PAGES_ARTIFACT_NAME }}
+
+      - name: Save deployed build assets
+        uses: actions/cache/save@v6
+        with:
+          path: .cache/retained-build-assets
+          key: ${{ steps.retained-assets.outputs.cache-primary-key }}
