@@ -1,0 +1,446 @@
+import { getMemoryPalaceHighWaterMarkForContext, selectCharacterContextMessages } from './chatContextRange';
+import type { ThinkingChainSettings } from './thinkingChainPrompt';
+import { expandHomeContextHistory } from './homeContextSegments';
+import { protectPendingChatTurn } from './storyTheaterTimeline';
+/**
+ * 聊天请求载荷统一构造器
+ *
+ * 设计目标：让"正常聊天"、"主动消息"、"emotion 副 API 评估"三条路径吃到的
+ * 上下文材料完全一致——区别只在末尾各自追加的"现在你要做什么"指令。
+ *
+ * 三条路径过去各拼一遍 system prompt + 消息历史，导致主动消息缺音乐共听 /
+ * HTML 模式 / 双语模式 / MCP 工具等块；emotion eval 也容易跟主路径分叉。
+ * 现在统一从这里走，避免再分叉。
+ *
+ * 顺序严格对齐 useChatAI.ts 的现有实现（line 629–793），保证现有行为字节级
+ * 等价。新增 caller（runProactive）只是补齐了过去缺的字段。
+ */
+
+import type { CharacterProfile, UserProfile, GroupProfile, Emoji, EmojiCategory, Message, RealtimeConfig, TranslationConfig, VisionApiConfig, ImageGenApiConfig } from '../types';
+import { ChatPrompts, detectChatModeTransition } from './chatPrompts';
+import { ContextBuilder } from './context';
+import { injectMemoryPalace } from './memoryPalace/pipeline';
+import { palaceRecallInputKey, renderSmartContextGuidance, type PreparedPalaceRecall } from './memoryPalace/smartContext';
+import { BILINGUAL_TAIL_REMINDER, buildChatOutputStylePrompt } from './chatOutputStylePrompt';
+import { isMcpChatAvailable } from './mcpClient';
+import { buildMcpSystemBlock, MCP_TAIL_REMINDER } from './mcpToolBridge';
+import { isPromptBuildSkipped, isSystemMessageMergeEnabled } from './devDebug';
+import { mergeSystemMessages } from './systemMessageMerge';
+import { cleanApiMessages, flattenImageContentParts } from './promptMessageCleanup';
+import { fitChatImagesToBudget } from './chatImageBudget';
+import { materializeVisionDescriptions } from './visionApi';
+import type { RecallEntryPoint, RecallTrace } from './memoryPalace/trace';
+import { isChatConversationEntry } from './memoryPalace/trace';
+import { loadCollaborationFileCabinetBlock } from '../features/collaboration/chatLibrary';
+import type { WorldbookSceneId } from './worldbookScenes';
+
+export { cleanApiMessages, flattenImageContentParts } from './promptMessageCleanup';
+
+export interface BuildChatPayloadInput {
+    signal?: AbortSignal;
+    /** 世界书生效场景，必填：私聊、QQ 桥、家园手机等调用方各自声明。 */
+    scene: WorldbookSceneId;
+    /** A preview holds the receipt until its reply is accepted. */
+    onRecallReceipt?: (ids: string[]) => void;
+    /** Local phase timings only; no request content or telemetry. */
+    onPreparationStage?: (event:ChatPreparationEvent)=>void;
+    /** Replace ChatApp output/tool rules, retaining the same context pipeline and ordering. */
+    appPrompt?: {
+        rules: string;
+        scene: string;
+        messages?: Array<{role: 'user' | 'assistant'; content: string}>;
+        /** A live companion can recall while its first reply is being generated.
+         * Resolve the planned utterance AFTER recall, BEFORE worldbook scanning/depth placement. */
+        prepareMessages?: () => Promise<Array<{role: 'user' | 'assistant'; content: string}>>;
+    };
+    /** Present only while ChatApp is embedded in the home phone; never persisted. */
+    homePhoneContext?: string;
+    char: CharacterProfile;
+    userProfile: UserProfile;
+    groups: GroupProfile[];
+    emojis: Emoji[];
+    categories: EmojiCategory[];
+    /** 给 buildMessageHistory 用的完整历史（≤ contextLimit） */
+    historyMsgs: Message[];
+    /**
+     * 旧入口可提供较短近窗；私聊和 3D 家园始终使用完整可见范围，
+     * 防止 UI 隐藏的跨应用记录或超过 200 条的原文从召回/世界书扫描中消失。
+     */
+    recentMsgsHint?: Message[];
+    contextLimit: number;
+    /** 本轮加载原文时的归档水位快照，避免异步构建期间再次读取变化中的水位。 */
+    contextHighWaterMark?: number;
+    /**
+     * 额外的记忆召回提示词（拼进向量/BM25 检索的 context query）。
+     * 用途：彼方等场景下，把"此刻在场的其他玩家名字 / 房间上下文"塞进召回 query，
+     * 让角色能回忆起自己跟对面这些人的关系，而不是只按聊天历史召回。
+     */
+    recallQueryHint?: string;
+    /** Trace 来源及交互召回策略的作用域。私聊与 home_3d 共用策略。 */
+    recallEntryPoint?: RecallEntryPoint;
+
+    // 实时世界 / 角色情绪
+    realtimeConfig?: RealtimeConfig;
+    /** 上一轮 emotion eval 产出的内心独白 */
+    innerState?: string;
+
+    // 模式开关
+    translationConfig?: TranslationConfig | { enabled: boolean; sourceLang: string; targetLang: string };
+    htmlMode?: { enabled: boolean; customPrompt?: string };
+    thinkingChain?: ThinkingChainSettings;
+    /** 可选识图 API：开启后先把图片持久化转写为 [图片：描述]，主模型只接收文字。 */
+    visionApiConfig?: VisionApiConfig;
+    /** 可选聊天生图 API：接入后私聊提示词里才教 `[[GEN_IMAGE: …]]` 标签（用户传了参考图时另教 `[[GEN_IMAGE_WITH_USER: …]]`）。 */
+    imageGenConfig?: ImageGenApiConfig;
+    /**
+     * 把历史里的多模态图片消息（content 数组 + image_url）压平成纯文本占位。
+     * 彼方/小小窝等复用聊天历史、但配了独立 API 的场景必须开：目标模型可能不支持
+     * 视觉输入（DeepSeek 等对 image_url 直接 400），且这些纯文本情景里 base64 图片
+     * 只是把上下文撑爆的噪声（与群聊注入"不要把媒体当文本塞"同一约定）。
+     */
+    stripImages?: boolean;
+    /**
+     * 这一轮交给 amsg worker 在 fire 时刻生成（即时对话）。时钟 / 真实世界块 /
+     * MCP 说明由 worker 那边独家供给，前端这份就不再烤进去，免得一份 prompt 里
+     * 出现两个钟、两份热搜、两套工具名。
+     */
+    timelyByWorker?: boolean;
+}
+
+export type ChatPreparationStage='vision'|'memory'|'prompt'|'collaboration'|'tasks';
+export type ChatPreparationEvent={stage:ChatPreparationStage;status:'start'}|{stage:ChatPreparationStage;status:'end';ms:number};
+
+export interface BuildChatPayloadResult {
+    /** Shared task receipts actually included for a home reply; acknowledge only after success. */
+    amsg2ExpiredNoticeIds?: string[];
+    /** 完整 system prompt（含所有可选块） */
+    systemPrompt: string;
+    /** 已剥离双语标签的历史消息（emotion eval 也吃这份） */
+    cleanedApiMessages: Array<{ role: string; content: any }>;
+    /** [system, ...cleanedApiMessages, 末尾 bilingual reminder?] —— 主 API 直接发这个 */
+    fullMessages: Array<{ role: string; content: any }>;
+    /**
+     * fullMessages 里易变尾段那条 system 的下标；想插在钢印**之前**的块按它定位。
+     *
+     * 「回到你自己」焊在 volatileTail 末尾，靠 recency 抢模型开口前的最后一眼。后来
+     * 贴数组尾巴的块（amsg2 排程清单）会把那一眼抢走——一份带具体内容的待办清单
+     * 摆在最后，模型会当成本轮该办的事。插在这个下标前，钢印就还是最后一句。
+     * -1 = 没有可插的尾段（prompt build 被跳过，或 dev 的 system 合并开关把多条并成了一条）。
+     */
+    volatileTailIndex: number;
+    /** 本轮记忆召回的脱敏 Trace；Prompt Build 被整体跳过时不存在。 */
+    recallTrace?: RecallTrace;
+    /** 本轮召回正文、门牌与智能语境分析，供主动消息模板在同输入同配置时复用。 */
+    palaceRecall?: PreparedPalaceRecall;
+    /** 调试用：bilingual / mcp 等模式是否实际注入 */
+    flags: {
+        bilingualActive: boolean;
+        mcpChatActive: boolean;
+        htmlActive: boolean;
+        thinkingActive: boolean;
+        promptBuildSkipped: boolean;
+    };
+}
+
+/**
+ * 构造完整 chat 请求载荷。三段式结构（稳定前缀 / 历史 / 易变尾段）：
+ *
+ *   1. injectMemoryPalace（向量召回挂到 char.memoryPalaceInjection）
+ *   2. ChatPrompts.buildSystemPromptParts → { stable, volatileState, recencyTail }
+ *   3. stable += 双语指令 / HTML 模式 / 思考链（按角色配置，变化慢）
+ *   4. ChatPrompts.buildMessageHistory → apiMessages → 剥离旧双语标签 → cleanedApiMessages
+ *   5. volatileTail = volatileState + 实时状态块
+ *   6. stable += 通用 MCP 工具块（工具清单持久化，变化慢）
+ *   7. volatileTail += recencyTail（总纲+「回到你自己」钢印，永远最后）
+ *   8. fullMessages = [stable system, ...cleanedApiMessages, volatileTail system]
+ *   9. fullMessages.push（末尾双语 reminder / MCP reminder）
+ *
+ * 设计动机：稳定前缀不含分钟级时间戳/召回/buff → 中转的 prompt 前缀缓存能跨轮命中
+ * （TTFT 直降）；易变状态贴着生成点，时间/情绪拿到最强 recency 注意力。
+ *
+ * emotion eval 吃 (systemPrompt=stable+volatileTail 拼接, cleanedApiMessages) ——
+ * 信息与主 API 完全一致，仅易变段的位置不同（主 API 在历史后，eval 拼在 system 文本里）。
+ */
+export async function buildChatRequestPayload(input: BuildChatPayloadInput): Promise<BuildChatPayloadResult> {
+    const prepare=async<T>(stage:ChatPreparationStage,work:()=>Promise<T>)=>{
+        const started=performance.now();input.onPreparationStage?.({stage,status:'start'});
+        try{return await work();}finally{input.onPreparationStage?.({stage,status:'end',ms:Math.round(performance.now()-started)});}
+    };
+    const char = { ...input.char, memoryPalaceInjection: '', roomPlatesInjection: '' };
+    const {
+        userProfile, groups, historyMsgs, contextLimit,
+        realtimeConfig, innerState,
+        translationConfig, htmlMode, thinkingChain,
+    } = input;
+    // 角色可见性必须在统一载荷层再次收口。UI 聊天、1.0 本地主动消息、2.0 推送、
+    // 彼方/小小窝等调用方各自维护筛选很容易漏掉一条路径；一旦把全量表情传进来，
+    // 模型既会看到其他角色的专属表情，历史里的同名表情也可能反查到错误 URL。
+    // 即使调用方已经过滤过，重复过滤仍是幂等的。
+    const { emojis, categories } = ChatPrompts.filterVisibleEmojis(
+        input.emojis,
+        input.categories,
+        char.id,
+    );
+    // 正文、召回、世界书扫描和识图共用可见范围；UI 近窗可能仍缓存着范围外旧消息。
+    const contextHighWaterMark = input.contextHighWaterMark ?? getMemoryPalaceHighWaterMarkForContext(char.id);
+    const selectedHistory = selectCharacterContextMessages(historyMsgs, char, contextHighWaterMark);
+    const visibleIds = new Set(selectedHistory.map(message => message.id));
+    const rawRecentMsgsHint = input.recentMsgsHint && !isChatConversationEntry(input.recallEntryPoint)
+        ? input.recentMsgsHint.filter(message => visibleIds.has(message.id))
+        : selectedHistory;
+    // 表情识图默认开启：只有角色里显式关掉才算关闭，旧存档没有这个字段的一律按开启处理。
+    const stickerVision = input.recallEntryPoint === 'chat_app' && char.stickerVision !== false;
+    const useVisionDescriptions = input.visionApiConfig?.enabled === true;
+    let historyMsgsForPrompt = selectedHistory;
+    let recentMsgsHint = rawRecentMsgsHint;
+
+    if (useVisionDescriptions) {
+        // historyMsgs 通常来自 DB、recentMsgsHint 通常来自 React state；按 id 合并后只识别一次，
+        // 再把写回 metadata 的新快照映射回两套窗口，避免同一轮的 system/history 各跑一次识图。
+        const uniqueMessages = new Map<number, Message>();
+        for (const message of rawRecentMsgsHint) uniqueMessages.set(message.id, message);
+        for (const message of selectedHistory) uniqueMessages.set(message.id, message);
+        const visionAppMeta = input.recallEntryPoint === 'home_3d'
+            ? { appId: 'room3d', appName: '3D家园' }
+            : input.recallEntryPoint === 'companion'
+                ? { appId: 'companion', appName: '同行' }
+            : input.recallEntryPoint === 'collaboration'
+                ? { appId: 'collaboration', appName: '协同工作' }
+                : input.recallEntryPoint === 'vr_world'
+                    ? { appId: 'vrworld', appName: '彼方' }
+                    : input.recallEntryPoint === 'world_home'
+                        ? { appId: 'worldhome', appName: '家园' }
+                        : { appId: 'chat', appName: '消息' };
+        const prepared = await prepare('vision',()=>materializeVisionDescriptions(
+            [...uniqueMessages.values()],
+            input.visionApiConfig,
+            { ...visionAppMeta, charId: char.id, charName: char.name, purpose: '识图' }, stickerVision,
+        ));
+        const preparedById = new Map(prepared.map(message => [message.id, message]));
+        historyMsgsForPrompt = selectedHistory.map(message => preparedById.get(message.id) || message);
+        recentMsgsHint = rawRecentMsgsHint.map(message => preparedById.get(message.id) || message);
+    }
+
+    // Range/vision processing must retain database IDs. Only after those steps may
+    // legacy home rows expand into their actual speakers and chronological events.
+    // Recall and live context must see the same timeline as buildMessageHistory.
+    recentMsgsHint = protectPendingChatTurn(expandHomeContextHistory(recentMsgsHint));
+    const chronologicalHistory = protectPendingChatTurn(expandHomeContextHistory(historyMsgsForPrompt));
+
+    if (isPromptBuildSkipped()) {
+        const { apiMessages } = ChatPrompts.buildMessageHistory(
+            historyMsgsForPrompt,
+            contextLimit,
+            char,
+            userProfile,
+            emojis,
+            undefined,
+            { useVisionDescriptions, stickerVision, contextHighWaterMark, protectPendingChatTurn: true },
+        );
+        const cleanedApiMessages = cleanApiMessages(input.stripImages ? flattenImageContentParts(apiMessages) : await fitChatImagesToBudget(apiMessages));
+        console.warn('[DevDebug] Prompt Build skipped: sending chat history without system prompt injection.');
+        return {
+            systemPrompt: '',
+            cleanedApiMessages,
+            fullMessages: [...cleanedApiMessages],
+            volatileTailIndex: -1,
+            flags: {
+                bilingualActive: false,
+                mcpChatActive: false,
+                htmlActive: false,
+                thinkingActive: false,
+                promptBuildSkipped: true,
+            },
+        };
+    }
+
+    input.signal?.throwIfAborted();
+    // ── 1. Memory Palace 向量召回 ─────────────────────────
+    const recallTrace = await prepare('memory',()=>injectMemoryPalace(
+        char,
+        recentMsgsHint,
+        input.recallQueryHint,
+        userProfile?.name,
+        { entryPoint: input.recallEntryPoint ?? 'chat_payload', onRecallReceipt: input.onRecallReceipt },
+    ));
+
+    input.signal?.throwIfAborted();
+    // ── 3. buildSystemPromptParts 核心（三段式） ──────────
+    // stable → 消息数组第一条 system（前缀稳定，吃 prompt cache）；
+    // volatileTail → 历史消息之后的 system（时间/召回/buff/日程/音乐等实时状态 + 点单类模式块）；
+    // recencyTail（总纲+「回到你自己」钢印）最后拼进 volatileTail 末尾，保证它是模型
+    // 开口前读到的最后内容 —— 双语/HTML/思考链等格式块都只能拼在 stable 里、排它前面。
+    // UI 为了不把通话/见面/剧情正文画进 ChatApp，会把这些 source 从 React state 过滤掉；
+    // 但主 API 的 historyMsgsForPrompt 来自完整 DB，仍然会看到它们。模式切换必须以 API
+    // 真正要发送的历史为准，否则模型会收到特殊模式正文，却收不到「切回聊天格式」的提示。
+    const returningFromMode = detectChatModeTransition(chronologicalHistory);
+    // 在公共上下文管线之前准备实际历史，世界书触发和摆放共用这一份消息。
+    const { apiMessages } = ChatPrompts.buildMessageHistory(
+        historyMsgsForPrompt,
+        contextLimit,
+        char,
+        userProfile,
+        emojis,
+        undefined,
+        { useVisionDescriptions, stickerVision, contextHighWaterMark, protectPendingChatTurn: true },
+    );
+
+    // ── 8. 剥离历史里旧的双语标签（stripImages 时先压平 image_url → 纯文本占位；
+    //       否则图片超预算时从最早的开始换成文字占位，最后一轮不动，见 chatImageBudget.ts） ──
+    const cleanedApiMessages = cleanApiMessages(input.stripImages ? flattenImageContentParts(apiMessages) : await fitChatImagesToBudget(apiMessages));
+    // Scene materials participate in keyword/depth handling, without fake private-message IDs.
+    if (input.appPrompt?.messages) cleanedApiMessages.push(...input.appPrompt.messages);
+    if (input.appPrompt?.prepareMessages) {
+        cleanedApiMessages.push(...await input.appPrompt.prepareMessages());
+        input.signal?.throwIfAborted();
+    }
+
+    const parts = await prepare('prompt',()=>ChatPrompts.buildSystemPromptParts(
+        char, userProfile, groups, emojis, categories, recentMsgsHint,
+        realtimeConfig, innerState,
+        {
+            history: cleanedApiMessages,
+            scene: input.scene,
+            timelyByWorker: input.timelyByWorker === true,
+            includeUserLocation: isChatConversationEntry(input.recallEntryPoint),
+            // 「对方那边几点」只给隔着手机的私聊；家园手机是同一个家里拿手机聊，跟家园、彼方一样不带。
+            includeUserClock: input.recallEntryPoint === 'chat_app' && !input.homePhoneContext,
+            returningFromMode: returningFromMode || undefined,
+            appRules: input.appPrompt?.rules,
+            // 这里只做「配没配」的粗判：真正的可用性判断（预设解析、参考图）在
+            // utils/chatImageGen.ts。不 import 那个模块是为了不把 blobRef / 统计带进
+            // 这份会被 worker 侧共享的拼装逻辑。
+            // timelyByWorker 时不教：那一轮由 worker 生成、回执由 activeMsgRuntime 冲刷，
+            // 本地不跑生图。教了只会让角色说「给你看」却发不出图。
+            imageGenEnabled: input.timelyByWorker !== true
+                && !!input.imageGenConfig?.enabled
+                && !!input.imageGenConfig.baseUrl?.trim()
+                && !!input.imageGenConfig.model?.trim(),
+            // 用户档案里传了生图参考图，才教「合照 / 给 TA 拍照」那条标签。
+            imageGenUserReference: !!userProfile?.imageGenReference?.trim(),
+        },
+    ));
+    input.signal?.throwIfAborted();
+    let systemPrompt = parts.stable;
+    let volatileTail = parts.volatileState;
+
+    const { prompt: outputStylePrompt, bilingualActive, htmlActive, thinkingActive } = buildChatOutputStylePrompt({
+        charName: char.name,
+        userName: userProfile?.name,
+        ...(!input.appPrompt ? { translationConfig, htmlMode, thinkingChain } : {}),
+    });
+    systemPrompt += outputStylePrompt;
+
+    const messagesWithWorldbookDepth = parts.history;
+
+    // ── 9. 通用 MCP 工具模式 (用户自配的远程 MCP 服务器, 见 docs/mcp-client.md) ──
+    // 工具清单来自持久化的发现结果，变化很慢 → 稳定段。
+    //
+    // 即时对话路径：MCP 说明由 worker 的 buildMcpFireBlock 独家供给（与凭据同源同拍），
+    // 前端这份不注入——两份工具说明两套工具名，模型会两种都写一遍。
+    // mcpChatActive 的取值不受影响：它还要告诉上层「这一轮算不算 MCP 模式」。
+    const mcpChatActive = !input.appPrompt && isMcpChatAvailable(char.id);
+    if (mcpChatActive && !input.timelyByWorker) {
+        const block = buildMcpSystemBlock(userProfile?.name || '用户', char.id);
+        if (block) {
+            systemPrompt += block;
+        }
+    }
+
+    // ── 10. recency 钢印归位 + 组装 fullMessages ─────────
+    // 私聊与 3D 家园共用本地语境分析：它告诉主模型“这句话此刻在做什么”，
+    // 不指定具体记忆答案、不改变角色人格，也不进入其他 App 的专属写作提示。
+    if (isChatConversationEntry(input.recallEntryPoint)) {
+        volatileTail += renderSmartContextGuidance(recallTrace, false, char.name);
+        if (char.chatCollaborationEnabled) {
+            volatileTail += await prepare('collaboration',()=>loadCollaborationFileCabinetBlock(
+                char.id,
+                chronologicalHistory,
+                userProfile?.name || '用户',
+            ));
+        }
+    }
+
+    // 「关于对方的表达」+「回到你自己」必须是易变尾段的最后内容：修复旧版把双语/HTML/
+    // 思考链/点单块拼在钢印之后、模型开口前最后读到的是格式说明书的问题。
+    if (input.appPrompt) volatileTail += input.appPrompt.scene;
+    volatileTail += parts.recencyTail;
+
+    // 结构：[稳定 system] + [历史消息] + [易变状态 system] (+ 末尾 reminder)。
+    // 稳定前缀不再包含分钟级时间戳等易变内容 → 支持前缀缓存的中转能跨轮命中；
+    // 易变状态贴着生成点注入，时间/情绪/日程反而拿到最强 recency 注意力。
+    // 注意：即时对话的 worker 端情绪评估把 messages[0] 当 system、messages[1..]
+    // 展平为对话历史 —— 易变尾段会以「[系统]: …」行出现在历史末尾，信息不丢。
+    if(input.homePhoneContext) volatileTail += `\n\n${input.homePhoneContext}`;
+    let fullMessages: Array<{ role: string; content: any }> = [
+        { role: 'system', content: systemPrompt },
+        ...messagesWithWorldbookDepth,
+        { role: 'system', content: volatileTail },
+    ];
+    if (bilingualActive) {
+        fullMessages.push({ role: 'system', content: BILINGUAL_TAIL_REMINDER });
+    }
+    if (mcpChatActive && !input.timelyByWorker) {
+        fullMessages.push({ role: 'system', content: MCP_TAIL_REMINDER });
+    }
+
+    // ChatApp refreshes this same block inside its tool loop. Home has one request,
+    // so take the same task/receipt snapshot here, before the live-state tail.
+    let amsg2ExpiredNoticeIds: string[] | undefined;
+    let volatileTailIndex = 1 + messagesWithWorldbookDepth.length;
+    if (input.recallEntryPoint === 'home_3d' && char.activeMsg2Config?.enabled) {
+        await prepare('tasks',async()=>{
+        const { isAmsg2GlobalReady } = await import('./amsg2ToolBridge');
+        if (await isAmsg2GlobalReady()) {
+            const { collectAmsg2TaskContext, buildAmsg2TaskContextText, insertAmsg2TaskContextBlock } = await import('./amsg2TaskContext');
+            let text: string;
+            try {
+                const tasks = await collectAmsg2TaskContext(char, userProfile.name);
+                text = tasks.text;
+                amsg2ExpiredNoticeIds = tasks.expiredIds;
+            } catch (error) {
+                console.warn('[Home context] 作废回执读取失败，本轮保留进行中任务', error);
+                const { getPendingTasks } = await import('./amsg2Tasks');
+                const { resolveCharTimeZone } = await import('./timezone');
+                const now = Date.now();
+                text = buildAmsg2TaskContextText(getPendingTasks(char.activeMsg2Config, now), [], now, resolveCharTimeZone(char), undefined, userProfile.name);
+            }
+            fullMessages = insertAmsg2TaskContextBlock(fullMessages, { role: 'system', content: text }, volatileTailIndex);
+            volatileTailIndex++;
+        }
+        });
+    }
+    input.signal?.throwIfAborted();
+
+    if (!input.appPrompt || input.recallEntryPoint === 'home_3d') {
+        const {homeVisitPrompt}=await import('./homeVisits');
+        const visits=await homeVisitPrompt(char);
+        if(visits)fullMessages.push({role:'system',content:visits});
+        input.signal?.throwIfAborted();
+    }
+    // Dev 开关：多条 system 合并成开头一条，A/B 对照中转适配层对多 system 的计量行为。
+    let finalMessages = fullMessages;
+    if (isSystemMessageMergeEnabled()) {
+        finalMessages = mergeSystemMessages(fullMessages);
+        console.warn(`[DevDebug] Merge system messages: ${fullMessages.length} → ${finalMessages.length} messages (system ${fullMessages.length - finalMessages.length + 1} → 1).`);
+    }
+
+    return {
+        // 返回给情绪评估 / 调试查看器的仍是"完整拼接"——信息与主 API 完全一致，
+        // 只是主 API 的实际消息结构把易变尾段放在历史之后（见上）。
+        systemPrompt: systemPrompt + volatileTail,
+        cleanedApiMessages: messagesWithWorldbookDepth,
+        fullMessages: finalMessages,
+        // 合并开关开着时多条 system 被并进开头一条，下标失去意义 → 交出 -1，调用方退回贴尾。
+        volatileTailIndex: finalMessages === fullMessages ? volatileTailIndex : -1,
+        amsg2ExpiredNoticeIds,
+        recallTrace,
+        palaceRecall: {
+            memoryPalaceInjection: char.memoryPalaceInjection || '',
+            roomPlatesInjection: char.roomPlatesInjection || '',
+            trace: recallTrace,
+            inputKey: palaceRecallInputKey(char, recentMsgsHint, userProfile?.name, input.recallQueryHint),
+        },
+        flags: { bilingualActive, mcpChatActive, htmlActive, thinkingActive, promptBuildSkipped: false },
+    };
+}
