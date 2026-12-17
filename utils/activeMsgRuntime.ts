@@ -712,12 +712,16 @@ const processInboxMessageWithPostProcessing = async (
   // 防止推送重试 / 重放导致同一张图扣两次费。
   // 只对即时对话的回复生效：主动消息那条路不教也不生图（图要等 App 打开才画得出来，
   // 时序上说不通），定时消息即使从历史里学到标签也按没配处理。
-  // 云端即时对话的推送 source 仍是 'scheduled'、元数据也不带标记：真正的判据是任务编号
-  // 和本机欠着的那一轮对上（和下面 isInstantReply 同一条规则），漏掉它这一轮的生图配置
-  // 就永远传不进去。
+  // 云端即时对话的推送 source 仍是 'scheduled'、元数据也不带标记，所以还要认两条更弱的
+  // 判据：任务编号和本机欠着的那一轮对上、以及这一轮 worker 真的带回了 gen_image 指令。
+  // 后者最硬——它直接证明角色就是要发图，跟待收记录还在不在无关：待收会被重发 / 超时判失败
+  // 销账，销掉之后再进来的这一轮就传不进生图配置，标签被摘掉、图永远不画，用户只看到一句
+  // 「这就拍一张」，界面和后台都没有任何动静。
+  const pushedDirectives = replayDirectives && isLastChunk(message) ? extractDirectives(message) : [];
   const isInstantPush = message.source === 'instant'
     || (message.metadata as any)?.amsgInstantChat === true
-    || (!!message.taskUuid && getInstantChatPending(message.charId)?.uuid === message.taskUuid);
+    || (!!message.taskUuid && getInstantChatPending(message.charId)?.uuid === message.taskUuid)
+    || pushedDirectives.some(d => d.type === 'gen_image');
   await replyStep(async () => applyAssistantPostProcessing(message.body || '', {
     replyRun,
     char,
@@ -799,7 +803,7 @@ const processInboxMessageWithPostProcessing = async (
     // 这里加 isLastChunk 守卫双保险, 防未来 worker bug 在多条 push 都塞 directives.
     // 老 worker (无 messageIndex/totalMessages 字段) ?? 0 fallback, 0===0 也算 last.
     // replayDirectives=false = 这是重试、且上次已经把副作用跑完了（见 prepareInboxRetry）。
-    directives: replayDirectives && isLastChunk(message) ? extractDirectives(message) : [],
+    directives: pushedDirectives,
     reasoningContent,
     // 这条 push 拆出的每条气泡共用一个时间戳 (跟降级存原稿路径同口径), 见
     // resolveInboxPersistTimestampForMessage。
