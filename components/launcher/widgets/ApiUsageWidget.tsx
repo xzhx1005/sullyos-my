@@ -1,7 +1,7 @@
 /**
  * API 用量：今天（设备时间）调用了几次模型、失败几次，有用量回报时显示 Token。
- * 口径与「设置 → API 调用记录」一致：被顶替的那轮不算一次调用，还在生成的不算失败。
- * 点击打开设置并展开 API 配置。
+ * 口径与「调用记录」App 一致：被顶替的那轮不算一次调用，还在生成的不算失败。
+ * 点击打开「调用记录」。
  */
 import React from 'react';
 import { AppID } from '../../../types';
@@ -10,7 +10,6 @@ import type { LauncherWidgetProps } from '../widgetTypes';
 import { WidgetAppHeader, WidgetCard } from '../WidgetCard';
 import { useApiUsageToday } from '../widgetData/archive';
 import { EMPTY_API_USAGE, formatWidgetTokens } from '../../../utils/launcherWidgetData/archive';
-import { requestSettingsFocus } from '../../../utils/settingsNavigation';
 
 const KIND = 'apiUsage';
 const DIVIDER: React.CSSProperties = { borderColor: 'color-mix(in srgb, currentColor 14%, transparent)' };
@@ -21,15 +20,15 @@ const ApiUsageWidget: React.FC<LauncherWidgetProps> = ({ size, editing, staticPr
     const { calls, failures, tokens } = usage || EMPTY_API_USAGE;
     // 还在读的时候数字先淡着，免得 0 闪一下当成真的
     const valueOpacity = usage ? undefined : 0.35;
-    // 'logs' 是调用记录页签；设置那边还只认 'api' 时照样展开 API 配置
-    const open = () => { requestSettingsFocus('api', 'logs'); openApp(AppID.Settings); };
+    // 调用记录已经独立成 App，点卡片直接进那个 App
+    const open = () => openApp(AppID.ApiCallLog);
     const rows: Array<[string, string]> = [['失败', String(failures)]];
     if (tokens > 0) rows.push(['Token', formatWidgetTokens(tokens)]);
 
     return (
         <WidgetCard kind={KIND} size={size} editing={editing} onClick={open}
             className="flex flex-col p-3.5">
-            <WidgetAppHeader app={AppID.Settings} title="API 用量" />
+            <WidgetAppHeader app={AppID.ApiCallLog} title="API 用量" />
             <span className="sully-widget-label block mt-2 text-[10.5px] font-semibold opacity-65">今天调用</span>
             <span className="flex items-baseline gap-1 leading-tight">
                 <span className="sully-widget-value text-[28px] font-bold tabular-nums truncate" style={{ opacity: valueOpacity }}>{calls}</span>

@@ -32,6 +32,7 @@ import { dialogueMaxTokens } from './characterApi';
 import { CharacterProfile, UserProfile, Message, Emoji, EmojiCategory, RealtimeConfig, GroupProfile, ImageGenApiConfig } from '../types';
 import { DB } from './db';
 import {
+    claimChatImageGenOnce,
     classifyChatImageFailure,
     extractChatImagePrompts,
     generateChatImage,
@@ -289,6 +290,9 @@ export type PostProcessDirective =
     | { type: 'friend_feed_reply'; action: unknown }
     | { type: 'home_visit_reply'; action: unknown }
     | { type: 'poke' }
+    // 云端即时对话发的图：worker 只带回画面描述，客户端用本机生图配置现画
+    // （参考图也只读本机，不出设备）。描述已在 worker 侧截到 200 字。
+    | { type: 'gen_image'; prompt: string; withUser: boolean }
     | { type: 'transfer'; amount: number }
     | { type: 'transfer_accept' }
     | { type: 'transfer_return' }
@@ -337,6 +341,10 @@ function reconstructDirectiveTags(directives: PostProcessDirective[] | undefined
                 break;
             case 'poke':
                 parts.push('[[ACTION:POKE]]');
+                break;
+            case 'gen_image':
+                // 拼回规范标签，交给 processRoundText 里现有的 extractChatImagePrompts 摘出来画图。
+                parts.push(d.withUser ? `[[GEN_IMAGE_WITH_USER: ${d.prompt}]]` : `[[GEN_IMAGE: ${d.prompt}]]`);
                 break;
             case 'transfer':
                 parts.push(`[[ACTION:TRANSFER:${d.amount}]]`);
@@ -528,11 +536,16 @@ export interface PostProcessCtx {
     /** API 调用配置 */
     api: PostProcessApiCall;
     /**
-     * 可选聊天生图配置。只有私聊主路径会传；没配或没开就完全不认 `[[GEN_IMAGE: …]]`
+     * 可选聊天生图配置。私聊主路径和即时对话的推送回放都会传；没配或没开就完全不认 `[[GEN_IMAGE: …]]`
      * 与 `[[GEN_IMAGE_WITH_USER: …]]`
      * （标签照常被 sanitize 当业务标签剥掉，不会漏进气泡）。
      */
     imageGenApi?: ImageGenApiConfig;
+    /**
+     * 云端回放时的生图去重键（一般是 `push:<taskUuid>`）。同一轮推送可能被重试或重放
+     * 两次，而生图要真金白银：领过闸门的这一条不再画第二张。本地聊天不传，行为不变。
+     */
+    imageGenDedupeKey?: string;
     /** UI / 业务钩子 */
     hooks: PostProcessHooks;
     /**
@@ -1045,6 +1058,8 @@ export async function applyAssistantPostProcessing(
      * 变成一串图（每张都真扣费），也没人想看同一个场景的五个版本。
      */
     let chatImageGenUsed = false;
+    /** 模型写了生图标签但生图还没接好：只提醒一次，别让标签被静默剥掉。 */
+    let chatImageGenUnavailableNotified = false;
 
     // 同一渠道共用一个状态栏，小红书还共用同一个浏览器会话、同一份笔记缓冲（序号要对得上），
     // 所以渠道内串行、渠道之间并行。
@@ -1266,11 +1281,19 @@ export async function applyAssistantPostProcessing(
         // （sanitize 里也登记了 GEN_IMAGE，那是给重 roll / 格式校对这类不走本链路的兜底）。
         // 真正画图和落库排在正文之后（见 Step 7）：正文先到，图慢慢来。
         let pendingImageRequest: ChatImageRequest | null = null;
-        if (!chatImageGenUsed && ctx.imageGenApi && isImageGenApiReady(ctx.imageGenApi)) {
+        if (!chatImageGenUsed) {
             const requests = extractChatImagePrompts(aiContent);
             if (requests.prompts.length > 0) {
                 aiContent = requests.text;
-                pendingImageRequest = requests.prompts[0];
+                if (ctx.imageGenApi && isImageGenApiReady(ctx.imageGenApi)) {
+                    pendingImageRequest = requests.prompts[0];
+                } else if (ctx.imageGenApi && !chatImageGenUnavailableNotified) {
+                    // 生图没接好时也别让标签被 sanitize 静默吃掉：角色已经说了要发图，
+                    // 用户却什么都没看到，只能当成「说了没发」。ctx.imageGenApi 压根没有时
+                    // 说明这条链路（云端回放 / 主动消息）本来就不跑生图，不弹这个错。
+                    chatImageGenUnavailableNotified = true;
+                    addToast('这张图没发出去：生图 API 还没接好', 'error');
+                }
             }
         }
         // 只给云端回放的空回复兜底用（见 Step 6）。
@@ -1817,7 +1840,10 @@ export async function applyAssistantPostProcessing(
         // ─── Step 7: 聊天生图（正文之后） ───
         // 慢的那半截放最后：文字已经落库并显示，用户不会盯着一个空白气泡等画图。
         // 失败只弹一条 toast —— 图没画成不该连累这一轮已经说出口的话。
-        if (pendingImageRequest && ctx.imageGenApi && !chatImageGenUsed) {
+        if (pendingImageRequest && ctx.imageGenApi && !chatImageGenUsed
+            // 云端回放：同一条推送可能被重试处理两次，生图要真金白银——领不到闸门就不画。
+            // 闸门按这一轮记（见 activeMsgRuntime 的 imageGenDedupeKey）；本地聊天不传，行为不变。
+            && (!ctx.imageGenDedupeKey || claimChatImageGenOnce(ctx.imageGenDedupeKey))) {
             chatImageGenUsed = true;
             const request = pendingImageRequest;
             const characterReference = await replyStep(async () => {
@@ -1882,6 +1908,9 @@ export async function applyAssistantPostProcessing(
                 trackChatImageGen('失败', stage === '存储' ? '存储失败' : classifyChatImageFailure(error));
                 addToast(stage === '存储' ? '生成的图存不进本机，这次没发出去' : (error?.message || '这张图没画成'), 'error');
             }
+        } else if (pendingImageRequest && ctx.imageGenApi && !chatImageGenUsed) {
+            chatImageGenUsed = true;
+            console.warn('[ChatImageGen] 这条推送的生图已经画过，跳过（防重复扣费）');
         }
     };
 

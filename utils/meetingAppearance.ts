@@ -57,11 +57,18 @@ export function meetingFontSize(value?: number | null): number {
         Math.abs(item.size - value) < Math.abs(best.size - value) ? item : best).size;
 }
 
-/** 非标准档才输出覆盖，避免默认档跟原有排版打架；白框自定义 CSS 仍排在后面可以覆盖。 */
+/**
+ * 非标准档才输出覆盖，避免默认档跟原有排版打架；白框自定义 CSS 仍排在后面可以覆盖。
+ *
+ * 同时写 --meeting-font-size：选了「纯小说／旧书纸页／静夜阅读」时，
+ * `.meeting-reading .meeting-prose` 那条更具体的 !important 规则会压过这里的
+ * `.meeting-prose`，只写字号的话剧情模式看起来完全没反应。
+ * `.story-body` 是剧情模式默认排版（没选阅读样式）的叙事段落，它不走 meeting-prose。
+ */
 export function meetingFontCss(value?: number | null): string {
     const size = meetingFontSize(value);
     if (size === DEFAULT_MEETING_FONT_SIZE) return '';
-    return `.meeting-prose{font-size:${size}px!important;}`;
+    return `.meeting-reading{--meeting-font-size:${size}px;}.meeting-prose{font-size:${size}px!important;}.story-body{font-size:${size}px!important;}`;
 }
 
 /** Shared reading typography for real surfaces and isolated sample previews. */

@@ -24,6 +24,7 @@ import {
   Plugs,
   SquaresFour,
   Leaf,
+  Receipt,
 } from '@phosphor-icons/react';
 
 // SVG 图标库 - Phosphor Icons
@@ -50,6 +51,7 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   QQBridge: ({ className }) => <Plugs className={className} weight="regular" />,
   AppManager: ({ className }) => <SquaresFour className={className} weight="regular" />,
   LifeRecord: ({ className }) => <Leaf className={className} weight="regular" />,
+  ApiCallLog: ({ className }) => <Receipt className={className} weight="regular" />,
 };
 
 export const INSTALLED_APPS: AppConfig[] = [
@@ -72,6 +74,7 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.Gallery, name: '相册', icon: 'Gallery', color: 'orange' },
   { id: AppID.Appearance, name: '外观', icon: 'Appearance', color: 'slate' },
   { id: AppID.Settings, name: '设置', icon: 'Settings', color: 'slate' },
+  { id: AppID.ApiCallLog, name: '调用记录', icon: 'ApiCallLog', color: 'blue' },
   // 新 App 接在末尾：没整理过、也没存过图标顺序的桌面按这份顺序排，插在中间会让后面的图标全挪一格
   // iOS 包不带自定义 App，应用管理不进桌面（docs/ios-package.md）；openApp 里另有一道闸。
   ...(packageHas('customApps') ? [

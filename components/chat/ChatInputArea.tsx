@@ -3,12 +3,11 @@ import AlbumPhotoPicker from './AlbumPhotoPicker';
 import EmojiExportDialog from './EmojiExportDialog';
 import EmojiHealthDialog from './EmojiHealthDialog';
 import EmojiImage from './EmojiImage';
-import ChatCamera from './ChatCamera';
 import ChatVoiceInput from './ChatVoiceInput';
 import { Microphone } from '@phosphor-icons/react';
 import type { APIConfig } from '../../types';
 import React, { useRef, useState, useEffect, useMemo } from 'react';
-import { ShareNetwork, Trash, Plus, Smiley, PaperPlaneTilt, Lightning, Money, Gift, BookOpenText, GearSix, Image, Lock, ArrowsClockwise, CalendarBlank, Code, Brain, PencilSimple, BellSimpleRinging, Alarm, HandTap, ChatCircleDots, Sparkle, FadersHorizontal, LinkSimple, Star, Briefcase } from '@phosphor-icons/react';
+import { ShareNetwork, Trash, Plus, Smiley, PaperPlaneTilt, Lightning, Money, Gift, BookOpenText, GearSix, Image, Lock, ArrowsClockwise, CalendarBlank, Code, Brain, PencilSimple, BellSimpleRinging, Alarm, ChatCircleDots, Sparkle, FadersHorizontal, LinkSimple, Star, Briefcase } from '@phosphor-icons/react';
 import { CharacterProfile, ChatTheme, EmojiCategory, Emoji } from '../../types';
 import { PRESET_THEMES } from './ChatConstants';
 import TokenImg from '../os/TokenImg';
@@ -117,12 +116,10 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     acnh = false,
 }) => {
     const chatImageInputRef = useRef<HTMLInputElement>(null);
-    const [cameraOpen, setCameraOpen] = useState(false);
     const [exportEmojis, setExportEmojis] = useState<Emoji[] | null>(null);
     const [scanItems, setScanItems] = useState<Emoji[] | null>(null);
     const [emojiRevision, setEmojiRevision] = useState(0);
     const refreshThumbnails = React.useCallback(() => setEmojiRevision(n => n + 1), []);
-    useEffect(() => setCameraOpen(false), [activeCharacterId]);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const inputBarRef = useRef<HTMLDivElement>(null);
     const actionsButtonRef = useRef<HTMLButtonElement>(null);
@@ -145,19 +142,19 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     const primaryButtonDisabled = isGenerateButton ? false : !input.trim();
 
     useEffect(() => {
-        if (showPanel === 'none' || cameraOpen || exportEmojis) return;
+        if (showPanel === 'none' || exportEmojis) return;
         // 不依赖输入框焦点、输入法或自动回复开关；capture 也能接到消息子项的触摸。
         // 从工具栏弹出的对话框 / Portal（分享照片、表情管理、确认窗等）与外挂辅助条不触发外部收起。
         const closePanelOutside = (event: PointerEvent) => {
             const target = event.target;
             if (!(target instanceof Node)) return;
             if (inputBarRef.current?.contains(target) || suggestionsRef.current?.contains(target)) return;
-            if (target instanceof Element && target.closest('[role="dialog"], [aria-modal="true"], .chat-camera-backdrop')) return;
+            if (target instanceof Element && target.closest('[role="dialog"], [aria-modal="true"]')) return;
             setShowPanel('none');
         };
         document.addEventListener('pointerdown', closePanelOutside, true);
         return () => document.removeEventListener('pointerdown', closePanelOutside, true);
-    }, [showPanel, setShowPanel, cameraOpen, exportEmojis]);
+    }, [showPanel, setShowPanel, exportEmojis]);
 
     useEffect(() => {
         onInputFocusChange?.(isInputFocused);
@@ -530,14 +527,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
             </div>
             <span className="text-xs font-bold">送礼</span>
         </button>,
-        <button key="poke" onClick={() => onPanelAction('poke')} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
-            {acnh ? <AcnhActionTile kind="poke" /> : (
-            <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border ${isDiscordStyle ? 'bg-slate-800 text-sky-300 border-sky-400/20' : 'bg-sky-50 text-sky-500 border-sky-100'}`}>
-                <HandTap className="w-6 h-6" weight="bold" />
-            </div>)}
-            <span className="text-xs font-bold">戳一戳</span>
-        </button>,
-        <button key="image" onClick={() => setCameraOpen(true)} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
+        <button key="image" onClick={() => chatImageInputRef.current?.click()} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
             {acnh ? <AcnhActionTile kind="image" /> : (
             <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border ${isDiscordStyle ? 'bg-slate-800 text-pink-300 border-pink-400/20' : 'bg-pink-50 text-pink-400 border-pink-100'}`}>
                 <Image className="w-6 h-6" weight="bold" />
@@ -649,7 +639,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
           <span className={`w-14 h-14 rounded-2xl grid place-items-center shadow-sm border ${acnh ? 'bg-white/70 border-[#e6dab4]' : isDiscordStyle ? 'bg-slate-800 border-slate-600' : 'bg-slate-50 border-slate-200'}`}><BookOpenText className="w-6 h-6" weight="bold" /></span>
           <span className="text-xs font-bold">聊天记录管理</span>
         </button>
-    ].filter(tile=>!compactHome||['transfer','poke','image','reroll','memory-link','favorites'].includes(String(tile.key)));
+    ].filter(tile=>!compactHome||['transfer','image','reroll','memory-link','favorites'].includes(String(tile.key)));
     if (onToggleVoice && !compactHome) {
         actionTiles.push(
             <button key="send-voice" type="button" aria-haspopup="dialog" onClick={() => {
@@ -681,7 +671,6 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
             onClose={() => setScanItems(null)} onRefreshed={refreshThumbnails} />}
         {/* 选图 input 常驻在输入栏外：面板收起时不会随条件分支卸载而丢失点击或回传事件，也不改变 .sully-chat-inputbar 子节点序号。 */}
         <AlbumPhotoPicker inputRef={chatImageInputRef} onImageSelect={onImageSelect} />
-        {cameraOpen && <ChatCamera character={characters.find(c => c.id === activeCharacterId)} onClose={() => setCameraOpen(false)} onCapture={onImageSelect} onGallery={() => { chatImageInputRef.current?.click(); setCameraOpen(false); }} />}
         {/* 辅助提示保持在输入栏外，避免改变社区 CSS 的 > div:first-child / nth-child 目标。 */}
             {suggestedEmojis.length > 0 && (
                 <div ref={suggestionsRef} role="region" aria-label="表情包联想"

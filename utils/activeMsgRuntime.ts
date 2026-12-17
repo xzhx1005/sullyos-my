@@ -707,6 +707,12 @@ const processInboxMessageWithPostProcessing = async (
     }
   }
 
+  // 即时对话里角色写 [[GEN_IMAGE: …]] 时，worker 只把描述用 directive 带回来，图在
+  // 本机用用户自己配的生图接口现画（参考图也只读本机）。按这一轮的 taskUuid 领一次闸门，
+  // 防止推送重试 / 重放导致同一张图扣两次费。
+  // 只对即时对话的回复生效：主动消息那条路不教也不生图（图要等 App 打开才画得出来，
+  // 时序上说不通），定时消息即使从历史里学到标签也按没配处理。
+  const isInstantPush = message.source === 'instant' || (message.metadata as any)?.amsgInstantChat === true;
   await replyStep(async () => applyAssistantPostProcessing(message.body || '', {
     replyRun,
     char,
@@ -714,6 +720,9 @@ const processInboxMessageWithPostProcessing = async (
     emojis,
     categories,
     realtimeConfig,
+    imageGenApi: isInstantPush ? apiConfig.imageGenApi : undefined,
+    // 优先按这一轮的 taskUuid 去重：重试会换 messageId，但同一轮的 uuid 不变。
+    imageGenDedupeKey: isInstantPush ? `push:${message.taskUuid || message.messageId}` : undefined,
     // 日程改动按「角色说这句话的那一刻」判，不是按现在——这条可能在收件箱里躺了一夜，
     // 昨晚的「22:00 改成陪你聊天」不该落到今天的 22:00 上。
     spokenAt: message.sentAt,

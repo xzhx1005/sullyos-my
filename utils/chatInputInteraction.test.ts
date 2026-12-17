@@ -119,7 +119,7 @@ describe('private chat input controls', () => {
 
     it('keeps toolbar buttons usable and only removes its own outside listener when closed', () => {
         renderInput({ showPanel: 'actions' });
-        const action = Array.from(container.querySelectorAll('button')).find(button => button.textContent?.includes('戳一戳'))!;
+        const action = Array.from(container.querySelectorAll('button')).find(button => button.textContent?.includes('转账'))!;
         expect(action.querySelector('svg')).toBeTruthy();
         expect(action.querySelector('img')).toBeNull();
         pointerdown(action);
@@ -365,7 +365,7 @@ describe('private chat input controls', () => {
         expect(box.getAttribute('aria-checked')).toBe('true');
     });
 
-    it('opens the native photo file input when tapping gallery in the portal chooser despite outside pointerdown', () => {
+    it('opens the native photo picker directly from the album tile', () => {
         vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
         const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
         const StatefulHarness = () => {
@@ -379,13 +379,9 @@ describe('private chat input controls', () => {
         pointerdown(albumTile);
         act(() => albumTile.click());
 
-        const galleryBtn = Array.from(document.body.querySelectorAll('button')).find(button => button.textContent?.includes('从相册选择'))!;
-        expect(galleryBtn).toBeDefined();
-        // 真实浏览器点击顺序：先捕获/冒泡 pointerdown，再触发 click。
-        pointerdown(galleryBtn);
-        act(() => galleryBtn.click());
-
         expect(clickSpy).toHaveBeenCalledTimes(1);
+        // 应用内不再有「拍照 / 从相册选择」这一层中转弹窗。
+        expect(Array.from(document.body.querySelectorAll('button')).some(button => button.textContent?.includes('从相册选择'))).toBe(false);
 
         // 即使随后用户点消息区收起了面板，系统相册选完图回传 change 事件时 input 仍在 DOM 内。
         pointerdown(container);

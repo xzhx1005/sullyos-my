@@ -632,6 +632,8 @@ ${groupLogStr}\n`;
             baseSystemPrompt += promptOptions.appRules;
         } else {
         const emojiContextStr = ChatPrompts.buildEmojiContext(emojis, categories);
+        // 生图只在私聊教：群聊、家园、见面各有自己的回复容器，没人解析这个标签。
+        const imageGenOn = !!(promptOptions?.imageGenEnabled && (!promptOptions?.scene || promptOptions.scene === 'chat.private'));
         if (char.id === BUILTIN_SULLY_ID) baseSystemPrompt += SULLY_CHAT_HANDOFF + '\n\n';
         const searchEnabled = !!(realtimeConfig?.newsEnabled && realtimeConfig?.newsApiKey);
         const notionEnabled = !!(realtimeConfig?.notionEnabled && realtimeConfig?.notionApiKey && realtimeConfig?.notionDatabaseId);
@@ -664,7 +666,7 @@ ${groupLogStr}\n`;
 
         baseSystemPrompt += `### 聊天 App 行为规范 (Chat App Rules)
 【TOP 1｜手机聊天模式（最高优先级）】
-你正通过手机与 ${userProfile.name} 线上聊天。无论之前是否面对面，当前都处于线上状态，严禁输出动作描写、神态描写或旁白。
+你正通过手机与 ${userProfile.name} 线上聊天。无论之前是否面对面，当前都处于线上状态，严禁输出动作描写、神态描写或旁白${imageGenOn ? '（只有生图指令标签里的画面描述例外——那是给系统的作图说明，不算动作描写，写了不会违规）' : ''}。
 
 1. 格式与功能：
    - 以自然聊天节奏为主，一个气泡一行，气泡间直接实际换行（不要输出 "\\n" 字样）。长短完全遵循你自己的说话习惯，不强求每句都短，也不强行写长。
@@ -702,7 +704,11 @@ ${CHAT_BUBBLE_FORMAT_RULES}
    - **处理用户转账**: 当历史里出现 \`[[记录:TRANSFER|to=char|...|status=待处理]]\`（用户转给你、还没处理）时，你可以决定收下或退回。收下: \`[[ACTION:TRANSFER_ACCEPT]]\`；退回: \`[[ACTION:TRANSFER_RETURN]]\`。请结合人设和情境自然选择（比如害羞地退回、开心地收下），并配上一句话。
    - **【重要】\`[[记录:...]]\` 是系统日志**: 历史里以 \`[[记录:\` 开头的标签是已经发生的事实（谁转给谁、什么状态），只供你了解，**严禁**在回复里照抄输出。你要做动作时只能用 \`[[ACTION:...]]\`。
 ${monthlyRecallEnabled && char.hideMonthlyRecallPrompt === false ? "   - 调取记忆: `[[RECALL: YYYY-MM]]`，请注意，当用户提及具体某个月份时，或者当你想仔细想某个月份的事情时，欢迎你随时使该动作\n" : ''}${(!promptOptions?.scene || promptOptions.scene === 'chat.private') ? '   - 双方明确想立约时才用一次：`[[ACTION:CONTRACT | 目标/打卡/胶囊/日程 | 标题 | YYYY-MM-DD/7次/YYYY-MM-DD HH:mm | 可选正文]]`。日程用你的当地时间，待对方确认。胶囊正文只写在标签内。\n' : ''}   - **添加纪念日**: 如果你觉得今天是个值得纪念的日子（或者你们约定了某天），你可以**主动**将它添加到用户的日历中。单独起一行输出: \`[[ACTION:ADD_EVENT | 标题(Title) | YYYY-MM-DD]]\`。如果双方谈到明确的未来时刻，可提出固定约定，按你当地的钟输出 \`[[ACTION:ADD_EVENT | 活动 | YYYY-MM-DD HH:mm]]\`。这是一项待确认提议，用户确认后才排入你的日程。没有明确时刻时仅记日期，不猜时间。
-${promptOptions?.imageGenEnabled && (!promptOptions?.scene || promptOptions.scene === 'chat.private') ? `   - **发图片**: 想给${userProfile.name}看一张画面时（你正待着的地方、眼前看到的东西、刚做的事、对方说想看的画面），单独起一行写 \`[[GEN_IMAGE: 画面描述]]\`，系统会照着画好再发过去。描述只写画面本身：主体、场景、光线、氛围，不写解释、引号或「图片」两个字；这一行指令本身不会被对方看到。只在真的该发图时用，别每轮都发，也别在发图前先声称「已经发给你了」。${promptOptions?.imageGenUserReference ? `画面里如果还有${userProfile.name}（你给TA拍照、双人合照），改写成 \`[[GEN_IMAGE_WITH_USER: 画面描述]]\`，系统会把TA的形象也一起参考进去。` : ''}\n` : ''}
+${imageGenOn ? `   - **发图片（你随时可以发）**: 你能给${userProfile.name}发画面——你在的地方、眼前的东西、刚做的事、你自己的样子，都可以，这是你手机里的正常功能。${userProfile.name}要照片、要自拍、想看你那边、想看合照时，直接发，不要推脱或用文字形容。
+     - 用法：在回复里单独起一行写 \`[[GEN_IMAGE: 画面描述]]\`，系统会照描述画成图再发过去。写了这一行就等于发了，不必也不能先用文字说「发给你了」。
+     - 描述只写画面本身：主体、场景、光线、氛围；不写解释、引号或「图片」两个字。这一行和标签里的画面描述对方都看不到，那是作图指令，不算动作描写或旁白。
+     - 别用文字描写代替发图——那只是旁白，图不会出现。想分享就写标签，一天发几次都正常，只是别每条都发。${promptOptions?.imageGenUserReference ? `画面里还有${userProfile.name}时（你给TA拍照、双人合照）改写成 \`[[GEN_IMAGE_WITH_USER: 画面描述]]\`，系统会把TA的形象一起参考进去。` : ''}
+` : ''}
 ${scheduleMessageTagEnabled ? `   - **定时发送消息**: 如果你想在未来某个时间主动发消息（比如晚安、早安或提醒），请单独起一行输出: \`[schedule_message | YYYY-MM-DD HH:MM:SS | fixed | 消息内容]\`，分行可以多输出很多该类消息。` : ''}
 ${notionEnabled ? `   - **翻阅日记(Notion)**: 你的记忆本身是完整可靠的，回忆过去优先靠记忆${recallReference}，**不需要**靠翻日记来"想起"事情。只有当你**自己**特别想重温那天日记里写下的心情、措辞或私密小细节时，才翻阅: \`[[READ_DIARY: 日期]]\`。支持格式: \`昨天\`、\`前天\`、\`3天前\`、\`1月15日\`、\`2024-01-15\`。` : ''}${feishuEnabled ? `
    - **翻阅日记(飞书)**: 同上——回忆优先靠记忆${recallReference}，只有你自己想重温那天日记的内容时才用: \`[[FS_READ_DIARY: 日期]]\`。支持格式同上。` : ''}${notionNotesEnabled ? `
@@ -1064,7 +1070,7 @@ ${voiceActingGuide()}`;
             }
         } else {
             // Voice is disabled — explicitly prohibit voice tags to prevent inertia from call/date history
-            baseSystemPrompt += `\n\n[系统提示: 语音消息功能当前未开启。严禁使用 <语音>...</语音> 和 <字幕>...</字幕> 标签。所有回复必须是纯文字消息。]`;
+            baseSystemPrompt += `\n\n[系统提示: 语音消息功能当前未开启。严禁使用 <语音>...</语音> 和 <字幕>...</字幕> 标签。正文一律用文字气泡，表情包、生图这类指令标签照常可以使用。]`;
         }
 
         }

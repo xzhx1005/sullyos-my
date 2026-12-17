@@ -1,6 +1,6 @@
 # API 调用记录（`utils/apiCallLog.ts`）
 
-「设置 → API 调用记录」（`components/settings/ApiCallLogModal.tsx`）用于记录对话大模型的调用明细、Token 消耗、输入构成拆解与实际响应后端，供用户排查额度去向、模型降级与请求报错。
+桌面「调用记录」App（`apps/ApiCallLogApp.tsx`，页面内容复用 `components/settings/ApiCallLogModal.tsx` 的 embedded 形态）用于记录对话大模型的调用明细、Token 消耗、输入构成拆解与实际响应后端，供用户排查额度去向、模型降级与请求报错。
 
 群聊小游戏的模型请求归属 `groupchat` 与实际参与的成员。文字回合和画手用「群聊小游戏」，看画猜词用「群聊小游戏猜图」。
 

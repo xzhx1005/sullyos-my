@@ -54,6 +54,10 @@ export type Directive =
   | { type: 'home_visit_reply'; action: unknown }
   | { type: 'poke' }
   | { type: 'transfer'; amount: number }
+  // 聊天发图 [[GEN_IMAGE: 画面描述]] / [[GEN_IMAGE_WITH_USER: 画面描述]]（即时对话专用）。
+  // 图由客户端拿本机生图配置现画，Worker 只把描述带回来；留在正文里会被 sanitize 连 raw
+  // 一起剥掉，长描述还会顶爆 4096 字节的推送上限，所以单独走 directive 并截断。
+  | { type: 'gen_image'; prompt: string; withUser: boolean }
   // 角色收下 / 退回用户那笔待处理转账。老实现没把这两个标签列进 SIDE_EFFECT_TAGS,
   // 它们留在正文里被 sanitize 剥成空块然后整块丢掉 —— push 路径上收/退根本不生效。
   | { type: 'transfer_accept' }
@@ -194,6 +198,17 @@ const SIDE_EFFECT_TAGS: SideEffectSpec[] = [
   {
     re: /\[\[ACTION:POKE\]\]/g,
     toDirective: () => ({ type: 'poke' }),
+  },
+  // [[GEN_IMAGE: 画面描述]] / [[GEN_IMAGE_WITH_USER: 画面描述]]
+  // 只在即时对话这条路上出现：描述走 directive 带回客户端现画（参考图也留在本机）。
+  // 描述截到 200 字：600 字中文约 1.8KB，加上正文和别的指令会把整条推送顶过 4096 字节
+  // 的密文上限，结果是这轮回复一个字都收不到。
+  {
+    re: /`?\[\[\s*GEN_IMAGE(_WITH_USER)?\s*[:：]\s*([\s\S]*?)\]\]`?/gi,
+    toDirective: (m) => {
+      const prompt = String(m[2] ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+      return prompt ? { type: 'gen_image', prompt, withUser: Boolean(m[1]) } : null;
+    },
   },
   // 转账 (TRANSFER / TRANSFER_ACCEPT / TRANSFER_RETURN) 不在这张表里 —— 见 classifyLLMOutput
   // 里的 extractTransferCommands, 那份解析跟客户端共用一份源码, 且要认模仿历史日志的口语形态。

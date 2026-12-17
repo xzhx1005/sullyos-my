@@ -89,7 +89,6 @@ import VersionInfo from '../components/settings/VersionInfo';
 import LegalAboutLinks from '../components/legal/LegalAboutLinks';
 import DevDebugAboutRow from '../components/settings/DevDebugAboutRow';
 import SullySupportEntry, { SupportIcon } from '../components/settings/SullySupportEntry';
-import ApiCallLogModal from '../components/settings/ApiCallLogModal';
 import AppLockSettingsSection from '../components/settings/AppLockSettingsSection';
 import WebCacheControl from '../components/settings/WebCacheControl';
 import McpConnectionConsole from '../components/settings/McpConnectionConsole';
@@ -185,7 +184,7 @@ const SettingsSection: React.FC<{
     badge?: React.ReactNode;
     actions?: React.ReactNode;
     sectionProps?: Record<string, any>;
-    /** 被外部定位时先调用，用来切到目标所在的页签；detail 是定位请求带的子目标（比如 API 配置的 'logs'） */
+    /** 被外部定位时先调用，用来切到目标所在的页签；detail 是定位请求带的子目标（比如 API 配置的 'vision'） */
     onFocusRequest?: (detail?: string) => void;
     onServiceFocus?: (target: string, provider?: string) => void;
     children: React.ReactNode;
@@ -1083,7 +1082,7 @@ const Settings: React.FC = () => {
   const [exportUserScope, setExportUserScope] = useState<'current' | 'all'>('current');
   // 卡片内页签：备份默认打开已在用的那一侧
   const [backupTab, setBackupTab] = useState<'local' | 'cloud'>(() => cloudBackupConfig.enabled ? 'cloud' : 'local');
-  const [apiTab, setApiTab] = useState<'chat' | 'vision' | 'imageGen' | 'decision' | 'logs'>(entry === 'vision' ? entry : 'chat');
+  const [apiTab, setApiTab] = useState<'chat' | 'vision' | 'imageGen' | 'decision'>(entry === 'vision' ? entry : 'chat');
   const [voiceFocus, setVoiceFocus] = useState<{ provider?: TtsProvider }>();
   const [extensionTab, setExtensionTab] = useState<'realtime' | 'mcp'>('realtime');
   /**
@@ -2840,10 +2839,10 @@ const Settings: React.FC = () => {
                     </svg>
                 </div>
             }
-            onFocusRequest={detail => setApiTab(detail === 'logs' ? 'logs' : 'chat')}
+            onFocusRequest={() => setApiTab('chat')}
         >
             <SettingsTabs prefix="settings-api" label="API 类型" selected={apiTab} onSelect={setApiTab}
-                tabs={[{ id: 'chat', label: '对话' }, { id: 'vision', label: isVisionApiReady(apiConfig.visionApi) ? '识图 · 已接入' : '识图 · 未接入' }, { id: 'imageGen', label: apiConfig.imageGenApi?.enabled && apiConfig.imageGenApi?.model ? '生图 · 已接入' : '生图 · 未接入' }, { id: 'decision', label: '决策模型' }, { id: 'logs', label: 'API 调用记录' }]}>
+                tabs={[{ id: 'chat', label: '对话' }, { id: 'vision', label: isVisionApiReady(apiConfig.visionApi) ? '识图 · 已接入' : '识图 · 未接入' }, { id: 'imageGen', label: apiConfig.imageGenApi?.enabled && apiConfig.imageGenApi?.model ? '生图 · 已接入' : '生图 · 未接入' }, { id: 'decision', label: '决策模型' }]}>
             {apiTab === 'chat' ? (
               <div className="api-connection-compact">
                 <ApiSlotEditor
@@ -2868,7 +2867,7 @@ const Settings: React.FC = () => {
                   当前使用独立模型的角色为：{characters.filter(c => c.dialogueApi).map(c => c.name).join('、') || '暂无'}
                 </p>
               </div>
-            ) : apiTab === 'decision' ? <DecisionModelSettings /> : apiTab === 'logs' ? <ApiCallLogModal embedded isOpen onClose={() => setApiTab('chat')} /> : apiTab === 'imageGen' ? (
+            ) : apiTab === 'decision' ? <DecisionModelSettings /> : apiTab === 'imageGen' ? (
               <div data-image-gen-settings className="api-connection-compact">
                 <div className="rounded-2xl border border-slate-200 bg-white p-3.5">
                   <div className="flex items-center justify-between gap-3">
@@ -3756,8 +3755,6 @@ const Settings: React.FC = () => {
               )}
           </div>
       </Modal>
-
-      {/* API 调用记录页面 */}
 
       {/* 强制导出 Modal */}
       <Modal isOpen={showExportModal} title="备份下载" onClose={() => { revokeDownloadUrl(); setShowExportModal(false); }} footer={

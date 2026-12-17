@@ -32,6 +32,7 @@ import { isUserSpaceArrival, finishUserSpaceTransition, cancelUserSpaceTransitio
 const lazyApp = createPreloadableLazy;
 
 const Settings = lazyApp(() => import('../apps/Settings'));
+const ApiCallLogApp = lazyApp(() => import('../apps/ApiCallLogApp'));
 const Character = lazyApp(() => import('../apps/Character'));
 const Chat = lazyApp(() => import('../apps/Chat'));
 const GroupChat = lazyApp(() => import('../apps/GroupChat'));
@@ -1006,6 +1007,7 @@ const PhoneShell: React.FC = () => {
     if (appLock && !callOpenedUnlockedRef.current) return <AppLockScreen lock={appLock} />;
     switch (activeApp) {
       case AppID.Settings: return <Settings />;
+      case AppID.ApiCallLog: return <ApiCallLogApp />;
       case AppID.Character: return <Character />;
       case AppID.Chat: {
         // 和 Chat 内部同一条规则算出会显示的角色；被锁时 Chat 不能挂载，它一挂载就清未读、跑自动回复。

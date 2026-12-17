@@ -48,5 +48,9 @@ describe('meeting font size · 见面与剧情的字号档位', () => {
     expect(meetingFontCss(undefined)).toBe('');
     expect(meetingFontCss(24)).toContain('font-size:24px');
     expect(meetingFontCss(24)).toContain('.meeting-prose');
+    // 阅读样式里 `.meeting-reading .meeting-prose` 更具体，只写字号会被它压住，变量必须一起写
+    expect(meetingFontCss(24)).toContain('--meeting-font-size:24px');
+    // 剧情模式默认排版的叙事段落不走 meeting-prose，要单独给一条
+    expect(meetingFontCss(24)).toContain('.story-body');
   });
 });

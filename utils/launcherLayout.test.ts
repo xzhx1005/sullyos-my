@@ -163,8 +163,8 @@ describe('从旧数据推竖屏布局', () => {
         const layout = deriveLegacyPortraitLayout(apps(10), undefined, DEFAULT_WIDGETS);
         expectValid(layout, 'portrait');
         expect(at(layout, W.calendar)).toEqual({ page: 2, col: 0, row: 0 });
-        // 第 2 组只有 2 个，appsB 的大格空着
-        expect(at(layout, 'app9')).toEqual({ page: 1, col: 3, row: 2 });
+        // 第 2 组只有 2 个，appsB 的大格空着（音乐组件移除后这一组整体往前挪）
+        expect(at(layout, 'app9')).toEqual({ page: 1, col: 1, row: 2 });
     });
 
     it('只有右上图时左上位置留空', () => {
@@ -745,10 +745,10 @@ describe('只有默认实例、没换过尺寸的用户', () => {
     it('没整理过时两个方向的坐标保持原样，组件带上默认尺寸', () => {
         expect(flat(resolveLauncherLayout({}, 'portrait', gridAppIds).layout)).toBe(
             'widget:clock@0,0,0,4x2 widget:character@0,0,2,4x1 app0@0,0,3 app1@0,1,3 app2@0,2,3 app3@0,3,3 app4@0,0,4 app5@0,1,4 app6@0,2,4 app7@0,3,4 '
-            + 'widget:schedule@1,0,0,4x2 widget:music@1,0,2,2x2 app8@1,2,2 app9@1,3,2 app10@1,2,3 app11@1,3,3 widget:calendar@2,0,0,4x6');
+            + 'widget:schedule@1,0,0,4x2 app8@1,0,2 app9@1,1,2 app10@1,0,3 app11@1,1,3 widget:calendar@2,0,0,4x6');
         expect(flat(resolveLauncherLayout({}, 'landscape', gridAppIds).layout)).toBe(
             'widget:clock@0,0,0,4x2 widget:character@0,4,0,4x1 app0@0,4,1 app1@0,5,1 app2@0,6,1 app3@0,7,1 app4@0,0,2 app5@0,1,2 app6@0,2,2 app7@0,3,2 '
-            + 'widget:schedule@0,4,2,4x2 widget:music@1,0,0,2x2 app8@0,0,3 app9@0,1,3 app10@0,2,3 app11@0,3,3 widget:calendar@1,2,0,4x4');
+            + 'widget:schedule@0,4,2,4x2 app8@0,0,3 app9@0,1,3 app10@0,2,3 app11@0,3,3 widget:calendar@1,0,0,4x4');
     });
 
     it.each<LauncherLayoutThemeFields>([
@@ -813,8 +813,8 @@ describe('# 实例', () => {
         expect(customized).toBe(false);
         expectValid(layout, 'portrait');
         expect(layout.items.slice(0, plain.items.length)).toEqual(plain.items);
-        // 2×2 的照片先补（availableIds 里的顺序），1×1 的聊天入口填第 0 页空着的第 5 行
-        expect(box(layout, photo)).toEqual({ page: 1, col: 0, row: 4, w: 2, h: 2 });
+        // 2×2 的照片先补（availableIds 里的顺序），落在音乐组件撤掉后空出的位置；1×1 的聊天入口填第 0 页空着的第 5 行
+        expect(box(layout, photo)).toEqual({ page: 1, col: 2, row: 2, w: 2, h: 2 });
         expect(box(layout, chat)).toEqual({ page: 0, col: 0, row: 5, w: 1, h: 1 });
     });
 

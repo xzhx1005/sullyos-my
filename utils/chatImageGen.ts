@@ -6,6 +6,10 @@
  * 用户自己配的生图接口，拿回一张图后落成一条 `type: 'image'` 的聊天消息
  * （二进制进 blob_assets，正文里只留 `blobref:` 令牌），并顺手存进角色的相册。
  *
+ * 即时对话（回复在云端生成）走同一条出图逻辑，但标签由 worker 的 classifier 结构化回传
+ * （描述截到 200 字，避免顶爆 4096 字节的推送上限），客户端在推送落库后现画；参考图仍然
+ * 只读本机，不经过 Worker。
+ *
  * 三条边界：
  * 1. 默认关，且必须由用户在设置里显式接入并配齐地址、Key、模型才生效；
  * 2. 参考图只认人设里上传的那张：有就走 `/images/edits`，没有就退成纯文生图
@@ -261,6 +265,34 @@ export async function persistGeneratedImage(blob: Blob): Promise<string> {
 }
 
 export type ChatImageGenFailure = '接口报错' | '返回无图' | '存储失败';
+
+/**
+ * 云端回放去重闸门：同一条推送可能被重试或重放两次，而生图要真金白银。
+ *
+ * 只记最近 50 个 key（一般是 `push:<messageId>`），先领后画；领过就返回 false，调用方跳过。
+ * 读写失败一律放行——宁可多画一次，也不能因为存储坏掉永远画不出来。
+ * 本地聊天不传 key，走不到这里，行为跟以前完全一致。
+ */
+const IMAGE_GEN_ONCE_STORE_KEY = 'os_chat_image_gen_once';
+const IMAGE_GEN_ONCE_LIMIT = 50;
+
+export function claimChatImageGenOnce(key: string): boolean {
+    const trimmed = String(key ?? '').trim();
+    if (!trimmed) return true;
+    let list: string[] = [];
+    try {
+        const raw = JSON.parse(localStorage.getItem(IMAGE_GEN_ONCE_STORE_KEY) || '[]');
+        if (Array.isArray(raw)) list = raw.filter((item): item is string => typeof item === 'string');
+    } catch {
+        list = [];
+    }
+    if (list.includes(trimmed)) return false;
+    list.push(trimmed);
+    try {
+        localStorage.setItem(IMAGE_GEN_ONCE_STORE_KEY, JSON.stringify(list.slice(-IMAGE_GEN_ONCE_LIMIT)));
+    } catch { /* 写不进去也放行，最多多画一次 */ }
+    return true;
+}
 
 /**
  * 埋点：只报固定结果与固定失败原因，不带提示词、模型名、地址、角色或报错原文。
