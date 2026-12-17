@@ -261,6 +261,19 @@ describe('processLLMRound — 无正文边界', () => {
     expect(decision.reason).toBe('empty-generation');
   });
 
+  it('只有一张图、一个字都没有：仍要发，正文留空、横幅给占位', () => {
+    const decision = processLLMRound(createFireSessionState(), '[[GEN_IMAGE: 窗边逆光的猫]]', build);
+    expect(decision.decision).toBe('finish');
+    if (decision.decision !== 'finish') return;
+    expect(decision.pushPayloads).toHaveLength(1);
+    const push = decision.pushPayloads[0] as any;
+    // 正文留空：客户端不会多出一个文字气泡，只落一条图片消息
+    expect(push.message).toBe('');
+    // 横幅不能是空白，用户会以为推送坏了
+    expect(push.notification?.body).toBe('［图片］');
+    expect(push.metadata?.directives).toEqual([{ type: 'gen_image', prompt: '窗边逆光的猫', withUser: false }]);
+  });
+
   it('工具轮后 LLM 空输出：仍冲刷累积旁白，不静默丢', () => {
     const state = createFireSessionState();
     processLLMRound(state, '我查查。[[SEARCH: 天气]]', build);

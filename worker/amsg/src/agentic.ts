@@ -505,6 +505,18 @@ export function processLLMRound(
   const declined = fullText.includes(AMSG_SILENT_MARK);
   const segments = declined ? [] : sanitizeIntoSegments(cleanedText);
 
+  // 只有一张图、一个字都没有：不能按下面的「空正文整条不发」丢掉。
+  // 生图和点赞、记日记那些后台副作用不一样——它本身就是用户要看到的内容。丢掉的话
+  // 客户端收不到 directive，会一直亮着「正在输入」直到超时判失败，用户还看不到图。
+  // banner body 用「［图片］」占位（空正文横幅用户会以为坏了），message 留空，
+  // 客户端那边正文为空就不会多出一个文字气泡，只落一条图片消息。
+  if (!declined && segments.length === 0 && directives.some((d) => d.type === 'gen_image')) {
+    return {
+      decision: 'finish',
+      pushPayloads: [buildScheduledPush('', build, finishMeta, '［图片］')],
+    };
+  }
+
   if (segments.length === 0) {
     // 没有正文就整条不发，这轮有没有副作用都一样。
     //

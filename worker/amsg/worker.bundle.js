@@ -15109,6 +15109,12 @@ function processLLMRound(state, llmOutputText, build, mcp, schedule, iteration, 
   const finishMeta = directives.length > 0 ? { directives, ...xhsSession ? { xhsSession } : {} } : void 0;
   const declined = fullText.includes(AMSG_SILENT_MARK);
   const segments = declined ? [] : sanitizeIntoSegments(cleanedText);
+  if (!declined && segments.length === 0 && directives.some((d) => d.type === "gen_image")) {
+    return {
+      decision: "finish",
+      pushPayloads: [buildScheduledPush("", build, finishMeta, "\uFF3B\u56FE\u7247\uFF3D")]
+    };
+  }
   if (segments.length === 0) {
     const scheduleChanges = directives.filter((d) => d.type === "change_schedule").map((d) => ({ startTime: d.time, activity: d.activity }));
     return {

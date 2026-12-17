@@ -712,7 +712,12 @@ const processInboxMessageWithPostProcessing = async (
   // 防止推送重试 / 重放导致同一张图扣两次费。
   // 只对即时对话的回复生效：主动消息那条路不教也不生图（图要等 App 打开才画得出来，
   // 时序上说不通），定时消息即使从历史里学到标签也按没配处理。
-  const isInstantPush = message.source === 'instant' || (message.metadata as any)?.amsgInstantChat === true;
+  // 云端即时对话的推送 source 仍是 'scheduled'、元数据也不带标记：真正的判据是任务编号
+  // 和本机欠着的那一轮对上（和下面 isInstantReply 同一条规则），漏掉它这一轮的生图配置
+  // 就永远传不进去。
+  const isInstantPush = message.source === 'instant'
+    || (message.metadata as any)?.amsgInstantChat === true
+    || (!!message.taskUuid && getInstantChatPending(message.charId)?.uuid === message.taskUuid);
   await replyStep(async () => applyAssistantPostProcessing(message.body || '', {
     replyRun,
     char,
