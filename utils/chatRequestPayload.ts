@@ -310,12 +310,16 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
             // 这里只做「配没配」的粗判：真正的可用性判断（预设解析、参考图）在
             // utils/chatImageGen.ts。不 import 那个模块是为了不把 blobRef / 统计带进
             // 这份会被 worker 侧共享的拼装逻辑。
+            // 用预设接入时内联快照可能是空的，只看 baseUrl / model 会把「已接入」误判成
+            // 没配——那样提示词里根本不教 [[GEN_IMAGE]]，角色只能拿话术糊弄（「已触发
+            // 图片生成指令」），本地也就永远等不到标签。
             // timelyByWorker（即时对话）也教：worker 的 classifier 会把 [[GEN_IMAGE: …]]
             // 结构化回传（描述截断到 200 字），activeMsgRuntime 冲刷时在本机现画。
             // 主动消息的定时路径不走这份拼装，不受影响。
-            imageGenEnabled: !!input.imageGenConfig?.enabled
-                && !!input.imageGenConfig.baseUrl?.trim()
-                && !!input.imageGenConfig.model?.trim(),
+            imageGenEnabled: !!input.imageGenConfig?.enabled && (
+                !!input.imageGenConfig.presetId
+                || (!!input.imageGenConfig.baseUrl?.trim() && !!input.imageGenConfig.model?.trim())
+            ),
             // 用户档案里传了生图参考图，才教「合照 / 给 TA 拍照」那条标签。
             imageGenUserReference: !!userProfile?.imageGenReference?.trim(),
         },

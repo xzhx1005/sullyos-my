@@ -159,16 +159,16 @@ function referenceFilename(blob: Blob): string {
     return 'reference.png';
 }
 
-/** 出错时把上游的真实原因带出来，不吞成一句「失败」。 */
-function describeImageApiError(status: number, body: string): string {
+/** 出错时把上游的真实原因带出来，不吞成一句「失败」。带上主机名，方便判断是连不上还是接口报错。 */
+function describeImageApiError(status: number, body: string, host: string): string {
     const text = body.trim();
-    if (!text) return `生图接口返回 ${status}`;
+    if (!text) return `生图接口返回 ${status}（${host}）`;
     try {
         const parsed = JSON.parse(text);
         const message = parsed?.error?.message || parsed?.message || parsed?.msg || parsed?.detail;
-        if (typeof message === 'string' && message.trim()) return `生图接口返回 ${status}：${message.trim().slice(0, 160)}`;
+        if (typeof message === 'string' && message.trim()) return `生图接口返回 ${status}（${host}）：${message.trim().slice(0, 160)}`;
     } catch { /* 非 JSON，按原文截断 */ }
-    return `生图接口返回 ${status}：${text.slice(0, 160)}`;
+    return `生图接口返回 ${status}（${host}）：${text.slice(0, 160)}`;
 }
 
 /**
@@ -190,6 +190,10 @@ export async function generateChatImage(params: {
 }): Promise<Blob> {
     const endpoint = resolveImageGenEndpoint(params.config);
     if (!endpoint) throw new Error('生图 API 尚未配置完整');
+    // 只取主机名进报错：Key 和完整路径不进任何提示/日志。
+    const targetHost = (() => {
+        try { return new URL(endpoint.baseUrl).host; } catch { return endpoint.baseUrl; }
+    })();
 
     const finalPrompt = composeImagePrompt(params.stylePrompt, params.prompt);
     if (!finalPrompt) throw new Error('没有可用的画面描述');
@@ -238,11 +242,11 @@ export async function generateChatImage(params: {
         });
         status = response.status;
         bodyText = await response.text();
-        if (!response.ok) throw new Error(describeImageApiError(status, bodyText));
+        if (!response.ok) throw new Error(describeImageApiError(status, bodyText, targetHost));
     } catch (error: any) {
         if (params.signal?.aborted) throw Object.assign(new Error('已取消'), { name: 'AbortError' });
-        if (error?.name === 'AbortError') throw new Error('生图超时，这次没有画成');
-        if (error instanceof TypeError) throw new Error('连不上生图接口，请检查地址与网络');
+        if (error?.name === 'AbortError') throw new Error(`生图超时（${targetHost}），这次没有画成`);
+        if (error instanceof TypeError) throw new Error(`连不上生图接口（${targetHost}），请检查地址与网络`);
         throw error;
     } finally {
         clearTimeout(timer);

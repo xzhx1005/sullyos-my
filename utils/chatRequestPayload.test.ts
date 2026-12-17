@@ -453,7 +453,7 @@ it('原生 tools 开关关着时，发出去的 MCP 请求里没有末尾提醒'
         expect(sent.tools).toBeUndefined();
         // 开关关着、只有 MCP 工具时，useChatAI 首轮必须走这个兼容请求体。
         const hook = readFileSync(new URL('../hooks/useChatAI.ts', import.meta.url), 'utf8');
-        expect(hook).toMatch(/if \(!getMcpUseNativeTools\(\) && mcpOnly\) \{[\s\S]{0,200}?buildMcpRejectedToolsFallbackBody\(/);
+        expect(hook).toMatch(/if \(!getMcpUseNativeTools\(\)\) \{[\s\S]{0,300}?buildMcpRejectedToolsFallbackBody\(/);
         expect(hook).toMatch(/baseReqBody\.messages = compatibilityBody\.messages;/);
     } finally {
         localStorage.removeItem('aetheros.mcp.useNativeTools');
