@@ -58,6 +58,13 @@ export function composeImagePrompt(stylePrompt: string | undefined, scenePrompt:
 const IMAGE_REQUEST_TIMEOUT_MS = 120_000;
 
 /**
+ * 带参考图的那条路被上游当场拒掉的状态码：这些是「请求形状本身不成立」，
+ * 校验阶段就失败、不会有半张图产出，退回纯文生图不算重复扣费。
+ */
+const REFERENCE_REQUEST_REJECTED = new Set([400, 404, 405, 415, 422]);
+
+
+/**
  * 把回复里的 `[[GEN_IMAGE: …]]` / `[[GEN_IMAGE_WITH_USER: …]]` 摘出来，
  * 并返回剥掉标签后的正文。正文只做换行折叠，其它标点原样保留（下游还有自己的清洗）。
  */
@@ -174,7 +181,8 @@ function describeImageApiError(status: number, body: string, host: string): stri
 /**
  * 调一次生图接口，返回生成好的图片 Blob。
  * 有参考图走 `/images/edits`（multipart），没有就退成 `/images/generations`（纯文生图）。
- * 失败抛错由调用方转成 toast；这里不吞错，也不自动重试（重试等于重复扣费）。
+ * 参考图这条路被上游以 4xx 当场拒掉时，会自动退回纯文生图再画一次（见 REFERENCE_REQUEST_REJECTED）；
+ * 超时、5xx、返回无图都不重试，那才可能已经扣了费。失败抛错由调用方转成 toast。
  */
 export async function generateChatImage(params: {
     config: ImageGenApiConfig;
@@ -203,15 +211,16 @@ export async function generateChatImage(params: {
 
     const headers: Record<string, string> = {};
     if (endpoint.apiKey) headers.Authorization = `Bearer ${endpoint.apiKey}`;
+    const jsonHeaders: Record<string, string> = { ...headers, 'Content-Type': 'application/json' };
 
-    let url: string;
-    let body: BodyInit;
-    if (references.length === 0) {
-        // 没有参考图：只按文字指令画。
-        url = `${endpoint.baseUrl}/images/generations`;
-        headers['Content-Type'] = 'application/json';
-        body = JSON.stringify({ model: endpoint.model, prompt: finalPrompt, n: 1 });
-    } else {
+    /** 纯文生图：没有参考图时唯一的走法，也是参考图被上游拒掉之后的退路。 */
+    const textOnlyRequest = () => ({
+        url: `${endpoint.baseUrl}/images/generations`,
+        body: JSON.stringify({ model: endpoint.model, prompt: finalPrompt, n: 1 }) as BodyInit,
+        headers: jsonHeaders,
+    });
+    /** 带参考图：multipart，不能手写 Content-Type（boundary 由浏览器补）。 */
+    const referenceRequest = () => {
         const form = new FormData();
         form.append('model', endpoint.model);
         form.append('prompt', finalPrompt);
@@ -222,36 +231,46 @@ export async function generateChatImage(params: {
             // 两张参考图（角色 + 用户）：OpenAI 兼容接口的数组字段是 `image[]`。
             for (const blob of references) form.append('image[]', blob, referenceFilename(blob));
         }
-        url = `${endpoint.baseUrl}/images/edits`;
-        body = form;
-    }
+        return { url: `${endpoint.baseUrl}/images/edits`, body: form as BodyInit, headers };
+    };
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), IMAGE_REQUEST_TIMEOUT_MS);
-    const forwardAbort = () => controller.abort();
-    params.signal?.addEventListener('abort', forwardAbort, { once: true });
+    /** 发一次请求；超时 / 取消 / 连不上按原口径抛错，HTTP 状态交给调用处判断。 */
+    const send = async (request: { url: string; body: BodyInit; headers: Record<string, string> }) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), IMAGE_REQUEST_TIMEOUT_MS);
+        const forwardAbort = () => controller.abort();
+        params.signal?.addEventListener('abort', forwardAbort, { once: true });
+        try {
+            const response = await fetch(request.url, {
+                method: 'POST',
+                signal: controller.signal,
+                headers: request.headers,
+                body: request.body,
+            });
+            return { ok: response.ok, status: response.status, text: await response.text() };
+        } catch (error: any) {
+            if (params.signal?.aborted) throw Object.assign(new Error('已取消'), { name: 'AbortError' });
+            if (error?.name === 'AbortError') throw new Error(`生图超时（${targetHost}），这次没有画成`);
+            if (error instanceof TypeError) throw new Error(`连不上生图接口（${targetHost}），请检查地址与网络`);
+            throw error;
+        } finally {
+            clearTimeout(timer);
+            params.signal?.removeEventListener('abort', forwardAbort);
+        }
+    };
 
-    let bodyText = '';
-    let status = 0;
-    try {
-        const response = await fetch(url, {
-            method: 'POST',
-            signal: controller.signal,
-            headers,
-            body,
-        });
-        status = response.status;
-        bodyText = await response.text();
-        if (!response.ok) throw new Error(describeImageApiError(status, bodyText, targetHost));
-    } catch (error: any) {
-        if (params.signal?.aborted) throw Object.assign(new Error('已取消'), { name: 'AbortError' });
-        if (error?.name === 'AbortError') throw new Error(`生图超时（${targetHost}），这次没有画成`);
-        if (error instanceof TypeError) throw new Error(`连不上生图接口（${targetHost}），请检查地址与网络`);
-        throw error;
-    } finally {
-        clearTimeout(timer);
-        params.signal?.removeEventListener('abort', forwardAbort);
+    const withReferences = references.length > 0;
+    let result = await send(withReferences ? referenceRequest() : textOnlyRequest());
+    // 参考图这条路被上游当场拒掉（400/404/405/415/422：这家只支持纯文生图，或者中转把
+    // /images/edits 转给了不认参考图的对话模型）——退回纯文生图再画一次。只兜「请求形状
+    // 本身不成立」这一档：它在校验阶段就失败，不会有半张图产出，不构成重复扣费；超时和
+    // 5xx 不兜，那才可能已经画了一半。
+    if (!result.ok && withReferences && REFERENCE_REQUEST_REJECTED.has(result.status)) {
+        console.warn('[ChatImageGen] 生图接口不接受参考图，退回纯文生图', result.status);
+        result = await send(textOnlyRequest());
     }
+    if (!result.ok) throw new Error(describeImageApiError(result.status, result.text, targetHost));
+    const bodyText = result.text;
 
     let parsed: any;
     try { parsed = JSON.parse(bodyText); } catch { throw new Error('生图接口返回的内容不是有效数据'); }

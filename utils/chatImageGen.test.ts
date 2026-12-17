@@ -202,6 +202,21 @@ describe('generateChatImage', () => {
       .rejects.toThrow('invalid api key');
   });
 
+  it('参考图被上游当场拒掉时退回纯文生图，不把这次当成失败', async () => {
+    const fetchMock = vi.fn(async (url: string) => (
+      url.endsWith('/images/edits')
+        ? { ok: false, status: 400, text: async () => JSON.stringify({ error: { message: 'status_code=400' } }) }
+        : { ok: true, status: 200, text: async () => JSON.stringify({ data: [{ b64_json: 'aGk=' }] }) }
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const blob = await generateChatImage({ config: CONFIG, prompt: '窗边的猫', reference: reference() });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String((fetchMock.mock.calls[1] as unknown as [string])[0])).toBe('https://api.example.com/v1/images/generations');
+    expect(blob.size).toBe(2);
+  });
+
   it('响应里没有图时明确报错，不落一张空图', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true,
