@@ -16,6 +16,8 @@ export interface WorldbookSceneSub {
     hidden?: boolean;
     /** 由 App 自己挑选世界书，场景筛选对它不生效；界面只列出、不给开关。 */
     appManaged?: boolean;
+    /** 对应玩法已经下线：令牌仍然认（旧数据、旧调用方不报错），但面板上不再列出。 */
+    retired?: boolean;
 }
 
 export interface WorldbookSceneCategory {
@@ -54,15 +56,15 @@ export const WORLDBOOK_SCENE_CATEGORIES = [
         id: 'offline', label: '线下在场', subs: [
             { id: 'offline.date', label: '见面' },
             { id: 'offline.call', label: '通话' },
-            { id: 'offline.home3d', label: '3D 小屋' },
-            { id: 'offline.companion', label: '桌面陪伴' },
-            { id: 'offline.room', label: '小小窝' },
+            { id: 'offline.home3d', label: '3D 小屋', retired: true },
+            { id: 'offline.companion', label: '桌面陪伴', retired: true },
+            { id: 'offline.room', label: '小小窝', retired: true },
         ],
     },
     {
         id: 'apps', label: '其他 App 玩法', subs: [
             { id: 'apps.storyTheater', label: '见面·剧情', appManaged: true },
-            { id: 'apps.trpg', label: '跑团' },
+            { id: 'apps.trpg', label: '跑团', retired: true },
             { id: 'apps.friendFeed', label: '哔哔' },
             { id: 'apps.checkPhone', label: '查手机' },
             { id: 'apps.personaSim', label: '人格模拟' },
@@ -70,17 +72,17 @@ export const WORLDBOOK_SCENE_CATEGORIES = [
             { id: 'apps.scheduleTheater', label: '日程小剧场' },
             { id: 'apps.timeContract', label: '时光契约' },
             { id: 'apps.journal', label: '交换日记' },
-            { id: 'apps.study', label: '自习室' },
-            { id: 'apps.songwriting', label: '写歌' },
-            { id: 'apps.guidebook', label: '攻略本' },
-            { id: 'apps.novel', label: '笔友会' },
-            { id: 'apps.lifeSim', label: '都市人生' },
-            { id: 'apps.vrFreeRoam', label: '彼方·自由活动' },
-            { id: 'apps.vrTheater', label: '彼方·剧院' },
-            { id: 'apps.vrChipNote', label: '彼方·芯片随笔' },
-            { id: 'apps.worldHome', label: '家园' },
-            { id: 'apps.like520', label: '特别时光·520' },
-            { id: 'apps.qixi', label: '特别时光·七夕' },
+            { id: 'apps.study', label: '自习室', retired: true },
+            { id: 'apps.songwriting', label: '写歌', retired: true },
+            { id: 'apps.guidebook', label: '攻略本', retired: true },
+            { id: 'apps.novel', label: '笔友会', retired: true },
+            { id: 'apps.lifeSim', label: '都市人生', retired: true },
+            { id: 'apps.vrFreeRoam', label: '彼方·自由活动', retired: true },
+            { id: 'apps.vrTheater', label: '彼方·剧院', retired: true },
+            { id: 'apps.vrChipNote', label: '彼方·芯片随笔', retired: true },
+            { id: 'apps.worldHome', label: '家园', retired: true },
+            { id: 'apps.like520', label: '特别时光·520', retired: true },
+            { id: 'apps.qixi', label: '特别时光·七夕', retired: true },
             { id: 'apps.customApps', label: '自定义 App' },
             { id: 'apps.bank', label: '存钱罐', hidden: true },
             { id: 'apps.handbook', label: '手账', hidden: true },
@@ -125,6 +127,8 @@ const RETIRED_WORLDBOOK_SCENES = new Set<string>([
     'apps.memoryDive',
     'apps.valentine',
     'apps.whiteDay',
+    ...(WORLDBOOK_SCENE_CATEGORIES as readonly WorldbookSceneCategory[])
+        .flatMap(category => category.subs.filter(sub => sub.retired).map(sub => sub.id)),
 ]);
 
 /** 外来文件（角色卡、世界书导入）里的 scenes：不是数组按所有场景，元素只留非空字符串，免得判定时报错。 */
@@ -149,8 +153,8 @@ export const filterWorldbooksForScene = <T extends Pick<WorldbookEntryConfig, 's
 
 // ─── 界面开关用的小工具：输入旧令牌、输出规整后的新令牌 ───
 
-/** 收拢判定要求打开的子场景：appManaged 不受开关控制，不算在内；hidden 要算。 */
-const requiredSubs = (category: WorldbookSceneCategory) => category.subs.filter(sub => !sub.appManaged);
+/** 收拢判定要求打开的子场景：appManaged 不受开关控制，retired 已下线，都不算在内；hidden 要算。 */
+const requiredSubs = (category: WorldbookSceneCategory) => category.subs.filter(sub => !sub.appManaged && !sub.retired);
 
 /** 编辑面板里一类下的一行。 */
 export interface WorldbookSceneRow {
@@ -170,10 +174,10 @@ export interface WorldbookSceneRow {
  */
 export const getWorldbookSceneRows = (categoryId: WorldbookSceneCategoryId): WorldbookSceneRow[] => {
     const category = CATEGORY_BY_ID.get(categoryId)!;
-    const rows: WorldbookSceneRow[] = category.subs.filter(sub => !sub.hidden).map(sub => ({
+    const rows: WorldbookSceneRow[] = category.subs.filter(sub => !sub.hidden && !sub.retired).map(sub => ({
         key: sub.id, label: sub.label, summaryLabel: sub.label, sceneIds: [sub.id as WorldbookSceneId], appManaged: sub.appManaged === true,
     }));
-    const hidden = category.subs.filter(sub => sub.hidden);
+    const hidden = category.subs.filter(sub => sub.hidden && !sub.retired);
     if (hidden.length) rows.push({
         key: `${category.id}.other`, label: '其他', summaryLabel: `${category.label}·其他`,
         sceneIds: hidden.map(sub => sub.id as WorldbookSceneId), appManaged: false,

@@ -41,23 +41,22 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   Journal: ({ className }) => <BookOpenText className={className} weight="regular" />,
   Schedule: ({ className }) => <SealCheck className={className} weight="regular" />,
   CheckPhone: ({ className }) => <DeviceMobileCamera className={className} weight="regular" />,
-  // 哔哔 = 朋友圈的彩色光圈（八瓣、中空）
+  // 哔哔 = 朋友圈的光圈形状，配色跟其他图标一样走 currentColor
   FriendFeed: ({ className }) => {
-    const BLADES = ['#E8402A', '#D33C86', '#5460D8', '#2A9FE0', '#12BFA0', '#5DC02E', '#F5C024', '#F2761F'];
+    const BLADES = 8;
     const GAP = 2.4;
     const point = (radius: number, degree: number) => {
       const rad = ((degree - 90) * Math.PI) / 180;
       return `${(12 + radius * Math.cos(rad)).toFixed(2)} ${(12 + radius * Math.sin(rad)).toFixed(2)}`;
     };
     return (
-      <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-        {BLADES.map((color, index) => {
-          const from = index * 45 + GAP / 2;
-          const to = (index + 1) * 45 - GAP / 2;
+      <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+        {Array.from({ length: BLADES }, (_, index) => {
+          const from = index * (360 / BLADES) + GAP / 2;
+          const to = (index + 1) * (360 / BLADES) - GAP / 2;
           return (
             <path
-              key={color}
-              fill={color}
+              key={index}
               d={`M${point(10.1, from)} A10.1 10.1 0 0 1 ${point(10.1, to)} L${point(4.5, to)} A4.5 4.5 0 0 0 ${point(4.5, from)} Z`}
             />
           );

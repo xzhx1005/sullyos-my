@@ -32,7 +32,7 @@ describe('世界书生效场景 · 令牌语义', () => {
         expect(sanitizeWorldbookScenes(3)).toBeUndefined();
         expect(sanitizeWorldbookScenes('chat')).toBeUndefined();
         expect(sanitizeWorldbookScenes(null)).toBeUndefined();
-        expect(sanitizeWorldbookScenes(['apps.trpg', 1, {}, ' chat ', ''])).toEqual(['apps.trpg', 'chat']);
+        expect(sanitizeWorldbookScenes(['apps.checkPhone', 1, {}, ' chat ', ''])).toEqual(['apps.checkPhone', 'chat']);
         expect(sanitizeWorldbookScenes([])).toEqual([]);
     });
 
@@ -42,8 +42,8 @@ describe('世界书生效场景 · 令牌语义', () => {
     });
 
     it('已下线玩法留下的旧令牌在写入与导入时清掉', () => {
-        expect(sanitizeWorldbookScenes(['apps.spark', 'apps.trpg'])).toEqual(['apps.trpg']);
-        expect(normalizeWorldbookScenes(['apps.spark', 'offline.outing'])).toEqual([]);
+        expect(sanitizeWorldbookScenes(['apps.spark', 'apps.trpg', 'apps.checkPhone'])).toEqual(['apps.checkPhone']);
+        expect(normalizeWorldbookScenes(['apps.spark', 'offline.outing', 'apps.worldHome'])).toEqual([]);
     });
 
     it('appManaged 场景一律放行，开关不管它', () => {
@@ -65,21 +65,21 @@ describe('世界书生效场景 · 开关规整', () => {
     });
 
     it('从所有场景关掉一个子场景：该分类展开成其余子场景，其他分类收成分类令牌', () => {
-        const next = setWorldbookScene(undefined, 'apps.trpg', false)!;
+        const next = setWorldbookScene(undefined, 'apps.checkPhone', false)!;
         expect(next).toContain('chat');
         expect(next).toContain('memory');
         expect(next).not.toContain('apps');
-        expect(next).not.toContain('apps.trpg');
+        expect(next).not.toContain('apps.checkPhone');
         expect(next).toContain('apps.bank'); // 隐藏的也保留
         expect(next).not.toContain('apps.storyTheater'); // appManaged 不写令牌
-        expect(setWorldbookScene(next, 'apps.trpg', true)).toBeUndefined();
+        expect(setWorldbookScene(next, 'apps.checkPhone', true)).toBeUndefined();
     });
 
     it('隐藏子场景合成末尾一行「其他」，一起开关', () => {
         const rows = getWorldbookSceneRows('apps');
         expect(rows.at(-1)).toMatchObject({ label: '其他', sceneIds: ['apps.bank', 'apps.handbook'] });
         expect(rows.flatMap(row => row.sceneIds)).not.toContain('apps.unknown');
-        expect(setWorldbookScene(['apps.trpg'], rows.at(-1)!.sceneIds, true)).toEqual(['apps.trpg', 'apps.bank', 'apps.handbook']);
+        expect(setWorldbookScene(['apps.checkPhone'], rows.at(-1)!.sceneIds, true)).toEqual(['apps.checkPhone', 'apps.bank', 'apps.handbook']);
         expect(getWorldbookSceneRows('memory').some(row => row.label === '其他')).toBe(false);
     });
 
@@ -109,7 +109,7 @@ describe('世界书生效场景 · 开关规整', () => {
     it('分类状态按有开关的行算，「其他」也算一行', () => {
         expect(getWorldbookSceneCategoryState(undefined, 'apps')).toBe('all');
         expect(getWorldbookSceneCategoryState([], 'apps')).toBe('none');
-        expect(getWorldbookSceneCategoryState(['apps.trpg'], 'apps')).toBe('some');
+        expect(getWorldbookSceneCategoryState(['apps.checkPhone'], 'apps')).toBe('some');
         expect(getWorldbookSceneCategoryState(['chat.qqBridge'], 'chat')).toBe('some');
         expect(getWorldbookSceneCategoryState(['apps.storyTheater'], 'apps')).toBe('none');
     });
@@ -128,13 +128,13 @@ describe('世界书生效场景 · 存取', () => {
     it('糯米机导出往返保留 scenes（含 []），酒馆文件不读这个字段', async () => {
         const { serializeSullyWorldbook, parseStandardWorldbook } = await import('./worldbook');
         const base = { title: 't', content: 'c', category: 'g', createdAt: 0, updatedAt: 0 };
-        const single = getWorldbookSceneRows('offline').find(row => row.label === '3D 小屋')!;
+        const single = getWorldbookSceneRows('offline').find(row => row.label === '通话')!;
         const singleOnly = setWorldbookScene([], single.sceneIds[0], true);
         const text = serializeSullyWorldbook([
             { ...base, id: 'a', scenes: ['apps', 'offline.date'] }, { ...base, id: 'b', scenes: [] }, { ...base, id: 'c' },
             { ...base, id: 'd', scenes: singleOnly },
         ]);
-        expect(parseStandardWorldbook(text, 'g').map(b => b.scenes)).toEqual([['apps', 'offline.date'], [], undefined, ['offline.home3d']]);
+        expect(parseStandardWorldbook(text, 'g').map(b => b.scenes)).toEqual([['apps', 'offline.date'], [], undefined, ['offline.call']]);
         const tavern = JSON.stringify({ entries: { 0: { content: 'c', scenes: ['apps'] } } });
         expect(parseStandardWorldbook(tavern, 'g')[0].scenes).toBeUndefined();
     });

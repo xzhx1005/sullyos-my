@@ -690,7 +690,7 @@ SAR 活动室 → 可进钓鱼、恐龙箱庭等设施。想卖鱼 → 找艾文
 ### 后台提醒
 想用原有云端任务在关掉网页后到点收到通知 → 另查「主动消息 2.0」的推送和任务配置。
 
-## 世界书 | 关键词 | 扩展设定 | 挂载 | 启用场景 | 只在跑团用 | 某个 App 不生效
+## 世界书 | 关键词 | 扩展设定 | 挂载 | 启用场景 | 只在某个 App 用 | 某个 App 不生效
 能力：编写背景条目、分组导入导出、关键词触发、插入深度、限定启用场景
 核对：[worldbook-management.md](worldbook-management.md)、[WorldbookApp.tsx](../apps/WorldbookApp.tsx)、[启用场景面板](../components/worldbook/WorldbookSceneEditor.tsx)、[场景登记表](../utils/worldbookScenes.ts)
 

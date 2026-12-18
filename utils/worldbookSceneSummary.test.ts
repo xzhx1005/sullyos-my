@@ -13,15 +13,15 @@ describe('世界书生效场景 · 界面摘要', () => {
         expect(summarizeWorldbookScenes(['chat.qqBridge'])).toEqual({ kind: 'some', text: '线上私聊·其他' });
     });
 
-    it('全选关后只开跑团，摘要直接写跑团', () => {
-        const scenes = setWorldbookScene(setAllWorldbookScenes(false), 'apps.trpg', true);
-        expect(scenes).toEqual(['apps.trpg']);
-        expect(summarizeWorldbookScenes(scenes)).toEqual({ kind: 'some', text: '跑团' });
+    it('全选关后只开查手机，摘要直接写查手机', () => {
+        const scenes = setWorldbookScene(setAllWorldbookScenes(false), 'apps.checkPhone', true);
+        expect(scenes).toEqual(['apps.checkPhone']);
+        expect(summarizeWorldbookScenes(scenes)).toEqual({ kind: 'some', text: '查手机' });
     });
 
     it('整类开着且不多时列分类名，多了只报个数', () => {
         expect(summarizeWorldbookScenes(['offline', 'group']).text).toBe('多人、线下在场');
-        const mixed = setWorldbookSceneCategory(['apps.trpg', 'apps.like520', 'apps.qixi'], 'offline', true);
-        expect(summarizeWorldbookScenes(mixed).text).toBe('已选 8 个场景');
+        const mixed = setWorldbookSceneCategory(['apps.checkPhone', 'apps.personaSim', 'apps.friendFeed'], 'offline', true);
+        expect(summarizeWorldbookScenes(mixed).text).toBe('已选 5 个场景');
     });
 });
