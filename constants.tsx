@@ -41,15 +41,30 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   Journal: ({ className }) => <BookOpenText className={className} weight="regular" />,
   Schedule: ({ className }) => <SealCheck className={className} weight="regular" />,
   CheckPhone: ({ className }) => <DeviceMobileCamera className={className} weight="regular" />,
-  // 哔哔 = 类似朋友圈的圆点环，不再是鸟头
-  FriendFeed: ({ className }) => (
-    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
-      {[0, 45, 90, 135, 180, 225, 270, 315].map(angle => {
-        const rad = (angle * Math.PI) / 180;
-        return <circle key={angle} cx={12 + 7.6 * Math.cos(rad)} cy={12 + 7.6 * Math.sin(rad)} r="2.5" />;
-      })}
-    </svg>
-  ),
+  // 哔哔 = 朋友圈的彩色光圈（八瓣、中空）
+  FriendFeed: ({ className }) => {
+    const BLADES = ['#E8402A', '#D33C86', '#5460D8', '#2A9FE0', '#12BFA0', '#5DC02E', '#F5C024', '#F2761F'];
+    const GAP = 2.4;
+    const point = (radius: number, degree: number) => {
+      const rad = ((degree - 90) * Math.PI) / 180;
+      return `${(12 + radius * Math.cos(rad)).toFixed(2)} ${(12 + radius * Math.sin(rad)).toFixed(2)}`;
+    };
+    return (
+      <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+        {BLADES.map((color, index) => {
+          const from = index * 45 + GAP / 2;
+          const to = (index + 1) * 45 - GAP / 2;
+          return (
+            <path
+              key={color}
+              fill={color}
+              d={`M${point(10.1, from)} A10.1 10.1 0 0 1 ${point(10.1, to)} L${point(4.5, to)} A4.5 4.5 0 0 0 ${point(4.5, from)} Z`}
+            />
+          );
+        })}
+      </svg>
+    );
+  },
   FAQ: ({ className }) => <Question className={className} weight="regular" />,
   Worldbook: ({ className }) => <Globe className={className} weight="regular" />,
   Browser: ({ className }) => <GlobeSimple className={className} weight="regular" />,
