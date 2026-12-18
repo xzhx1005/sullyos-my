@@ -143,11 +143,39 @@ const buildUpstreamWebInit = (
   return { ...init, headers };
 };
 
+/**
+ * 本机记住「这个源没有 /api/minimax 代理」。
+ * 自定义域名挂在纯静态托管上时，白名单认不出它，请求会打到站点自己并被拒（400 POST not allowed）；
+ * 撞过一次之后直接连官方，省掉每次语音都要先发一遍必然失败的请求。
+ */
+const PROXY_ABSENT_ORIGINS_KEY = 'sullyos_minimax_proxy_absent_v1';
+
+const readProxyAbsentOrigins = (): string[] => {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PROXY_ABSENT_ORIGINS_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
+const rememberProxyAbsent = (origin: string): void => {
+  if (typeof localStorage === 'undefined' || !origin) return;
+  try {
+    const next = Array.from(new Set([...readProxyAbsentOrigins(), origin])).slice(-8);
+    localStorage.setItem(PROXY_ABSENT_ORIGINS_KEY, JSON.stringify(next));
+  } catch {
+    // 存不进去不影响本次请求，下次再撞一次也只是多一个 400。
+  }
+};
+
 const shouldBypassWebProxy = (proxyPath: string): boolean => {
   if (!PROXY_ENDPOINTS[proxyPath]) return false;
   if (typeof window === 'undefined') return false;
+  if (isStaticWebDeployment(window.location.protocol, window.location.hostname)) return true;
 
-  return isStaticWebDeployment(window.location.protocol, window.location.hostname);
+  return readProxyAbsentOrigins().includes(window.location.origin);
 };
 
 const shouldRetryAgainstUpstream = (proxyPath: string, response: Response): boolean => {
@@ -156,6 +184,17 @@ const shouldRetryAgainstUpstream = (proxyPath: string, response: Response): bool
 
   const contentType = (response.headers.get('content-type') || '').toLowerCase();
   return contentType.includes('text/html') || contentType.includes('application/xhtml+xml');
+};
+
+/**
+ * 代理路由被纯静态托管拒掉的样子：400 + 明文「POST not allowed」。
+ * 404 / 405 与 HTML 已由 shouldRetryAgainstUpstream 覆盖，这里补上 400 这一档。
+ * 只认这句固定答复，上游自己的 400 不会命中。
+ */
+const looksLikeMissingProxy = async (response: Response): Promise<boolean> => {
+  if (response.status !== 400) return false;
+  const text = await response.clone().text().catch(() => '');
+  return /post\s+not\s+allowed|method\s+not\s+allowed/i.test(text);
 };
 
 const fetchUpstreamWeb = async (
@@ -190,6 +229,12 @@ export async function minimaxFetch(
       const res = await fetch(url, enrichedInit);
       // Static preview servers can rewrite missing /api routes to index.html.
       if (shouldRetryAgainstUpstream(proxyPath, res)) {
+        return fetchUpstreamWeb(proxyPath, enrichedInit, region);
+      }
+      // 自定义域名挂在纯静态托管上时，站点自己会拒掉 POST（400 POST not allowed）：这里没有代理，
+      // 当场改连官方，并把这个源记在本机，后续直接连官方。
+      if (PROXY_ENDPOINTS[proxyPath] && await looksLikeMissingProxy(res)) {
+        if (typeof window !== 'undefined') rememberProxyAbsent(window.location.origin);
         return fetchUpstreamWeb(proxyPath, enrichedInit, region);
       }
       return wrapWebResponse(res);
