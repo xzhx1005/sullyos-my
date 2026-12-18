@@ -41,7 +41,15 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   Journal: ({ className }) => <BookOpenText className={className} weight="regular" />,
   Schedule: ({ className }) => <SealCheck className={className} weight="regular" />,
   CheckPhone: ({ className }) => <DeviceMobileCamera className={className} weight="regular" />,
-  FriendFeed: ({ className }) => <BibiIcon variant="line" className={className} />,
+  // 哔哔 = 类似朋友圈的圆点环，不再是鸟头
+  FriendFeed: ({ className }) => (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+      {[0, 45, 90, 135, 180, 225, 270, 315].map(angle => {
+        const rad = (angle * Math.PI) / 180;
+        return <circle key={angle} cx={12 + 7.6 * Math.cos(rad)} cy={12 + 7.6 * Math.sin(rad)} r="2.5" />;
+      })}
+    </svg>
+  ),
   FAQ: ({ className }) => <Question className={className} weight="regular" />,
   Worldbook: ({ className }) => <Globe className={className} weight="regular" />,
   Browser: ({ className }) => <GlobeSimple className={className} weight="regular" />,

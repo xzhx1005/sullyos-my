@@ -1,5 +1,4 @@
 import type {CharacterProfile, DailySchedule, ScheduleSlot} from '../types';
-import {UNPLANNED_MIDNIGHT_SLOT} from './scheduleFeature';
 
 export function homePositionLabel(slot: ScheduleSlot, char?: Pick<CharacterProfile, 'home3D'> | null): string {
     const position = slot.homePosition;
@@ -21,7 +20,8 @@ export function parseHomePosition(value: unknown, char: Pick<CharacterProfile, '
 export function hasHomeSchedulePositions(schedule: DailySchedule | null, char: Pick<CharacterProfile, 'home3D'>): boolean {
     return !!schedule?.slots.length && schedule.slots.every(slot =>
         !!parseHomePosition(slot.homePosition, char)
-        || (slot.unplanned === true && slot.activity === UNPLANNED_MIDNIGHT_SLOT.activity && !slot.homePosition));
+        // 旧数据里可能还留着系统补的「自由安排」，它本来就没有位置。
+        || (slot.unplanned === true && slot.startTime === '00:00' && slot.activity === '自由安排' && !slot.homePosition));
 }
 
 export function buildHomeSchedulePrompt(char: Pick<CharacterProfile, 'home3D' | 'homeDefinition'>): string {

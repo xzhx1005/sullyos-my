@@ -177,7 +177,7 @@ describe('落地规则', () => {
         // 约定改期后，原零点仍没有具体安排，不能把之后的活动或独白挪到这里。
         await DB.saveAnniversary({ ...entry, appointment: { ...entry.appointment, time: '16:00' } });
         const afterMove = await getDailyScheduleForChar(char);
-        expect(afterMove?.slots[0]).toEqual({ startTime: '00:00', activity: '自由安排', unplanned: true });
+        expect(afterMove?.slots[0]).toMatchObject({ startTime: '02:30', activity: '看星星' });
         expect(afterMove?.flowNarrative).toEqual({ evening: '晚饭已经吃了。' });
     });
 

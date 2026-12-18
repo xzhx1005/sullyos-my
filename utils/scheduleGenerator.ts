@@ -12,7 +12,7 @@ import { getScheduleDateKey, getScheduleWallClock } from './scheduleTime';
 import { loadCharacterContextRange } from './chatContextRange';
 import { ChatPrompts } from './chatPrompts';
 import { cleanApiMessages, flattenImageContentParts } from './promptMessageCleanup';
-import { getFlowNarrativeKey, isScheduleFeatureOn, UNPLANNED_MIDNIGHT_SLOT } from './scheduleFeature';
+import { getFlowNarrativeKey, isScheduleFeatureOn } from './scheduleFeature';
 import {buildHomeSchedulePrompt, hasHomeSchedulePositions, parseHomePosition} from './homeSchedule';
 import type { ApiCallMeta } from './apiCallLog';
 import type { LlmApiType } from './llmEndpoint';
@@ -92,7 +92,7 @@ ${chatHistoryBlock ? `**重要：上面给了你最近和「${user.name}」的�
 
 ### 第一部分：日程表（用于UI卡片展示）
 
-按角色当地时间，从早晨到晚上安排 7-9 个时间段，再单独加一条从当天 00:00 开始的凌晨安排，按时间先后排列。凌晨可以在睡觉、值夜班、创作或做别的事，依照角色作息和最近的聊天决定。已经确认的零点约定由系统填入。每个时段：
+按角色当地时间，从早晨到晚上安排 7-9 个时间段，按时间先后排列。第一段从角色自己起床或开始一天的时刻开始，不必凑零点。凌晨可以在睡觉、值夜班、创作或做别的事，依照角色作息和最近的聊天决定。已经确认的约定由系统填入。每个时段：
 - startTime: "HH:MM"
 - activity: 活动名（2-6字）
 - description: 一句话描述（可以带动作质感、物件、感官细节）
@@ -125,7 +125,7 @@ ${chatHistoryBlock ? `**重要：上面给了你最近和「${user.name}」的�
 ### 第二部分：意识流独白（这是核心）
 
 为四个时间段各写一段角色的**内心独白**，每段从该时段刚开始的时刻写，较晚的日程只能作为后续打算：
-- **preDawn**：当地 00:00–04:59，与零点安排一致。可以承接聊天中确实发生的昨夜对话；今天稍后的安排仍在将来。
+- **preDawn**：当地 00:00–04:59，承接这个时段角色本来在做什么、想什么；安排里没有单独写到凌晨时，就按角色作息写这段的状态。可以承接聊天中确实发生的昨夜对话；今天稍后的安排仍在将来。
 - **morning**：如果「${user.name}」上午来找角色，角色脑子里在想什么
 - **afternoon**：如果「${user.name}」下午来找角色，角色脑子里在想什么（包含上午发生的事的余韵）
 - **evening**：如果「${user.name}」晚上来找角色，角色脑子里在想什么（写到傍晚时的积累）
@@ -149,7 +149,7 @@ ${chatHistoryBlock ? `**重要：上面给了你最近和「${user.name}」的�
 请以JSON格式输出：
 {
   "slots": [
-    { "startTime": "00:00", "activity": "修线稿", "description": "开着台灯调整几处线条。", "emoji": "🎨" },
+    { "startTime": "06:40", "activity": "修线稿", "description": "开着台灯调整几处线条。", "emoji": "🎨" },
     { "startTime": "08:00", "activity": "活动名称", "description": "简短描述", "emoji": "🏃" },
     ...
   ],
@@ -189,7 +189,7 @@ ${chatHistoryBlock ? `**重要：上面给了你最近和「${user.name}」的�
 
 ### 第一部分：思绪时间线（用于UI卡片展示）
 
-按角色当地时间，从早晨到晚上安排 5-7 个思绪时段，再单独加一条从当天 00:00 开始的凌晨思绪，按时间先后排列。凌晨的内心状态沿用角色设定和真实对话。已经确认的零点约定由系统填入。每个时段：
+按角色当地时间，从早晨到晚上安排 5-7 个思绪时段，按时间先后排列。第一段从角色自己开始一天的时刻开始，不必凑零点。凌晨的内心状态沿用角色设定和真实对话。已经确认的约定由系统填入。每个时段：
 - startTime: "HH:MM"
 - activity: 状态名（2-6字，如"回想昨天的对话""发呆""整理想法""想找你聊天"）
 - description: 一句话描述此刻在想什么
@@ -201,7 +201,7 @@ ${chatHistoryBlock ? `**重要：上面给了你最近和「${user.name}」的�
 ### 第二部分：意识流独白（这是核心）
 
 为四个时间段各写一段角色的**内心独白**，每段从该时段刚开始的时刻写，较晚的日程只能作为后续打算：
-- **preDawn**：当地 00:00–04:59，与零点的思绪相呼应。可以记得昨夜真实的对话，今天稍后的互动还未发生。
+- **preDawn**：当地 00:00–04:59，承接这个时段角色本来在想的什么；安排里没有单独写到凌晨时，就按角色作息写这段状态。可以记得昨夜真实的对话，今天稍后的互动还未发生。
 - **morning**：如果「${user.name}」上午来找角色
 - **afternoon**：如果「${user.name}」下午来找角色
 - **evening**：如果「${user.name}」晚上来找角色
@@ -224,7 +224,7 @@ ${chatHistoryBlock ? `**重要：上面给了你最近和「${user.name}」的�
 请以JSON格式输出：
 {
   "slots": [
-    { "startTime": "00:00", "activity": "理清思绪", "description": "琢磨话该怎么说才贴切。", "emoji": "💭" },
+    { "startTime": "06:40", "activity": "理清思绪", "description": "琢磨话该怎么说才贴切。", "emoji": "💭" },
     { "startTime": "08:00", "activity": "状态名", "description": "简短描述", "emoji": "💭" },
     ...
   ],
@@ -367,9 +367,6 @@ export async function landDailyScheduleResponse(
 
     // Sort by time
     slots.sort((a, b) => a.startTime.localeCompare(b.startTime));
-    if (slots[0].startTime !== UNPLANNED_MIDNIGHT_SLOT.startTime) {
-        slots.unshift({ ...UNPLANNED_MIDNIGHT_SLOT });
-    }
 
     // Extract flowNarrative
     let flowNarrative: Record<string, string> | undefined;

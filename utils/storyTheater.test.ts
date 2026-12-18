@@ -774,3 +774,42 @@ describe('本轮关系备注', () => {
         expect(reconciled).toContain('<u_to_c_delta>+0</u_to_c_delta>');
     });
 });
+
+describe('附加输出区块跟着开关收缩', () => {
+    const slots = { actors: '乙', persona: '甲', scenario: '重逢', worldBefore: '', worldAfter: '' };
+    const ALL_THEATER_IDS = [
+        'nmj-v3-theater-ai', 'nmj-v3-theater-user-sim', 'nmj-v3-theater-group', 'nmj-v3-theater-random',
+        'nmj-v6-side-channel-terminal', 'nmj-v6-side-channel-evidence', 'nmj-v6-side-channel-public',
+        'nmj-v6-side-channel-wrong-reel', 'nmj-v3-theater-custom',
+    ];
+    const turnedOff = (off: string[], on: string[] = []) => {
+        const doc = BUILTIN_NIGHT_SCREENING_PRESET.document;
+        return {
+            ...BUILTIN_NIGHT_SCREENING_PRESET,
+            document: {
+                ...doc,
+                prompts: doc.prompts.map(prompt => off.includes(prompt.id)
+                    ? { ...prompt, enabled: false }
+                    : on.includes(prompt.id) ? { ...prompt, enabled: true } : prompt),
+            },
+        };
+    };
+    const promptText = (preset: StoryTheaterPreset) => compileStoryPreset({ preset, userName: '甲', characterNames: ['乙'], slots })
+        .messages.map(message => message.content).join('\n');
+
+    it('全部关掉时明确禁止任何附加区块', () => {
+        const text = promptText(turnedOff(['nmj-v48-backstage', 'nmj-v48-worldline', 'nmj-v3-reply-spoons', 'nmj-v65-affinity-control', ...ALL_THEATER_IDS]));
+        expect(text).toContain('不要输出任何附加区块');
+        expect(text).not.toContain('依次输出已启用的');
+        expect(text).not.toContain('C→U、U→C 与五维状态');
+    });
+
+    it('只留小剧场时，清单里不再出现已关掉的区块', () => {
+        const text = promptText(turnedOff(
+            ['nmj-v48-backstage', 'nmj-v48-worldline', 'nmj-v3-reply-spoons', 'nmj-v65-affinity-control'],
+            ['nmj-v3-theater-ai'],
+        ));
+        expect(text).toContain('只输出已启用的附加区块，顺序为：场景条 → 正文 → 小剧场。');
+        expect(text).not.toContain('世界线 → 已启用的小剧场');
+    });
+});

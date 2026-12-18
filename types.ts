@@ -1038,7 +1038,7 @@ export interface SlotTheater {
 }
 
 export interface ScheduleSlot {
-    /** 模型漏填零点时，系统补出的自由安排；位置未知。 */
+    /** 旧版本自动补在 00:00 的「自由安排」标记；现在不再补，只用于读旧日程。 */
     unplanned?: boolean;
     /** 时光契约读取时叠加的约定及其覆盖的原时段，写回日程前移除投影。 */
     contractSourceId?: string;

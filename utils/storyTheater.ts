@@ -731,6 +731,60 @@ export const getActiveStoryMiniTheaterPrompt = (document: StoryTheaterPresetDocu
     return document.prompts.find(prompt => prompt.enabled && ids.has(prompt.id));
 };
 
+/** 正文之后那些「附加输出区块」的条目 id：开关状态决定它们要不要出现在发送给模型的格式说明里。 */
+const EXTRA_OUTPUT_BLOCK_IDS = {
+    backstage: 'nmj-v48-backstage',
+    worldline: 'nmj-v48-worldline',
+    choices: 'nmj-v3-reply-spoons',
+    affinity: 'nmj-v65-affinity-control',
+} as const;
+
+const isStoryPromptOn = (document: StoryTheaterPresetDocument, id: string): boolean =>
+    document.prompts.some(prompt => !prompt.section && prompt.id === id && prompt.enabled);
+
+/** 当前实际启用的附加输出区块；模型看不到开关，只能靠这句知道该写哪些。 */
+export const describeStoryExtraOutputs = (document: StoryTheaterPresetDocument): string[] => {
+    const blocks: string[] = [];
+    if (isStoryPromptOn(document, EXTRA_OUTPUT_BLOCK_IDS.backstage)) blocks.push('幕后与余波（幕后暗格后紧接镜头债）');
+    if (isStoryPromptOn(document, EXTRA_OUTPUT_BLOCK_IDS.worldline)) blocks.push('世界线');
+    if (getActiveStoryMiniTheaterPrompt(document)) blocks.push('小剧场');
+    if (isStoryPromptOn(document, EXTRA_OUTPUT_BLOCK_IDS.choices)) blocks.push('回复选项');
+    if (isStoryPromptOn(document, EXTRA_OUTPUT_BLOCK_IDS.affinity)) blocks.push('多角色双向关系温度');
+    return blocks;
+};
+
+/**
+ * 预设里的「正文结束后依次输出…」原先是写死的全量清单，模型看不到开关状态，
+ * 关掉的区块照样会被写成纯文本小标题。发送前按实际启用的条目重写这两句。
+ */
+const summarizeEnabledOutputs = (document: StoryTheaterPresetDocument): string => {
+    const blocks = describeStoryExtraOutputs(document);
+    if (blocks.length === 0) return '正文结束后不要输出任何附加区块：不写小标题、不写列表，也不写幕后、世界线、小剧场、回复选项或关系数值，整个回复只包含正文。';
+    return `正文结束后，只输出已启用的附加区块，顺序为：场景条 → 正文 → ${blocks.join(' → ')}。未启用的区块一律不要出现，也不要为它们另起标题或补写内容。`;
+};
+
+const applyEnabledOutputRule = (
+    document: StoryTheaterPresetDocument,
+    promptId: string,
+    content: string,
+): string => {
+    let next = content;
+    if (promptId === 'nmj-v3-scene-header' || promptId === 'nmj-v3-exit-check') {
+        next = next
+            .replace(/正文结束后，依次输出[^\n]*/g, () => summarizeEnabledOutputs(document))
+            .replace(/输出顺序为：[^；\n]*；/g, () => {
+                const blocks = describeStoryExtraOutputs(document);
+                return blocks.length ? `输出顺序为：场景条 → 正文 → ${blocks.join(' → ')}；` : '';
+            });
+    }
+    if (!isStoryPromptOn(document, EXTRA_OUTPUT_BLOCK_IDS.affinity)) {
+        next = next
+            .replace(/C→U、U→C 与五维状态/g, 'C→U 与 U→C')
+            .replace(/^\s*6\.\s*关系侧表：[^\n]*(?:\n|$)/gm, '');
+    }
+    return next;
+};
+
 /** 将当前沙盒启用的小剧场规则重复放到本轮输入前，避免被较后的输出协议忽略。 */
 export const buildStoryMiniTheaterReminder = (
     document: StoryTheaterPresetDocument,
@@ -1069,6 +1123,7 @@ export const compileStoryPreset = (input: {
             }
             raw = slotForMarker(prompt.marker, slots);
         }
+        raw = applyEnabledOutputRule(document, prompt.id, raw);
         if (!raw.trim()) continue;
         pushPromptMessage(messages, prompt.role, macroReplace(raw, userName, characterNames));
     }

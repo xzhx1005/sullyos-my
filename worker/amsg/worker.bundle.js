@@ -16804,7 +16804,6 @@ var WORLDBOOK_SCENE_CATEGORIES = [
     subs: [
       { id: "offline.date", label: "\u89C1\u9762" },
       { id: "offline.call", label: "\u901A\u8BDD" },
-      { id: "offline.outing", label: "\u540C\u884C" },
       { id: "offline.home3d", label: "3D \u5C0F\u5C4B" },
       { id: "offline.companion", label: "\u684C\u9762\u966A\u4F34" },
       { id: "offline.room", label: "\u5C0F\u5C0F\u7A9D" }
@@ -16816,11 +16815,9 @@ var WORLDBOOK_SCENE_CATEGORIES = [
     subs: [
       { id: "apps.storyTheater", label: "\u89C1\u9762\xB7\u5267\u60C5", appManaged: true },
       { id: "apps.trpg", label: "\u8DD1\u56E2" },
-      { id: "apps.spark", label: "Spark" },
       { id: "apps.friendFeed", label: "\u54D4\u54D4" },
       { id: "apps.checkPhone", label: "\u67E5\u624B\u673A" },
       { id: "apps.personaSim", label: "\u4EBA\u683C\u6A21\u62DF" },
-      { id: "apps.dream", label: "\u68A6\u5883" },
       { id: "apps.schedule", label: "\u65E5\u7A0B" },
       { id: "apps.scheduleTheater", label: "\u65E5\u7A0B\u5C0F\u5267\u573A" },
       { id: "apps.timeContract", label: "\u65F6\u5149\u5951\u7EA6" },
@@ -16834,11 +16831,8 @@ var WORLDBOOK_SCENE_CATEGORIES = [
       { id: "apps.vrTheater", label: "\u5F7C\u65B9\xB7\u5267\u9662" },
       { id: "apps.vrChipNote", label: "\u5F7C\u65B9\xB7\u82AF\u7247\u968F\u7B14" },
       { id: "apps.worldHome", label: "\u5BB6\u56ED" },
-      { id: "apps.memoryDive", label: "\u8BB0\u5FC6\u6F5C\u884C" },
       { id: "apps.like520", label: "\u7279\u522B\u65F6\u5149\xB7520" },
       { id: "apps.qixi", label: "\u7279\u522B\u65F6\u5149\xB7\u4E03\u5915" },
-      { id: "apps.valentine", label: "\u7279\u522B\u65F6\u5149\xB7\u60C5\u4EBA\u8282" },
-      { id: "apps.whiteDay", label: "\u7279\u522B\u65F6\u5149\xB7\u767D\u8272\u60C5\u4EBA\u8282" },
       { id: "apps.customApps", label: "\u81EA\u5B9A\u4E49 App" },
       { id: "apps.bank", label: "\u5B58\u94B1\u7F50", hidden: true },
       { id: "apps.handbook", label: "\u624B\u8D26", hidden: true }

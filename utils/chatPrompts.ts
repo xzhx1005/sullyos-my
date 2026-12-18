@@ -588,8 +588,7 @@ ${groupLogStr}\n`;
         // 2b. 音乐氛围（复用同一份 schedule）
         //     从 schedule 里算 char 当前"正在听"哪首歌。fire_pack 不烤：这首歌是按打包时刻的
         //     时段抽的，跟日程一起挪到 AMSG_SLOT_SCENE。
-        // 同行复用聊天组装器，但现场没有共听播放器。
-        if (!forFirePack && promptOptions?.scene !== 'offline.outing') try {
+        if (!forFirePack) try {
             let charListening: {
                 songId?: number; songName: string; artists: string; vibe?: string;
             } | null = null;

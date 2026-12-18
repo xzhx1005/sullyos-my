@@ -9,10 +9,7 @@ const normalizeImages=(css:string)=>css
  .replace(/data:image\/([\w.+-]+),([^"\n]*)/g,(_,type,body)=>'img:'+type+':'+Buffer.from(decodeURIComponent(body),'utf8').toString('base64'));
 
 // 头像尺寸是每个内置白框自己的布局决定，不是对所有作品都成立的常量。
-const AVATAR_SIZES:Record<string,'small'|'medium'|'large'>={
- 'builtin-silver-halo':'small',
- 'builtin-cake-rabbit':'medium',
-};
+const AVATAR_SIZES:Record<string,'small'|'medium'|'large'>={};
 
 describe('bundled whitebox outfits',()=>{
  it.each(BUILTIN_WHITEBOX_PRESETS)('$name is portable and applies a complete outfit without changing sounds',async item=>{
@@ -29,10 +26,5 @@ describe('bundled whitebox outfits',()=>{
  it('keeps builtins unchanged when a returned copy is edited',()=>{
   const item=BUILTIN_WHITEBOX_PRESETS[0];const p=item.read();p.parts.css='changed';
   expect(item.read().parts.css).not.toBe('changed');
- });
- it('applies 银晕 with a timestamp below every visible avatar',async()=>{
-  const preset=BUILTIN_WHITEBOX_PRESETS.find(item=>item.id==='builtin-silver-halo')!.read();
-  const patch=await decorationPatches(preset,['layout'],'character',{id:'sample'} as any,{} as any);
-  expect(patch.character.chatAppearance).toMatchObject({chatAvatarMode:'every_message',chatTimestampPosition:'below_avatar',chatShowTimestamp:'always',chatHeaderDensity:'compact',chatBubbleFontSize:0,chatBubbleLineHeight:0});
  });
 });

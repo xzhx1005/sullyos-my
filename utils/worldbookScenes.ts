@@ -54,7 +54,6 @@ export const WORLDBOOK_SCENE_CATEGORIES = [
         id: 'offline', label: '线下在场', subs: [
             { id: 'offline.date', label: '见面' },
             { id: 'offline.call', label: '通话' },
-            { id: 'offline.outing', label: '同行' },
             { id: 'offline.home3d', label: '3D 小屋' },
             { id: 'offline.companion', label: '桌面陪伴' },
             { id: 'offline.room', label: '小小窝' },
@@ -64,11 +63,9 @@ export const WORLDBOOK_SCENE_CATEGORIES = [
         id: 'apps', label: '其他 App 玩法', subs: [
             { id: 'apps.storyTheater', label: '见面·剧情', appManaged: true },
             { id: 'apps.trpg', label: '跑团' },
-            { id: 'apps.spark', label: 'Spark' },
             { id: 'apps.friendFeed', label: '哔哔' },
             { id: 'apps.checkPhone', label: '查手机' },
             { id: 'apps.personaSim', label: '人格模拟' },
-            { id: 'apps.dream', label: '梦境' },
             { id: 'apps.schedule', label: '日程' },
             { id: 'apps.scheduleTheater', label: '日程小剧场' },
             { id: 'apps.timeContract', label: '时光契约' },
@@ -82,11 +79,8 @@ export const WORLDBOOK_SCENE_CATEGORIES = [
             { id: 'apps.vrTheater', label: '彼方·剧院' },
             { id: 'apps.vrChipNote', label: '彼方·芯片随笔' },
             { id: 'apps.worldHome', label: '家园' },
-            { id: 'apps.memoryDive', label: '记忆潜行' },
             { id: 'apps.like520', label: '特别时光·520' },
             { id: 'apps.qixi', label: '特别时光·七夕' },
-            { id: 'apps.valentine', label: '特别时光·情人节' },
-            { id: 'apps.whiteDay', label: '特别时光·白色情人节' },
             { id: 'apps.customApps', label: '自定义 App' },
             { id: 'apps.bank', label: '存钱罐', hidden: true },
             { id: 'apps.handbook', label: '手账', hidden: true },
@@ -123,9 +117,22 @@ export const isWorldbookSceneEnabled = (scenes: WorldbookScenes, sceneId: Worldb
     return scenes.includes(sceneId) || scenes.includes(worldbookSceneCategoryOf(sceneId) ?? '');
 };
 
+/** 已下线的 App 留下的场景令牌：玩法删了，面板不再列出，读到旧数据时顺手清掉。 */
+const RETIRED_WORLDBOOK_SCENES = new Set<string>([
+    'offline.outing',
+    'apps.spark',
+    'apps.dream',
+    'apps.memoryDive',
+    'apps.valentine',
+    'apps.whiteDay',
+]);
+
 /** 外来文件（角色卡、世界书导入）里的 scenes：不是数组按所有场景，元素只留非空字符串，免得判定时报错。 */
 export const sanitizeWorldbookScenes = (value: unknown): string[] | undefined => (Array.isArray(value)
-    ? value.filter((token): token is string => typeof token === 'string' && token.trim() !== '').map(token => token.trim())
+    ? value
+        .filter((token): token is string => typeof token === 'string' && token.trim() !== '')
+        .map(token => token.trim())
+        .filter(token => !RETIRED_WORLDBOOK_SCENES.has(token))
     : undefined);
 
 /** 生成时的判定：这条世界书在这个场景里能不能用。appManaged 场景由 App 自己挑书，一律放行。 */
@@ -184,7 +191,7 @@ const switchRows = (categoryId: string) => getWorldbookSceneRows(categoryId as W
  * 所有分类都开就收成 undefined（= 所有场景）。认不出的令牌原样留着，避免旧版本改一下开关就把新版本写的令牌丢掉。
  */
 export const normalizeWorldbookScenes = (tokens: Iterable<string>): string[] | undefined => {
-    const set = new Set(tokens);
+    const set = new Set([...tokens].filter(token => !RETIRED_WORLDBOOK_SCENES.has(token)));
     const result: string[] = [];
     let allCategoriesOn = true;
     for (const category of CATEGORIES) {
