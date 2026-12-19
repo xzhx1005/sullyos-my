@@ -108,6 +108,19 @@ export const REAL_COMPANION_MEMORY_GUARD = [
     '- 可以自然遗忘或记错角色确实可能记错的细枝末节，但不得借此创造对用户不利或未经用户确认的共同历史。',
 ].join('\n');
 
+/** 模型偶尔会滑回 Markdown；剧场按纯文本渲染，展示层把强调标记收掉，原始消息仍原样进上下文。 */
+export const stripStoryMarkdownEmphasis = (value: string): string => value
+    .replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '$1')
+    .replace(/__(?=\S)([\s\S]*?\S)__/g, '$1')
+    .replace(/\*\*/g, '');
+
+export const STORY_PLAIN_TEXT_GUARD = [
+    '### 排版 · 纯文本，不用 Markdown',
+    '- 场景条、正文与小剧场内部只用普通文字和协议标签：不加 ** 或 __ 强调、不写 *斜体*、不写 # 标题、不用 > 引用与反引号。',
+    '- 需要强调时依靠句子的停顿、动作与语气；需要分节时只另起自然段，不加装饰符号、小标题或编号。',
+    '- <time>、<place>、<situation> 内只写事实本身，不带星号、括号装饰或额外标注。',
+].join('\n');
+
 export const RELATIONSHIP_TEXTURE_GUIDE = [
     '### 关系温度 · 高位不等于静止',
     '- 关系温度是长期底座，不是每轮必须变化的进度条。尤其达到 95—100 后，没有真正改变关系的新事实就保持原值与 +0，不为制造新鲜感反复涨跌。',
@@ -1326,13 +1339,13 @@ const decodeStoryEntities = (value: string): string => value
     .replace(/&#x([0-9a-f]+);/gi, (match, code) => decodeStoryCodePoint(match, code, 16))
     .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, String.fromCharCode(34)).replace(/&#39;/gi, String.fromCharCode(39)).replace(/&amp;/gi, '&');
 
-const cleanStoryMarkupText = (value: string): string => decodeStoryEntities(String(value || ''))
+const cleanStoryMarkupText = (value: string): string => stripStoryMarkdownEmphasis(decodeStoryEntities(String(value || ''))
     .replace(/<br\s*\/?\s*>/gi, '\n')
     .replace(/<\/?[a-z][^>]*>/gi, '\n')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n[ \t]+/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
-    .trim();
+    .trim());
 
 const firstStoryTagValue = (source: string, tag: string): string => {
     const closed = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}\\s*>`, 'i').exec(source)?.[1];
@@ -1408,7 +1421,7 @@ const formatTaggedStoryFragment = (fragment: string): string => {
         .replace(/\n[ \t]+/g, '\n')
         .replace(/\n{3,}/g, '\n\n')
         .trim();
-    return clean;
+    return stripStoryMarkdownEmphasis(clean);
 };
 
 /** 将模型的 XML 风格排版协议变成纯文本展示块；原始消息仍原样参与下一轮上下文。 */

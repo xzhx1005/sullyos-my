@@ -15,7 +15,7 @@ import {
     unpackLatestStoryArchive,
 } from '../../../utils/storyTheaterArchive';
 import { trackEvent } from '../../../utils/analytics';
-import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, CaretDown, CaretLeft, CaretRight, ChatCircleDots, Clock, Database, DownloadSimple, Eye, EyeSlash, FilmSlate, GearSix, HeartStraight, Key, MapPin, PaperPlaneTilt, PencilSimple, SlidersHorizontal, SpinnerGap, Trash, X } from '@phosphor-icons/react';
+import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, CaretDown, CaretLeft, CaretRight, ChatCircleDots, Clock, Database, DownloadSimple, Eye, EyeSlash, FilmSlate, GearSix, HeartStraight, Key, ListBullets, MapPin, PaperPlaneTilt, PencilSimple, SpinnerGap, Trash, X } from '@phosphor-icons/react';
 import { useOS } from '../../../context/OSContext';
 import TokenImg from '../../os/TokenImg';
 import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
@@ -53,6 +53,7 @@ import {
     parseStoryDisplayBlocks,
     REAL_COMPANION_MEMORY_GUARD,
     RELATIONSHIP_TEXTURE_GUIDE,
+    STORY_PLAIN_TEXT_GUARD,
     resolveStoryTheaterMask,
     hasStoryTheaterParticipant,
     resolveStoryPresetDocument,
@@ -71,7 +72,6 @@ import {
 } from '../../../utils/memoryPalace/pipeline';
 import { processNewMessagesWithAutoArchive } from '../../../utils/memoryPalace/autoArchive';
 import { incrementDigestRound, runCognitiveDigestion } from '../../../utils/memoryPalace';
-import StoryQuickPresetPanel from './StoryQuickPresetPanel';
 import { StoryAppearanceButton } from './StoryTheaterTheme';
 import { shareOrDownloadFile } from '../../../utils/shareExport';
 import {
@@ -316,7 +316,6 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const [messagePage, setMessagePage] = useState(0);
     const [expandedArchivedIds, setExpandedArchivedIds] = useState<Set<number>>(() => new Set());
     const [exporting, setExporting] = useState(false);
-    const [showQuickPreset, setShowQuickPreset] = useState(false);
     const [rerollingId, setRerollingId] = useState<number | null>(null);
     const [messageMenu, setMessageMenu] = useState<Message | null>(null);
     const [editingMessage, setEditingMessage] = useState<Message | null>(null);
@@ -554,6 +553,17 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const pageCount = Math.max(1, Math.ceil(messages.length / STORY_PAGE_SIZE));
     useEffect(() => { setMessagePage(Math.max(0, pageCount - 1)); }, [messages.length, pageCount]);
     const pageMessages = useMemo(() => messages.slice(messagePage * STORY_PAGE_SIZE, (messagePage + 1) * STORY_PAGE_SIZE), [messagePage, messages]);
+    // 目录只按正文层数编号，长剧情里可以直接跳到第 N 节，不额外占用标题行。
+    const storyOutline = useMemo(() => {
+        let section = 0;
+        return messages.flatMap((message, index) => {
+            if (message.role !== 'assistant') return [];
+            section += 1;
+            return [{ id: message.id, section, page: Math.floor(index / STORY_PAGE_SIZE), archived: mirrorArchived(message, entry) }];
+        });
+    }, [entry, messages]);
+    const [showOutline, setShowOutline] = useState(false);
+    const [jumpTarget, setJumpTarget] = useState<number | null>(null);
     const pageArchivedIds = useMemo(() => pageMessages.filter(message => mirrorArchived(message, entry)).map(message => message.id), [entry, pageMessages]);
     const allPageArchivesExpanded = pageArchivedIds.length > 0 && pageArchivedIds.every(id => expandedArchivedIds.has(id));
     const togglePageArchives = useCallback(() => {
@@ -573,6 +583,26 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             return next;
         });
     }, []);
+    const jumpToSection = useCallback((target: { id: number; page: number; archived: boolean }) => {
+        setShowOutline(false);
+        if (target.archived) setArchiveExpanded(target.id, true);
+        setMessagePage(target.page);
+        setJumpTarget(target.id);
+    }, [setArchiveExpanded]);
+    // 翻页与滚动分两步：先让目标分页渲染出来，再定位到那一层并短暂描边提示。
+    useEffect(() => {
+        if (jumpTarget === null) return;
+        const element = document.getElementById(`story-message-${jumpTarget}`);
+        if (!element) return;
+        element.scrollIntoView({ block: 'start' });
+        if (typeof element.animate === 'function') {
+            element.animate([
+                { boxShadow: '0 0 0 2px rgba(124,58,237,.45)' },
+                { boxShadow: '0 0 0 2px rgba(124,58,237,0)' },
+            ], { duration: 1400, easing: 'ease-out' });
+        }
+        setJumpTarget(null);
+    }, [jumpTarget, messagePage]);
     const storedTokenInfo = useMemo(() => {
         const source = [...messages].reverse().find(message => Number(message.metadata?.theaterPromptTokens) > 0);
         return source ? {
@@ -867,6 +897,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                     ...(multiAffinityGuide ? [{ role: 'system' as const, content: multiAffinityGuide }] : []),
                     ...(affinityEnabled ? [{ role: 'system' as const, content: RELATIONSHIP_TEXTURE_GUIDE }] : []),
                     ...(affinityAwarenessReminder ? [{ role: 'system' as const, content: affinityAwarenessReminder }] : []),
+                    { role: 'system' as const, content: STORY_PLAIN_TEXT_GUARD },
                     { role: 'system' as const, content: identityGuard },
                     ...(isReroll ? [{ role: 'system' as const, content: STORY_REROLL_INSTRUCTION }] : []),
                 ];
@@ -1015,7 +1046,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                                     ? '已存入本剧情专属记忆'
                                     : '已收进剧场事件盒';
                             const isExpanded = expandedArchivedIds.has(message.id);
-                            return <details key={message.id} {...pressHandlersFor(message)} open={isExpanded} onToggle={event => setArchiveExpanded(message.id, event.currentTarget.open)} className='group border-y border-slate-200'>
+                            return <details key={message.id} id={`story-message-${message.id}`} {...pressHandlersFor(message)} open={isExpanded} onToggle={event => setArchiveExpanded(message.id, event.currentTarget.open)} className='group border-y border-slate-200'>
                                 <summary data-story-archive-summary='' onClick={event => { if (suppressNextSummaryClickRef.current) { suppressNextSummaryClickRef.current = false; event.preventDefault(); } }} className='list-none cursor-pointer select-none [-webkit-touch-callout:none] py-3 flex items-center gap-3 text-slate-400 [&::-webkit-details-marker]:hidden'>
                                     <Archive size={13} className='shrink-0' />
                                     <span className='min-w-0 flex-1'>
@@ -1034,9 +1065,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                                 </div>}
                             </details>;
                         }
-                        if (message.role === 'user') return <section key={message.id} {...pressHandlersFor(message)} className='meeting-user-turn pl-4 border-l-2 border-violet-300'><div className='meeting-user-label text-[9px] tracking-[.16em] font-bold text-violet-500'>你写下</div><p className='meeting-prose mt-2 text-sm leading-7 text-slate-600 whitespace-pre-wrap'>{message.content}</p></section>;
+                        if (message.role === 'user') return <section key={message.id} id={`story-message-${message.id}`} {...pressHandlersFor(message)} className='meeting-user-turn pl-4 border-l-2 border-violet-300'><div className='meeting-user-label text-[9px] tracking-[.16em] font-bold text-violet-500'>你写下</div><p className='meeting-prose mt-2 text-sm leading-7 text-slate-600 whitespace-pre-wrap'>{message.content}</p></section>;
                         const isLatest = message.id === messages[messages.length - 1]?.id;
-                        return <article key={message.id} {...pressHandlersFor(message)}><StoryOutput content={message.content} onChoose={choice => setInput(choice)} affinityInputs={affinityInputsFromMessage(message, actors)} />{isLatest && <div className='mt-4 flex items-center justify-end gap-2'><span className='w-1.5 h-1.5 rounded-full bg-violet-400' /><button disabled={sessionBusy} onClick={() => void confirmReroll(message)} className='inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-white text-[10px] font-bold text-slate-500 disabled:opacity-40'>{rerollingId === message.id ? <SpinnerGap size={12} className='animate-spin' /> : <ArrowClockwise size={12} />}换一种写法</button></div>}</article>;
+                        return <article key={message.id} id={`story-message-${message.id}`} {...pressHandlersFor(message)}><StoryOutput content={message.content} onChoose={choice => setInput(choice)} affinityInputs={affinityInputsFromMessage(message, actors)} />{isLatest && <div className='mt-4 flex items-center justify-end gap-2'><span className='w-1.5 h-1.5 rounded-full bg-violet-400' /><button disabled={sessionBusy} onClick={() => void confirmReroll(message)} className='inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-white text-[10px] font-bold text-slate-500 disabled:opacity-40'>{rerollingId === message.id ? <SpinnerGap size={12} className='animate-spin' /> : <ArrowClockwise size={12} />}换一种写法</button></div>}</article>;
                     })}
                 </div>
                 {pageCount > 1 && <StoryPagination className='mt-8' page={messagePage} pageCount={pageCount} onChange={setMessagePage} />}
@@ -1047,9 +1078,26 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
 
         <div className='story-quick-preset pointer-events-none absolute inset-x-0 z-20 px-4'>
             <div className='max-w-2xl mx-auto flex justify-end pr-2'>
-                <button onClick={() => setShowQuickPreset(true)} className='pointer-events-auto w-11 h-11 rounded-xl bg-violet-600 text-white shadow-lg grid place-items-center active:scale-95 transition-transform' title='本剧情快速预设' aria-label='本剧情快速预设'><SlidersHorizontal size={19} weight='bold' /></button>
+                {storyOutline.length > 1 && <button onClick={() => setShowOutline(true)} className='pointer-events-auto w-11 h-11 rounded-xl bg-violet-600 text-white shadow-lg grid place-items-center active:scale-95 transition-transform' title='剧情目录' aria-label='剧情目录'><ListBullets size={19} weight='bold' /></button>}
             </div>
         </div>
+
+        {showOutline && <div className='fixed inset-0 z-[75] flex items-end bg-slate-900/30' onClick={() => setShowOutline(false)}>
+            <div className='story-safe-sheet flex max-h-[65vh] w-full flex-col rounded-t-3xl bg-stone-100 px-5 pt-4 shadow-2xl' onClick={event => event.stopPropagation()}>
+                <div className='mx-auto mb-3 h-1 w-9 rounded-full bg-slate-300' />
+                <div className='flex items-center justify-between gap-4 pb-2'>
+                    <div><div className='text-[9px] tracking-[.18em] font-bold text-violet-500'>目录</div><p className='mt-1 text-xs text-slate-500'>共 {storyOutline.length} 节 · 点一下跳过去</p></div>
+                    <button onClick={() => setShowOutline(false)} className='w-8 h-8 rounded-full grid place-items-center text-slate-400' aria-label='关闭目录'><X size={16} /></button>
+                </div>
+                <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-slate-200'>
+                    {storyOutline.map(item => <button key={item.id} onClick={() => jumpToSection(item)} className='w-full py-3.5 flex items-center gap-3 text-left border-b border-slate-200'>
+                        <span className='min-w-0 flex-1 text-xs text-slate-700'>第{item.section}节</span>
+                        {item.archived && <span className='shrink-0 text-[9px] text-slate-400'>已归档</span>}
+                        <CaretRight size={13} className='shrink-0 text-slate-300' />
+                    </button>)}
+                </div>
+            </div>
+        </div>}
 
         <footer className='meeting-story-footer story-safe-footer shrink-0 px-4 pt-3 bg-stone-100/95 backdrop-blur border-t border-slate-200'>
             <div className='max-w-2xl mx-auto'>
@@ -1081,19 +1129,6 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 <div className='mt-2 text-center text-[9px] text-slate-400'>Ctrl / ⌘ + Enter 推进 · 长按楼层可编辑或删除</div>
             </div>
         </footer>
-        {showQuickPreset && <StoryQuickPresetPanel
-            document={effectivePreset.document}
-            hasOverride={Boolean(entry.presetOverride)}
-            onApply={async document => { await onEntryChange({ ...entry, presetOverride: document, updatedAt: Date.now() }); addToast('快捷预设已应用到本剧情', 'success'); }}
-            onReset={async () => {
-                const ok = await requestConfirm({ title: '重新载入预设？', message: '本剧情保存的预设和快捷选项将替换为预设库里的当前版本。剧情记录会保留。', confirmText: '重新载入' });
-                if (!ok) return false;
-                await onEntryChange({ ...entry, presetOverride: preset.builtIn ? preset.document : undefined, updatedAt: Date.now() });
-                addToast('已重新载入预设', 'info');
-                return true;
-            }}
-            onClose={() => setShowQuickPreset(false)}
-        />}
         {messageMenu && <div className='fixed inset-0 z-[70] flex items-end bg-slate-900/25' onClick={() => setMessageMenu(null)}>
             <div className='story-safe-sheet w-full rounded-t-3xl bg-stone-100 px-5 pt-4 shadow-2xl' onClick={event => event.stopPropagation()}>
                 <div className='mx-auto mb-4 h-1 w-9 rounded-full bg-slate-300' />

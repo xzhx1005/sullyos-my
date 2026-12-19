@@ -3,6 +3,7 @@ import { ArrowLeft, DownloadSimple, LockSimple, UploadSimple, UserCircle } from 
 import { DB } from '../../../utils/db';
 import { storyTheaterThreadId } from '../../../utils/storyTheater';
 import TokenImg from '../../os/TokenImg';
+import StoryQuickPresetPanel from './StoryQuickPresetPanel';
 import type { CharacterProfile, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset, UserProfile } from '../../../types';
 import { dedupeTheaterWorldbooks, downloadStoryPreset, estimateStoryTokens, getPresetPromptStats, resolveStoryPresetDocument, resolveStoryTheaterMask, hasStoryTheaterParticipant } from '../../../utils/storyTheater';
 
@@ -31,6 +32,7 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
     const [summaryError, setSummaryError] = useState('');
     const [pendingLayers, setPendingLayers] = useState<number | null>(null);
     const [hasCompleteReply, setHasCompleteReply] = useState(false);
+    const [showQuickPreset, setShowQuickPreset] = useState(false);
     useEffect(() => {
         let cancelled = false;
         void DB.getMessagesByCharId(storyTheaterThreadId(initial.id), true).then(rows => {
@@ -93,7 +95,7 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
         finally { setSaving(false); }
     };
 
-    return <div className='h-full w-full flex flex-col bg-stone-100 text-slate-800'>
+    return <div className='relative h-full w-full flex flex-col bg-stone-100 text-slate-800'>
         <header className='story-safe-header shrink-0 border-b border-slate-200'>
             <div className='h-16 px-4 flex items-center gap-3'>
                 <button disabled={summarizing} onClick={onCancel} className='w-9 h-9 rounded-full grid place-items-center'><ArrowLeft size={20} /></button>
@@ -158,7 +160,7 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
                 <div className='text-[9px] tracking-[.22em] uppercase font-bold text-violet-500'>05 / Preset</div><h2 className='mt-1 text-lg font-semibold'>装载剧情预设</h2><p className='text-[10px] text-slate-500'>只支持糯米机专属剧情预设文件；内置预设复制后可编辑。</p>
                 <div className='mt-3 flex gap-2'><select value={preset?.id || ''} onChange={event => setDraft(current => ({ ...current, presetId: event.target.value, presetOverride: undefined, updatedAt: Date.now() }))} className='min-w-0 flex-1 px-3 py-3 rounded-xl bg-white border border-slate-200 text-xs'>{presets.map(item => <option key={item.id} value={item.id}>{item.id === preset?.id ? effectivePreset?.document.name || item.name : item.name}</option>)}</select><button onClick={() => fileInput.current?.click()} className='w-11 rounded-xl bg-white border border-slate-200 grid place-items-center'><UploadSimple size={18} /></button><button disabled={!preset} onClick={() => { if (effectivePreset) void downloadStoryPreset(effectivePreset); }} className='w-11 rounded-xl bg-white border border-slate-200 grid place-items-center disabled:opacity-30'><DownloadSimple size={18} /></button></div>
                 <input ref={fileInput} type='file' accept='.json,.png,application/json,image/png' className='hidden' onChange={async event => { const file = event.target.files?.[0]; event.currentTarget.value = ''; if (!file) return; const imported = await onImportPreset(file); if (imported) setDraft(current => ({ ...current, presetId: imported.id, presetOverride: undefined, updatedAt: Date.now() })); }} />
-                {preset && <div className='mt-3 flex items-center justify-between'><span className='text-[10px] text-slate-500'>启用 {presetStats.enabled}/{presetStats.total} 条 · 按当前顺序与插入位置发送</span><button onClick={() => onEditPreset(preset, draft)} className='text-[10px] font-bold text-violet-600'>打开制作器</button></div>}
+                {preset && <div className='mt-3 flex items-center justify-between gap-3'><span className='text-[10px] text-slate-500'>启用 {presetStats.enabled}/{presetStats.total} 条 · 按当前顺序与插入位置发送</span><span className='flex shrink-0 items-center gap-3'><button onClick={() => setShowQuickPreset(true)} className='text-[10px] font-bold text-violet-600'>快捷选项</button><button onClick={() => onEditPreset(preset, draft)} className='text-[10px] font-bold text-violet-600'>打开制作器</button></span></div>}
                 <div className='mt-5 pt-4 border-t border-slate-200'>
                     <div className='flex items-start justify-between gap-5'>
                         <div><div className='text-sm font-semibold'>不发送高级采样参数</div><p className='mt-1 text-[10px] leading-5 text-slate-500'>默认关闭。仅当接口不接受这些字段时开启；开启后不发送 top_p、frequency_penalty 和 presence_penalty。</p></div>
@@ -187,6 +189,16 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
                 <button onClick={save} disabled={saving || !draft.title.trim() || !canStart} className='w-full py-4 rounded-2xl bg-slate-900 text-white text-sm font-bold disabled:opacity-30'>{saving ? '正在保存……' : '保存并进入剧情'}</button>
             </div>
         </fieldset></main>
+        {showQuickPreset && effectivePreset && <StoryQuickPresetPanel
+            document={effectivePreset.document}
+            hasOverride={Boolean(draft.presetOverride)}
+            onApply={next => { setDraft(current => ({ ...current, presetOverride: next, updatedAt: Date.now() })); }}
+            onReset={async () => {
+                setDraft(current => ({ ...current, presetOverride: preset?.builtIn ? preset.document : undefined, updatedAt: Date.now() }));
+                return true;
+            }}
+            onClose={() => setShowQuickPreset(false)}
+        />}
     </div>;
 };
 

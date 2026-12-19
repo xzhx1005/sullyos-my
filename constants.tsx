@@ -41,26 +41,28 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   Journal: ({ className }) => <BookOpenText className={className} weight="regular" />,
   Schedule: ({ className }) => <SealCheck className={className} weight="regular" />,
   CheckPhone: ({ className }) => <DeviceMobileCamera className={className} weight="regular" />,
-  // 哔哔 = 朋友圈的光圈形状，配色跟其他图标一样走 currentColor
+  // 哔哔 = 朋友圈的空心光圈：只描边、不填色，配色跟其他图标一样走 currentColor
   FriendFeed: ({ className }) => {
     const BLADES = 8;
-    const GAP = 2.4;
+    const GAP = 8;
     const point = (radius: number, degree: number) => {
       const rad = ((degree - 90) * Math.PI) / 180;
       return `${(12 + radius * Math.cos(rad)).toFixed(2)} ${(12 + radius * Math.sin(rad)).toFixed(2)}`;
     };
     return (
-      <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
-        {Array.from({ length: BLADES }, (_, index) => {
-          const from = index * (360 / BLADES) + GAP / 2;
-          const to = (index + 1) * (360 / BLADES) - GAP / 2;
-          return (
-            <path
-              key={index}
-              d={`M${point(10.1, from)} A10.1 10.1 0 0 1 ${point(10.1, to)} L${point(4.5, to)} A4.5 4.5 0 0 0 ${point(4.5, from)} Z`}
-            />
-          );
-        })}
+      <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+        <g stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
+          {Array.from({ length: BLADES }, (_, index) => {
+            const from = index * (360 / BLADES) + GAP / 2;
+            const to = (index + 1) * (360 / BLADES) - GAP / 2;
+            return (
+              <path
+                key={index}
+                d={`M${point(9.6, from)} A9.6 9.6 0 0 1 ${point(9.6, to)} L${point(4.8, to)} A4.8 4.8 0 0 0 ${point(4.8, from)} Z`}
+              />
+            );
+          })}
+        </g>
       </svg>
     );
   },

@@ -574,6 +574,19 @@ describe('剧场输出展示解析', () => {
         expect(visible).not.toContain('<');
     });
 
+    it('去掉模型滑出的 Markdown 强调标记', () => {
+        const blocks = parseStoryDisplayBlocks([
+            '<scene_header><time>**2026年12月31日 星期四 19:20**</time><place>**餐厅**</place></scene_header>',
+            '<story_text>白清鲜的是**山药排骨清汤**，__他很喜欢__。</story_text>',
+        ].join('\n'));
+        const visible = blocks.map(block => block.text).join('\n');
+        expect(visible).toContain('2026年12月31日 星期四 19:20');
+        expect(visible).toContain('山药排骨清汤');
+        expect(visible).toContain('他很喜欢');
+        expect(visible).not.toContain('*');
+        expect(visible).not.toContain('__');
+    });
+
     it('旧版关系温度仍只展示原先允许的角色侧记录', () => {
         const visible = parseStoryDisplayBlocks('<affinity_panel><c_score>62</c_score><c_delta>+2</c_delta><c_note>他主动留下</c_note><u_score>77</u_score><u_delta>-3</u_delta><u_note>用户自己的说明</u_note><relation_note>仍有余温</relation_note><relation_fragment>他把门留了一条缝。</relation_fragment></affinity_panel>')
             .map(block => block.text)
