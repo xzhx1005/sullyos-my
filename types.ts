@@ -3803,6 +3803,22 @@ export interface GroupProfile {
     htmlModeEnabled?: boolean;
     /** HTML 模式自定义提示词（追加在内置提示词之后） */
     htmlModeCustomPrompt?: string;
+    /** 群友：只活在这个群里的氛围成员，不是角色。不进 members。 */
+    npcs?: GroupNpc[];
+}
+
+/**
+ * 群友。发言落库为 charId = id 的普通群消息。删除只打 removedAt，旧消息仍能认出名字。
+ * id 形如 `npc_<随机>`，不嵌入任何角色 id。
+ */
+export interface GroupNpc {
+    id: string;
+    name: string;
+    persona: string;
+    /** 头像：和群头像同一种存法（blobref 令牌，转不动时是 data URL）。没有时用首字头像。 */
+    avatar?: string;
+    createdAt: number;
+    removedAt?: number;
 }
 
 export interface GroupTopicBox {

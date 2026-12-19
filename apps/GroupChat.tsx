@@ -13,7 +13,7 @@ import React, { useState, useEffect, useRef, useLayoutEffect, useMemo, useCallba
 import { createPortal } from 'react-dom';
 import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
-import { Message, GroupProfile, CharacterProfile, MessageType, ChatTheme, BubbleStyle, EmojiCategory, type OSTheme } from '../types';
+import { Message, GroupProfile, GroupNpc, CharacterProfile, MessageType, ChatTheme, BubbleStyle, EmojiCategory, type OSTheme } from '../types';
 import ChatAvatarTimestamp, { AVATAR_TIMESTAMP_HEIGHT, ChatDayDivider } from '../components/chat/ChatAvatarTimestamp';
 import GroupTopicDate from '../components/chat/GroupTopicDate';
 import GroupMiniGames from '../components/chat/GroupMiniGames';
@@ -41,6 +41,20 @@ import { trackEvent } from '../utils/analytics';
 import { markAmsgStateDirty, type AmsgDirtyReason } from '../utils/amsgStateSync';
 import { buildMemberTimeline, DEFAULT_MEMBER_TIMELINE_CAP } from '../utils/groupChat/timeline';
 import { buildEmojiContextStr, buildGroupHistoryBlock, buildDirectorInstruction, buildRoundRobinInstruction, GroupHistoryBlock } from '../utils/groupChat/prompts';
+import {
+    activeGroupNpcs,
+    buildDirectorNpcBlock,
+    buildGroupNpcReplyInstruction,
+    buildGroupNpcRosterBlock,
+    finalizeGroupNpcs,
+    groupNpcAvatarValue,
+    groupSenderName,
+    parseGroupNpcReplies,
+    reservedGroupNpcNames,
+} from '../utils/groupChat/npc';
+import GroupNpcEditor from '../components/chat/GroupNpcEditor';
+import { chatCharacterDisplayName } from '../utils/characterRemark';
+import { isRunnableLlmApi, resolveGlobalMainApi } from '../utils/apiSlots';
 import { dispatchMemberActions } from '../utils/groupChat/dispatch';
 import { completeGroupChatWithMcp } from '../utils/groupChat/mcp';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
@@ -176,7 +190,8 @@ const GroupMessageItem = React.memo(({
 }: {
     msg: Message,
     isUser: boolean,
-    char?: CharacterProfile,
+    /** 发言人资料：角色，或群友（只有名字和头像）。 */
+    char?: { name: string; avatar?: string },
     userAvatar: string,
     onImageClick: (url: string) => void,
     selectionMode: boolean,
@@ -661,6 +676,8 @@ const GroupChat: React.FC = () => {
     const [tempMemberBubbleIndependent, setTempMemberBubbleIndependent] = useState(false);
     const [tempUserBubbleThemeId, setTempUserBubbleThemeId] = useState<string>('');
     const [selectedMembers, setSelectedMembers] = useState<Set<string>>(new Set());
+    // 群友草稿（含已删除墓碑），保存时才经 finalizeGroupNpcs 整理落库
+    const [tempNpcs, setTempNpcs] = useState<GroupNpc[]>([]);
     const [memberGroupId, setMemberGroupId] = useState(GROUP_FILTER_ALL); // 建群选成员的分组筛选
     const [transferAmount, setTransferAmount] = useState('');
     // 红包 2.0：发送弹窗的 tab / 份数 / 专属目标 / 祝福语；明细弹层锁定的红包消息 id
@@ -908,19 +925,38 @@ const GroupChat: React.FC = () => {
     // --- Logic: Group Management ---
 
     const handleCreateGroup = () => {
-        if (!tempGroupName.trim() || selectedMembers.size < 2) {
-            addToast('请输入群名并至少选择2名成员', 'error');
+        // 1 位角色 + 群友也能成群（群友不是角色，不进 members）
+        const activeNpcCount = tempNpcs.filter(npc => !npc.removedAt && npc.name.trim()).length;
+        if (!tempGroupName.trim() || selectedMembers.size < 1 || (selectedMembers.size < 2 && activeNpcCount === 0)) {
+            addToast('请输入群名，并至少选择 2 名成员（或 1 名成员 + 群友）', 'error');
             return;
         }
-        createGroup(tempGroupName, Array.from(selectedMembers));
+        const { npcs } = finalizeGroupNpcs(
+            tempNpcs,
+            [],
+            reservedGroupNpcNames(
+                characters.filter(c => selectedMembers.has(c.id)).map(c => ({ name: c.name, displayName: chatCharacterDisplayName(c) })),
+                userProfile.name || '',
+            ),
+        );
+        createGroup(tempGroupName, Array.from(selectedMembers), npcs);
         setModalType('none');
         setTempGroupName('');
         setSelectedMembers(new Set());
+        setTempNpcs([]);
         addToast('群聊已创建', 'success');
     };
 
     const handleUpdateGroupInfo = async () => {
         if (!activeGroup) return;
+        const finalizedNpcs = finalizeGroupNpcs(
+            tempNpcs,
+            activeGroup.npcs,
+            reservedGroupNpcNames(
+                characters.filter(c => activeGroup.members.includes(c.id)).map(c => ({ name: c.name, displayName: chatCharacterDisplayName(c) })),
+                userProfile.name || '',
+            ),
+        );
         const updates = {
             name: tempGroupName || activeGroup.name,
             privateContextCap: tempPrivateContextCap,
@@ -929,13 +965,14 @@ const GroupChat: React.FC = () => {
             memberBubbleIndependent: tempMemberBubbleIndependent,
             // 空串 = 默认紫，存 undefined 保持向后兼容语义
             userBubbleThemeId: tempUserBubbleThemeId || undefined,
+            npcs: finalizedNpcs.npcs,
         };
         // 走 context 的 updateGroup：同步内存 groups + DB，避免退出后读回旧值
         await updateGroup(activeGroup.id, updates);
         setInputPreferences(saveGroupChatInputPreferences(settingsInputPreferences));
         setActiveGroup({ ...activeGroup, ...updates });
         setModalType('none');
-        addToast('群信息已更新', 'success');
+        addToast(finalizedNpcs.renamed ? `群信息已更新，${finalizedNpcs.renamed} 位重名的群友已自动改名` : '群信息已更新', 'success');
     };
 
     const handleGroupAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1062,7 +1099,7 @@ const GroupChat: React.FC = () => {
                     content: buildReplySnapshotContent(replyTarget),
                     name: replyTarget.role === 'user'
                         ? '我'
-                        : (characters.find(c => c.id === replyTarget.charId)?.name || '成员'),
+                        : groupSenderName(activeGroup, characters, replyTarget.charId, '成员'),
                 };
                 setReplyTarget(null);
             }
@@ -1105,8 +1142,8 @@ const GroupChat: React.FC = () => {
     // --- Logic: 红包 2.0 ---
 
     const nameOf = useCallback(
-        (id: string) => (id === 'user' ? userProfile.name : (characters.find(c => c.id === id)?.name || '成员')),
-        [characters, userProfile.name],
+        (id: string) => (id === 'user' ? userProfile.name : groupSenderName(activeGroup, characters, id, '成员')),
+        [activeGroup, characters, userProfile.name],
     );
 
     const handleSendPacket = () => {
@@ -1245,6 +1282,7 @@ const GroupChat: React.FC = () => {
         setTempReplyMode(activeGroup?.replyMode ?? 'director');
         setTempMemberBubbleIndependent(activeGroup?.memberBubbleIndependent ?? false);
         setTempUserBubbleThemeId(activeGroup?.userBubbleThemeId ?? '');
+        setTempNpcs(activeGroup?.npcs ?? []);
         if (activeGroup) void loadTopicBoxStats(activeGroup);
         setModalType('settings');
         setShowPanel('none');
@@ -1280,7 +1318,8 @@ const GroupChat: React.FC = () => {
     // 两种模式共用：系统头（群名/时间/共享场景）。
     // 共享场景块（用户档案 + 共有世界书 + 共有 worldview）——每个角色都"看见"的
     // 舞台只描述一次，避免按成员数 N 倍复制；角色的人设/印象/记忆仍保持完整。
-    const buildGroupSystemHeader = (currentMsgs: Message[], groupMembers: CharacterProfile[]) => {
+    // npcRoster：给成员看的群友名单（导演模式另有带 ID 的群友块，这里传空）。
+    const buildGroupSystemHeader = (currentMsgs: Message[], groupMembers: CharacterProfile[], npcRoster = '') => {
         const lastMsg = currentMsgs[currentMsgs.length - 1];
         const timeGapInfo = lastMsg ? getTimeGapHint(lastMsg.timestamp) : "这是群聊的第一条消息。";
         // 带上完整日期（年月日 + 星期），只给 HH:MM 时角色感知不到"过了几天"——
@@ -1296,7 +1335,7 @@ const GroupChat: React.FC = () => {
 当前系统时间: ${currentTimeStr}
 时间流逝感知: ${timeGapInfo}
 
-${sharedScene.text}${activeGroup ? buildGroupTopicContext(activeGroup) : ''}`;
+${sharedScene.text}${activeGroup ? buildGroupTopicContext(activeGroup) : ''}${npcRoster ? `\n${npcRoster}` : ''}`;
         return { header, sharedScene };
     };
 
@@ -1332,7 +1371,7 @@ ${sharedScene.text}${activeGroup ? buildGroupTopicContext(activeGroup) : ''}`;
             cap: timelineCap,
             resolveSpeaker: (m) => m.charId === member.id
                 ? '我'
-                : (characters.find(c => c.id === m.charId)?.name || '未知成员'),
+                : groupSenderName(activeGroup, characters, m.charId, '未知成员'),
             stickerName: url => stickerNameFromUrl(emojis, url),
         });
 
@@ -1371,7 +1410,7 @@ ${memberTimeline || '(暂无互动记录)'}
                     content: c,
                     name: m.role === 'user'
                         ? userProfile.name
-                        : (characters.find(ch => ch.id === m.charId)?.name || '成员'),
+                        : groupSenderName(activeGroup, characters, m.charId, '成员'),
                 };
             }
         }
@@ -1524,6 +1563,9 @@ ${memberTimeline || '(暂无互动记录)'}
             for (const member of groupMembers) {
                 context += await buildMemberBlock(member, currentMsgs, sharedScene);
             }
+            // 群友跟成员在同一次请求里一起安排，不额外发请求
+            const npcs = activeGroupNpcs(activeGroup);
+            context += buildDirectorNpcBlock(npcs);
 
             // 3. Group History + 导演任务指令（模板原文照搬进 utils/groupChat/prompts.ts）
             const liveHistoryMsgs = currentMsgs.filter(m => m.id > (activeGroup.archivedThroughMessageId || 0));
@@ -1539,7 +1581,7 @@ ${memberTimeline || '(暂无互动记录)'}
                 emojis,
                 userProfile.name,
                 3,
-                { useVisionDescriptions: apiConfig.visionApi?.enabled === true },
+                { useVisionDescriptions: apiConfig.visionApi?.enabled === true, npcs: activeGroup?.npcs },
             );
             const emojiContextStr = buildEmojiContextStr(emojis, categories, activeGroup.members);
             // HTML 模块模式：群开关开启时追加提示词。导演模式输出的是 JSON 数组，
@@ -1580,7 +1622,7 @@ ${memberTimeline || '(暂无互动记录)'}
             // 严格 JSON → 逐对象抢救 → 按当前群成员姓名恢复掉格式的正文。
             // 时明确提示用户，不再"正在输入…"消失后什么都不发生
             const rawContent = data.choices?.[0]?.message?.content ?? '';
-            const actions = parseDirectorActions(rawContent, groupMembers);
+            const actions = parseDirectorActions(rawContent, [...groupMembers, ...npcs]);
             if (actions.length === 0 && String(rawContent).trim()) {
                 console.warn('[GroupChat] Director 输出格式无法解析', { length: String(rawContent).length });
                 addToast('AI 输出格式无法解析，请重试', 'error');
@@ -1590,6 +1632,7 @@ ${memberTimeline || '(暂无互动记录)'}
             await dispatchMemberActions(actions, {
                 groupId: activeGroup.id,
                 memberIds: activeGroup.members,
+                npcs,
                 characters,
                 emojis,
                 categories,
@@ -1634,6 +1677,8 @@ ${memberTimeline || '(暂无互动记录)'}
 
         try {
             const groupMembers = characters.filter(c => activeGroup.members.includes(c.id));
+            const npcs = activeGroupNpcs(activeGroup);
+            const npcRoster = buildGroupNpcRosterBlock(npcs);
             let roundMsgs = [...currentMsgs];
 
             for (const member of groupMembers) {
@@ -1642,7 +1687,7 @@ ${memberTimeline || '(暂无互动记录)'}
                     const dialogueApi = resolveDialogueApi(apiConfig, member);
                     if (!dialogueApi.baseUrl || !dialogueApi.model) throw new Error("请配置该角色或设置中的 API");
                     // 每位成员基于"此刻"的群历史构建上下文——包含本轮先发言成员的新消息
-                    const { header, sharedScene } = buildGroupSystemHeader(roundMsgs, groupMembers);
+                    const { header, sharedScene } = buildGroupSystemHeader(roundMsgs, groupMembers, npcRoster);
                     const memberBlock = await buildMemberBlock(member, roundMsgs, sharedScene);
                     const liveRoundMsgs = roundMsgs.filter(m => m.id > (activeGroup.archivedThroughMessageId || 0));
                     const historyWindow = liveRoundMsgs.slice(-contextLimit);
@@ -1660,7 +1705,7 @@ ${memberTimeline || '(暂无互动记录)'}
                         emojis,
                         userProfile.name,
                         3,
-                        { useVisionDescriptions: apiConfig.visionApi?.enabled === true },
+                        { useVisionDescriptions: apiConfig.visionApi?.enabled === true, npcs: activeGroup?.npcs },
                     );
                     const emojiContextStr = buildEmojiContextStr(emojis, categories, activeGroup.members);
                     const htmlPromptExt = activeGroup.htmlModeEnabled
@@ -1705,6 +1750,7 @@ ${memberTimeline || '(暂无互动记录)'}
                     await dispatchMemberActions([{ charId: member.id, content }], {
                         groupId: activeGroup.id,
                         memberIds: activeGroup.members,
+                        npcs,
                         characters,
                         emojis,
                         categories,
@@ -1734,6 +1780,80 @@ ${memberTimeline || '(暂无互动记录)'}
                 addToast('已停止生成', 'info');
             } else if (failed.length > 0) {
                 addToast(`${failed.join('、')} 本轮回复失败（已跳过）`, 'error');
+            }
+
+            // 群友补话：成员都说完了，让群友接着水几句。失败只静默跳过，不影响本轮成员发言。
+            if (!abort.signal.aborted && npcs.length) {
+                try {
+                    const mainApi = resolveGlobalMainApi(apiConfig);
+                    if (isRunnableLlmApi(mainApi)) {
+                        const liveRoundMsgs = roundMsgs.filter(m => m.id > (activeGroup.archivedThroughMessageId || 0));
+                        const historyWindow = liveRoundMsgs.slice(-contextLimit);
+                        const preparedHistory = await materializeVisionDescriptions(historyWindow, apiConfig.visionApi, {
+                            appId: 'groupchat',
+                            appName: '群聊',
+                            purpose: '识图',
+                        });
+                        // 群友只需要读历史，不附原图（省 token）
+                        const history = buildGroupHistoryBlock(
+                            preparedHistory,
+                            characters,
+                            emojis,
+                            userProfile.name,
+                            0,
+                            { useVisionDescriptions: apiConfig.visionApi?.enabled === true, npcs: activeGroup?.npcs },
+                        );
+                        const data = await completeGroupChatWithMcp({
+                            url: `${mainApi.baseUrl.replace(/\/+$/, '')}/chat/completions`,
+                            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${mainApi.apiKey || 'sk-none'}` },
+                            body: {
+                                model: mainApi.model,
+                                messages: [{ role: 'system', content: buildGroupNpcReplyInstruction(npcs, history.text, history.attachedImagesNote) }],
+                                temperature: 0.95,
+                                stream: false,
+                                max_tokens: 600,
+                            },
+                            groupId: activeGroup.id,
+                            userName: userProfile.name,
+                            signal: abort.signal,
+                            onStatus: status => setMcpStatus(status ? `群友：${status}` : ''),
+                            meta: { appId: 'groupchat', appName: '群聊', purpose: '群友补话' },
+                        });
+                        if (data.usage?.total_tokens) {
+                            tokenPrompt += data.usage.prompt_tokens || 0;
+                            tokenCompletion += data.usage.completion_tokens || 0;
+                            setLastTokenUsage(tokenPrompt + tokenCompletion);
+                            setTokenBreakdown({
+                                prompt: tokenPrompt,
+                                completion: tokenCompletion,
+                                total: tokenPrompt + tokenCompletion,
+                                msgCount: roundMsgs.length,
+                                pass: 'round-robin',
+                            });
+                        }
+                        const replies = parseGroupNpcReplies(String(data.choices?.[0]?.message?.content ?? ''), npcs);
+                        if (replies.length && !abort.signal.aborted) {
+                            await dispatchMemberActions(replies.map(reply => ({ charId: reply.npcId, content: reply.content })), {
+                                groupId: activeGroup.id,
+                                memberIds: activeGroup.members,
+                                npcs,
+                                characters,
+                                emojis,
+                                categories,
+                                refresh: () => refreshMessages(activeGroup.id),
+                                addToast,
+                                signal: abort.signal,
+                                resolveQuote,
+                                userName: userProfile.name,
+                                htmlMode: !!activeGroup.htmlModeEnabled,
+                            });
+                        }
+                    }
+                } catch (e: any) {
+                    if (e?.name !== 'AbortError' && !abort.signal.aborted) {
+                        console.warn('[GroupChat] 轮询模式群友补话失败:', e);
+                    }
+                }
             }
         } finally {
             setIsTyping(false);
@@ -1797,7 +1917,7 @@ ${memberTimeline || '(暂无互动记录)'}
                     </button>
                     <span className="font-medium text-slate-700 text-lg tracking-wide pl-2">群聊列表</span>
                     <div className="flex-1"></div>
-                    <button onClick={() => { setModalType('create'); setSelectedMembers(new Set()); setTempGroupName(''); setMemberGroupId(GROUP_FILTER_ALL); trackEvent('打开创建群聊弹窗'); }} className="p-2 -mr-2 text-primary bg-primary/10 hover:bg-primary/15 rounded-full transition-colors">
+                    <button onClick={() => { setModalType('create'); setSelectedMembers(new Set()); setTempGroupName(''); setTempNpcs([]); setMemberGroupId(GROUP_FILTER_ALL); trackEvent('打开创建群聊弹窗'); }} className="p-2 -mr-2 text-primary bg-primary/10 hover:bg-primary/15 rounded-full transition-colors">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
                     </button>
                     </div>
@@ -1852,6 +1972,15 @@ ${memberTimeline || '(暂无互动记录)'}
                                     </div>
                                 ))}
                             </div>
+                        </div>
+                        <div>
+                            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">群友</label>
+                            <GroupNpcEditor
+                                npcs={tempNpcs}
+                                onChange={setTempNpcs}
+                                groupName={tempGroupName}
+                                members={characters.filter(c => selectedMembers.has(c.id))}
+                            />
                         </div>
                     </div>
                 </Modal>
@@ -2017,7 +2146,10 @@ ${memberTimeline || '(暂无互动记录)'}
                 )}
                 {displayMessages.map((m, i) => {
                     const isUser = m.role === 'user';
-                    const char = characters.find(c => c.id === m.charId);
+                    // 群友发言没有角色档案：用群友名字和头像（首字头像/上传图）补上
+                    const npcSpeaker = m.role === 'assistant' ? activeGroup?.npcs?.find(npc => npc.id === m.charId) : undefined;
+                    const char = characters.find(c => c.id === m.charId)
+                        || (npcSpeaker ? { name: npcSpeaker.name, avatar: groupNpcAvatarValue(npcSpeaker) } : undefined);
                     const prevMessage = i > 0 ? displayMessages[i - 1] : null;
                     const nextMessage = i < displayMessages.length - 1 ? displayMessages[i + 1] : null;
                     const messageGroupGapMs = 30 * 60 * 1000;
@@ -2218,6 +2350,18 @@ ${memberTimeline || '(暂无互动记录)'}
                         <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">群名称</label>
                         <input value={tempGroupName} onChange={e => setTempGroupName(e.target.value)} className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:border-primary/40 transition-all" />
                     </div>
+
+                    <ChatSettingsSection title="群友" summary={(() => {
+                        const count = tempNpcs.filter(npc => !npc.removedAt && npc.name.trim()).length;
+                        return count ? `${count} 位` : '没有群友';
+                    })()}>
+                        <GroupNpcEditor
+                            npcs={tempNpcs}
+                            onChange={setTempNpcs}
+                            groupName={tempGroupName || activeGroup?.name || ''}
+                            members={characters.filter(c => activeGroup?.members.includes(c.id))}
+                        />
+                    </ChatSettingsSection>
 
                     {/* 和私聊设置同一块、同一种折叠样式 */}
                     <ChatSettingsSection title="输入与发送" summary="表情联想、回车与自动回复">

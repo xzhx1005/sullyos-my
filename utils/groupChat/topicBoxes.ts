@@ -47,9 +47,10 @@ export function buildGroupTopicPrompt(
     characters: CharacterProfile[],
     userName: string,
 ): string {
+    const npcNames = new Map((group.npcs || []).map(npc => [npc.id, npc.name] as const));
     const nameOf = (m: Message) => m.role === 'user'
         ? userName
-        : (characters.find(c => c.id === m.charId)?.name || '未知成员');
+        : (characters.find(c => c.id === m.charId)?.name || npcNames.get(m.charId) || '未知成员');
     const participants = group.members.map(id => characters.find(c => c.id === id)?.name).filter(Boolean).join('、');
     // 只给总结机角色语义资料，不传头像/立绘/房间图片等媒体字段，避免 base64 撑爆请求。
     const memberProfiles = group.members.map(id => characters.find(c => c.id === id)).filter(Boolean).map(char => {

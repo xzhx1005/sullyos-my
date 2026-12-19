@@ -93,9 +93,15 @@ export function buildGroupHistoryBlock(
     emojis: EmojiItem[],
     userName: string = '用户',
     maxAttachedImages: number = 3,
-    options?: { useVisionDescriptions?: boolean },
+    options?: {
+        useVisionDescriptions?: boolean;
+        /** 本群群友（含已删除的）：认群友发言人的名字。 */
+        npcs?: ReadonlyArray<{ id: string; name: string }>;
+    },
 ): GroupHistoryBlock {
-    const nameOf = (id: string) => (id === 'user' ? userName : characters.find(c => c.id === id)?.name || '成员');
+    const speakerName = (id: string, fallback: string) =>
+        characters.find(c => c.id === id)?.name || options?.npcs?.find(npc => npc.id === id)?.name || fallback;
+    const nameOf = (id: string) => (id === 'user' ? userName : speakerName(id, '成员'));
     const now = Date.now();
     const validImageWindowIdx: number[] = [];
     msgs.forEach((m, i) => {
@@ -128,7 +134,7 @@ export function buildGroupHistoryBlock(
 
         let name = '用户';
         if (m.role === 'assistant') {
-            name = characters.find(c => c.id === m.charId)?.name || '未知';
+            name = speakerName(m.charId, '未知');
         }
         const rawText = typeof m.content === 'string' ? m.content : '';
         let content: string;
