@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import NavigationBall, { DraggableNavigationBall } from '../components/os/NavigationBall';
 import NavigationBallSettings from '../components/settings/NavigationBallSettings';
-import { NAVIGATION_SLOT_APPS, resetNavigationBallPosition, setNavigationBallEnabled, setNavigationBallSlot } from './navigationBall';
+import { NAVIGATION_SLOT_APPS, resetNavigationBallPosition, setNavigationBallEnabled, setNavigationBallIcon, setNavigationBallSlot } from './navigationBall';
 import { AppID, type ApiPreset } from '../types';
 import { handleLocalBack } from './localBackHandlers';
 import { requestSettingsFocus, useSettingsFocus } from './settingsNavigation';
@@ -23,7 +23,7 @@ let resize: () => void;
 beforeAll(async () => { await import('../apps/Settings'); await import('../components/settings/NavigationSlotPicker'); }, 30000);
 beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
-  localStorage.clear(); setNavigationBallEnabled(false); state.isLocked = false; vi.clearAllMocks();
+  localStorage.clear(); setNavigationBallEnabled(false); setNavigationBallIcon(null); state.isLocked = false; vi.clearAllMocks();
   window.dispatchEvent(new StorageEvent('storage', { key: null }));
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
   vi.spyOn(host, 'getBoundingClientRect').mockReturnValue({ width: 320, height: 600, left: 0, top: 0 } as DOMRect);
@@ -122,6 +122,23 @@ it('外壳挂载时还没排版（0×0）：等尺寸正常后仍在右下角，
   await act(async () => resize());
   expect(wrapper.style.left).toBe('264px'); expect(wrapper.style.top).toBe('460px');
 });
+it('自定义图片替换默认球面图标，恢复默认后回到描边球，选图 input 常驻挂载', async () => {
+  await act(async () => { setNavigationBallEnabled(true); setNavigationBallIcon('data:image/png;base64,AAAA'); });
+  await render(React.createElement(React.Fragment, null, React.createElement(NavigationBallSettings), React.createElement(NavigationBall)));
+  expect(host.querySelector('input[type=file][aria-label="选择悬浮球图片"]')).toBeTruthy();
+  expect(localStorage.getItem('sully_navigation_ball_icon_v1')).toBe('data:image/png;base64,AAAA');
+  expect(host.querySelector('.navigation-ball-toggle')?.classList.contains('has-custom-image')).toBe(true);
+  expect((host.querySelector('.navigation-ball-custom-image') as HTMLImageElement).getAttribute('src')).toBe('data:image/png;base64,AAAA');
+  expect(host.querySelector('.navigation-ball-toggle > span')).toBeNull();
+  await click([...host.querySelectorAll('button')].find(button => button.textContent === '悬浮球设置')!);
+  expect(host.querySelector('section img')?.getAttribute('src')).toBe('data:image/png;base64,AAAA');
+  await click([...host.querySelectorAll('button')].find(button => button.textContent === '恢复默认图标')!);
+  expect(localStorage.getItem('sully_navigation_ball_icon_v1')).toBeNull();
+  expect(host.querySelector('.navigation-ball-custom-image')).toBeNull();
+  expect(host.querySelector('.navigation-ball-toggle > span')).toBeTruthy();
+  expect([...host.querySelectorAll('[role=status]')].map(node => node.textContent)).toContain('已恢复默认图标。');
+});
+
 it('opens API directly, migrates and persists four slots including Settings and rejects hidden/invalid entries', async () => {
   const apiFocus = vi.fn(), navigationFocus = vi.fn();
   function FocusTargets() {

@@ -35,6 +35,37 @@ export function subscribeNavigationBallPositionReset(listener: () => void) {
   positionResetListeners.add(listener); return () => { positionResetListeners.delete(listener); };
 }
 
+export const NAVIGATION_BALL_ICON_KEY = 'sully_navigation_ball_icon_v1';
+let icon: string | null | undefined;
+const iconListeners = new Set<() => void>();
+function iconSnapshot() {
+  if (icon === undefined) {
+    try {
+      const value = localStorage.getItem(NAVIGATION_BALL_ICON_KEY);
+      icon = value?.startsWith('data:image/') ? value : null;
+    } catch { icon = null; }
+  }
+  return icon;
+}
+function subscribeIcon(listener: () => void) {
+  iconListeners.add(listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === NAVIGATION_BALL_ICON_KEY || event.key === null) { icon = undefined; iconListeners.forEach(notify => notify()); }
+  };
+  window.addEventListener('storage', onStorage);
+  return () => { iconListeners.delete(listener); window.removeEventListener('storage', onStorage); };
+}
+/** 自定义球面图片（data URL，写入前已压缩）。传 null 恢复默认图标；球的高宽比由图片决定。 */
+export function setNavigationBallIcon(dataUrl: string | null) {
+  icon = dataUrl?.startsWith('data:image/') ? dataUrl : null;
+  try {
+    if (icon) localStorage.setItem(NAVIGATION_BALL_ICON_KEY, icon);
+    else localStorage.removeItem(NAVIGATION_BALL_ICON_KEY);
+  } catch { /* Keep the image for this session. */ }
+  iconListeners.forEach(notify => notify());
+}
+export function useNavigationBallIcon() { return useSyncExternalStore(subscribeIcon, iconSnapshot, () => null); }
+
 const EMPTY_SLOTS: readonly (NavigationShortcut | null)[] = [null, null, null, null];
 let slots: readonly (NavigationShortcut | null)[] | undefined;
 const slotListeners = new Set<() => void>();

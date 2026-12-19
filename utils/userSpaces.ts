@@ -77,7 +77,7 @@ const sharedKeys = new Set([
     'sullyos_deployment_notice_v1_accepted', 'sullyos_user_holidays_intro_v1',
     'sullyos_real_location_intro_v1_seen', 'sullyos_navigation_ball_intro_v1_seen',
     'sullyos_chat_wardrobe_update_v2_seen', 'sullyos_chat_wardrobe_guide_v2_done',
-    'sully_navigation_ball_enabled_v1', 'sully_navigation_ball_position_v1',
+    'sully_navigation_ball_enabled_v1', 'sully_navigation_ball_position_v1', 'sully_navigation_ball_icon_v1',
     'chat_archive_prompts', 'chat_active_archive_prompt_id', 'character_refine_prompts', 'character_active_refine_prompt_id',
     'study_tutor_presets', 'bm25_mode', 'chat_translate_source_lang', 'chat_translate_lang',
 ]);

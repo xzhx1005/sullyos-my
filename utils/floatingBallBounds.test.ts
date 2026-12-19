@@ -31,6 +31,12 @@ describe('clampBubblePos（折叠小球）', () => {
     expect(x).toBe(parentW - bubble - pad);
     expect(y).toBe(parentH - bubble - pad);
   });
+
+  it('自定义图片球按实测宽高分别让位', () => {
+    const { x, y } = clampBubblePos(9999, 9999, { parentW, parentH, insetTop: 0, insetBottom: 0, bubbleW: 43, bubbleH: 56 });
+    expect(x).toBe(parentW - 43 - pad);
+    expect(y).toBe(parentH - 56 - pad);
+  });
 });
 
 describe('clampExpandedBottom（展开条）', () => {

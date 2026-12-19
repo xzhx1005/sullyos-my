@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useOS } from '../../context/OSContext';
-import { NAVIGATION_SLOT_APPS, NAVIGATION_BALL_POSITION_KEY, subscribeNavigationBallPositionReset, useNavigationBallEnabled, useNavigationBallSlots, useNavigationPickerOpen } from '../../utils/navigationBall';
+import { NAVIGATION_SLOT_APPS, NAVIGATION_BALL_POSITION_KEY, subscribeNavigationBallPositionReset, useNavigationBallEnabled, useNavigationBallIcon, useNavigationBallSlots, useNavigationPickerOpen } from '../../utils/navigationBall';
 import { Icons } from '../../constants';
 import { ArrowUUpLeft, GearSix, House, PlugsConnected, Plus, SlidersHorizontal, X } from '@phosphor-icons/react';
 import { LocalBackLayerOffset } from '../../hooks/useLocalBackHandler';
@@ -24,13 +24,13 @@ function readPosition(): Position | null {
   } catch { /* Use the default position. */ }
   return null;
 }
-function measure(parent: HTMLElement) {
+function measure(parent: HTMLElement, bubble: { width: number; height: number } = { width: SIZE, height: SIZE }) {
   const rect = parent.getBoundingClientRect(), style = getComputedStyle(parent), safe = readSafeAreaInsets();
   const top = resolveSafeTopInset({
     standaloneSafeTop: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--standalone-safe-area-top')) || 0,
     probedSafeTop: safe.top, isIOSStandalone: isIOSStandaloneWebApp(),
   });
-  return { rect, bounds: { parentW: rect.width, parentH: rect.height, bubble: SIZE,
+  return { rect, bounds: { parentW: rect.width, parentH: rect.height, bubbleW: bubble.width, bubbleH: bubble.height,
     insetTop: Math.max(parseFloat(style.paddingTop) || 0, top),
     insetBottom: Math.max(parseFloat(style.paddingBottom) || 0, safe.bottom) } };
 }
@@ -41,7 +41,12 @@ type NavigationActions = {
 };
 export function DraggableNavigationBall({ onBack, onHome, onApi, onShortcut, onConfigure, characters = [] }: NavigationActions) {
   const slots = useNavigationBallSlots();
+  const icon = useNavigationBallIcon();
   const root = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  // 自定义图片时球不再是 44×44：宽高由图片比例决定，默认落位与边界夹取都按实测值。
+  const ballSize = useRef({ width: SIZE, height: SIZE });
+  const constrainRef = useRef<() => void>(() => {});
   const [position, setPosition] = useState<Position | null>(readPosition);
   const [open, setOpen] = useState(false);
   const [parentSize, setParentSize] = useState({ width: 0, height: 0, top: 0, bottom: 0 });
@@ -56,21 +61,27 @@ export function DraggableNavigationBall({ onBack, onHome, onApi, onShortcut, onC
     const parent = root.current?.parentElement;
     if (!parent) return;
     const constrain = () => {
-      const { bounds } = measure(parent);
+      const element = toggle.current;
+      const size = { width: element?.offsetWidth || SIZE, height: element?.offsetHeight || SIZE };
+      ballSize.current = size;
+      const { bounds } = measure(parent, size);
       if (!bounds.parentW || !bounds.parentH) return;
       setParentSize({ width: bounds.parentW, height: bounds.parentH, top: bounds.insetTop, bottom: bounds.insetBottom });
-      const value = preferred.current || { x: bounds.parentW - SIZE - 12, y: bounds.parentH - SIZE - 96 };
+      const value = preferred.current || { x: bounds.parentW - size.width - 12, y: bounds.parentH - size.height - 96 };
       const next = clampBubblePos(value.x, value.y, bounds);
       latest.current = next; setPosition(next);
     };
+    constrainRef.current = constrain;
     constrain();
     const unsubscribeReset = subscribeNavigationBallPositionReset(() => {
       drag.current = null; suppressClick.current = false; setOpen(false);
       preferred.current = null; latest.current = null; setPosition(null); constrain();
     });
     const observer = new ResizeObserver(constrain); observer.observe(parent);
-    return () => { observer.disconnect(); unsubscribeReset(); };
+    return () => { observer.disconnect(); unsubscribeReset(); constrainRef.current = () => {}; };
   }, []);
+  // 换/恢复图片会改变球的实际宽高：图片加载完成或移除后都按新尺寸重新夹一次位置。
+  useLayoutEffect(() => { constrainRef.current(); }, [icon]);
   useEffect(() => {
     if (!open) return;
     const dismiss = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
@@ -107,10 +118,10 @@ export function DraggableNavigationBall({ onBack, onHome, onApi, onShortcut, onC
     </button>;
   };
   return <div ref={root} className="navigation-ball" style={position ? { left: position.x, top: position.y } : { right: 12, bottom: 96 }}>
-    <button type="button" className="navigation-ball-toggle" aria-label="快捷导航悬浮球" aria-expanded={open}
+    <button ref={toggle} type="button" className={`navigation-ball-toggle${icon ? ' has-custom-image' : ''}`} aria-label="快捷导航悬浮球" aria-expanded={open}
       onPointerDown={event => {
         if (event.button !== 0 || !root.current?.parentElement || !latest.current) return;
-        const { bounds } = measure(root.current.parentElement);
+        const { bounds } = measure(root.current.parentElement, ballSize.current);
         suppressClick.current = false;
         drag.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, origin: latest.current, bounds, moved: false };
         try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Pointer events remain usable. */ }
@@ -125,7 +136,8 @@ export function DraggableNavigationBall({ onBack, onHome, onApi, onShortcut, onC
         latest.current = next; setPosition(next);
       }} onPointerUp={event => finish(event)} onPointerCancel={event => finish(event, true)}
       onClick={event => { if (event.detail !== 0 && suppressClick.current) { suppressClick.current = false; return; } setOpen(value => !value); }}>
-      <span aria-hidden="true" />
+      {icon ? <img className="navigation-ball-custom-image" src={icon} alt="" draggable={false} onLoad={() => constrainRef.current()} />
+        : <span aria-hidden="true" />}
     </button>
     {open && <div className="navigation-ball-panel" role="group" aria-label="快捷导航"
       style={{ left: panelLeft, top: panelTop, width: panelWidth, maxHeight: availableHeight, overflowY: 'auto' }}>

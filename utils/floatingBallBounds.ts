@@ -23,6 +23,9 @@ export interface BubbleBoundsInput {
   insetTop: number;
   insetBottom: number;
   bubble?: number;
+  /** 非正方形球（自定义图片）按实测宽高分别让位；缺省时退回 bubble。 */
+  bubbleW?: number;
+  bubbleH?: number;
   pad?: number;
 }
 
@@ -30,10 +33,10 @@ export interface BubbleBoundsInput {
 export const clampBubblePos = (
   x: number,
   y: number,
-  { parentW, parentH, insetTop, insetBottom, bubble = DEFAULT_BUBBLE_SIZE, pad = DEFAULT_EDGE_PAD }: BubbleBoundsInput,
+  { parentW, parentH, insetTop, insetBottom, bubble = DEFAULT_BUBBLE_SIZE, bubbleW, bubbleH, pad = DEFAULT_EDGE_PAD }: BubbleBoundsInput,
 ): { x: number; y: number } => ({
-  x: clampRange(x, pad, parentW - bubble - pad),
-  y: clampRange(y, pad + insetTop, parentH - bubble - pad - insetBottom),
+  x: clampRange(x, pad, parentW - (bubbleW ?? bubble) - pad),
+  y: clampRange(y, pad + insetTop, parentH - (bubbleH ?? bubble) - pad - insetBottom),
 });
 
 export interface ExpandedBoundsInput {
