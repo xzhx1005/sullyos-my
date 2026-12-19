@@ -44,6 +44,7 @@ export enum AppID {
   AppManager = 'app_manager', // 应用管理 — 安装、停用、卸载自定义 App 的唯一入口（docs/custom-apps.md）
   LifeRecord = 'life_record', // 生活记录 — 独立全景日历与日常健康轻打卡（饮食/锻炼跟练/饮水/睡眠/生理期/药盒/待办/记账）
   ApiCallLog = 'api_call_log', // 调用记录 — 从「设置 → API 配置」独立出来的 API 调用日志
+  PhotoStudio = 'photo_studio', // 照相馆 — 选角色 + 写需求，生成参考词后交给生图 API，图直接进角色相册
 }
 
 export interface SystemLogContext {

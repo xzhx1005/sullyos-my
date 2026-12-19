@@ -88,6 +88,7 @@
 | **通用 MCP 工具服务器** | [`docs/mcp-client.md`](./docs/mcp-client.md)（开发者）、[`docs/mcp-user-guide.md`](./docs/mcp-user-guide.md)（用户教程，设置「?」弹窗跳转的就是它，改接入行为要同步） | 改用户自配 MCP 接入（设置板块、握手/session、工具循环、`?target=` 代理约定、worker/mcp-proxy）或排查「工具连不上/角色不调工具」前必读；主动消息 2.0 的后台 MCP 路径（配置上云 / fire 时注入 / worker 直连执行）也在这份 |
 | **主动消息 2.0（amsg2）** | [`docs/amsg2-overview.md`](./docs/amsg2-overview.md) | 改即时对话、定时主动消息、云端生成与后台整理、频率上限、离开后消息、见面离开提醒、凭据上云、云端数据、救援、中转或设置页前必读；先读总纲里的目标与红线，再从文末导航进子文档。云端与本地生成只允许登记过的差异，其余一律按 bug 处理 |
 | **即时对话的聊天图片** | [`docs/amsg2-chat-blobs.md`](./docs/amsg2-chat-blobs.md) | 改即时对话的图片上云、体积上限、`amsg:chat-blob` 的保留与续期或到点填回前必读；图片按内容哈希在云端存一份，缺哪张只听云端的、前端不记已上传清单，填回的图只进本次模型请求、不写回云端状态 |
+| **照相馆** | [`docs/photo-studio.md`](./docs/photo-studio.md) | 改「选角色 + 写需求」出图前必读；参考词只读人设，不装世界书、不召回记忆；图直接进角色相册（同 `gallery` 表），不另建相册；参考词失败不拿原文硬画；生图复用 `utils/chatImageGen.ts` |
 | **使用统计** | [`docs/analytics.md`](./docs/analytics.md) | **加任何埋点前必读**。收什么/不收什么的边界、事件名与属性的规矩（属性只能是固定枚举）、构建时门禁与开关、完整事件清单。想加「某功能有多少人开了」看「加新埋点的规矩」第 5 条，别在配置页现场发 |
 | **界面约定 · 全站通用 UI 规矩** | [`docs/ui-conventions.md`](./docs/ui-conventions.md) | **写或改任何界面前先扫一眼**：不写人人想得到的操作说明和冗余副标题，界面不出现开发用语和英文占位；系统界面跟主题色、按钮分主次危险三层；开关、勾选、返回键用 `components/os/` 的公共积木；弹窗打开时悬浮球不能点；自理安全区的 App 顶栏用 `--chrome-top`、深色顶栏声明 `data-statusbar-tone`；没配置也展示样式、图片失败用自己的兜底 |
 | **不可逆操作与二次确认** | [`docs/destructive-confirmations.md`](./docs/destructive-confirmations.md) | 改删除、清空、重置、覆盖或 AI 重生成按钮前必读；禁用原生 `confirm()`，统一用 `useConfirmDialog` / `<BeautyConfirmDialog>` / 行内两步，含高价值渔获阈值、单击归档例外与确认后再埋点规矩 |

@@ -754,6 +754,19 @@ SAR 活动室 → 可进钓鱼、恐龙箱庭等设施。想卖鱼 → 找艾文
 ### 收藏与原图（不算备份）
 点收藏 → 保存原图引用；要保留原文件请另存，收藏不能当作图片备份。删除单张与清理整个角色相册范围不同。
 
+## 照相馆 | 拍照 | 出图 | 生成照片 | 参考图 | 画面里有我 | 合照
+能力：选角色、写下想拍的照片、按人设写成画面描述后出图、图直接进该角色的相册
+核对：[PhotoStudioApp.tsx](../apps/PhotoStudioApp.tsx)、[photo-studio.md](photo-studio.md)
+
+### 选角色、写需求、出图
+顶部选一个角色 → 在输入框写下想拍的场景、动作、氛围或服装 → 「生成照片」。画好的图直接进这个角色的相册，右上「相册」能跳到那边看；照相馆自己不另存一份。
+
+### 画面里有我
+勾上会把档案里的参考图一起带上，画成两个人；档案里没传参考图时这一项是灰的。角色没传参考图、或某张图读不出来时，会少带那张，预览下面写清这次用的是哪几张。
+
+### 没配好或没出图
+顶部提示「生图接口还没接入」时点「去配置」，在设置的 API 配置里填生图槽位。写画面描述那一步失败会单独提示，不会拿你写的一句话直接去出图；生图失败照原样显示上游原因，要自己点「再试一次」，不会自动重试扣费。画的过程中可以点「取消这次生成」。
+
 ## 应用管理 | 自定义 App | 第三方 App | 小应用 | 导入 App | 做一个 App | 写一个 App | App 制作 | 开发文档 | App 包 | 安装 App | 卸载 App | 未经审核 | 存储配额 | 查看源码 | 授权 | 收回授权 | 调模型 | 一直弹窗 | 次数用完 | 全屏 | 退出全屏
 能力：导入 App 包装到桌面、让角色在协同工作里做一个 App、下载开发文档给别的 AI 写 App、更新、换图标、停用、卸载、存储配额、清空 App 数据、查看源码、挑角色与授权确认、收回授权、调模型确认胶囊、每次都先问我、调模型每日上限、召回记忆每日上限、状态栏调模型指示、全屏运行
 核对：[AppManagerApp.tsx](../apps/AppManagerApp.tsx)、[安装列表](../utils/customApps/installed.ts)、[运行页](../apps/CustomAppRunner.tsx)、[授权与上限规则](../utils/customApps/hostApi.ts)、[授权与调模型设置](../components/customApps/CustomAppGrants.tsx)、[调模型胶囊](../components/customApps/CustomAppModelPill.tsx)、[制作器](../features/collaboration/makers.ts)、[开发文档](../utils/customApps/devGuide.ts)、[custom-apps.md](custom-apps.md)

@@ -25,6 +25,8 @@ import {
   SquaresFour,
   Leaf,
   Receipt,
+  Camera,
+  PenNib,
 } from '@phosphor-icons/react';
 
 // SVG 图标库 - Phosphor Icons
@@ -41,31 +43,8 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   Journal: ({ className }) => <BookOpenText className={className} weight="regular" />,
   Schedule: ({ className }) => <SealCheck className={className} weight="regular" />,
   CheckPhone: ({ className }) => <DeviceMobileCamera className={className} weight="regular" />,
-  // 哔哔 = 朋友圈的空心光圈：只描边、不填色，配色跟其他图标一样走 currentColor
-  FriendFeed: ({ className }) => {
-    const BLADES = 8;
-    const GAP = 8;
-    const point = (radius: number, degree: number) => {
-      const rad = ((degree - 90) * Math.PI) / 180;
-      return `${(12 + radius * Math.cos(rad)).toFixed(2)} ${(12 + radius * Math.sin(rad)).toFixed(2)}`;
-    };
-    return (
-      <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
-        <g stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
-          {Array.from({ length: BLADES }, (_, index) => {
-            const from = index * (360 / BLADES) + GAP / 2;
-            const to = (index + 1) * (360 / BLADES) - GAP / 2;
-            return (
-              <path
-                key={index}
-                d={`M${point(9.6, from)} A9.6 9.6 0 0 1 ${point(9.6, to)} L${point(4.8, to)} A4.8 4.8 0 0 0 ${point(4.8, from)} Z`}
-              />
-            );
-          })}
-        </g>
-      </svg>
-    );
-  },
+  // 哔哔 = 钢笔笔尖（线条描边，配色跟其他图标一样走 currentColor）
+  FriendFeed: ({ className }) => <PenNib className={className} weight="regular" />,
   FAQ: ({ className }) => <Question className={className} weight="regular" />,
   Worldbook: ({ className }) => <Globe className={className} weight="regular" />,
   Browser: ({ className }) => <GlobeSimple className={className} weight="regular" />,
@@ -76,6 +55,7 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   AppManager: ({ className }) => <SquaresFour className={className} weight="regular" />,
   LifeRecord: ({ className }) => <Leaf className={className} weight="regular" />,
   ApiCallLog: ({ className }) => <Receipt className={className} weight="regular" />,
+  PhotoStudio: ({ className }) => <Camera className={className} weight="regular" />,
 };
 
 export const INSTALLED_APPS: AppConfig[] = [
@@ -104,6 +84,7 @@ export const INSTALLED_APPS: AppConfig[] = [
   ...(packageHas('customApps') ? [
     { id: AppID.AppManager, name: '应用管理', icon: 'AppManager', color: 'slate' },
   ] : []),
+  { id: AppID.PhotoStudio, name: '照相馆', icon: 'PhotoStudio', color: 'rose' },
   // { id: AppID.QQBridge, name: 'QQ 桥', icon: 'QQBridge', color: 'sky' }, // Hidden temporarily
 ];
 
