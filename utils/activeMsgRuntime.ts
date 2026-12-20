@@ -2661,6 +2661,18 @@ export const runInstantChatStatusCheck = async (): Promise<void> => {
     // 补收那一步如果把回复放进来了，flush 里已经销账了——这一轮就此结束。
     if (getInstantChatPending(pending.charId)?.uuid !== pending.uuid) continue;
 
+    // 这一轮已经到本机、正在冲刷里跑后处理：正文刚上屏，生图这类慢步骤还在画
+    // （见 applyAssistantPostProcessing 的 Step 7，一次生图给到 200s）。此刻去问云端
+    // 得到的一定是「行没了、账本里也没有」——发成功即删行，账本那条已按 messageId
+    // 去重销掉，chat_fail 也没有留痕——正好凑齐「回复没能取回」，用户会在自己眼前
+    // 那份回复上收到一句失败说明，还可能照着重发、再扣一次生图的钱。
+    // 只跳过这一跳、不销账：冲刷跑完自己会销账；真失败也会由下一跳（那时这里已经空了）
+    // 照常判死，兜底不丢。
+    if (inFlightInboxCharacters.has(pending.charId)) {
+      log.debug('即时对话这一轮正在本机跑后处理，这一跳不下结论', { charId: pending.charId, uuid: pending.uuid });
+      continue;
+    }
+
     let status: RemoteTaskStatus;
     try {
       status = await ActiveMsgClient.getRemoteTaskStatus(pending.uuid);

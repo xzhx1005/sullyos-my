@@ -2165,6 +2165,51 @@ describe('即时对话的待收记录（走真库）', () => {
     expect(timers.delays).toContain(INSTANT_CHAT_STATUS_CHECK_INTERVAL_MS);
   }, 20000);
 
+  // 生图排在正文落库之后、销账之前（applyAssistantPostProcessing 的 Step 7，一次生图
+  // 给到 200s）。这一跳撞进去时云端答的一定是「行没了」——发成功即删行，账本那条已随
+  // 落库按 messageId 去重销掉，chat_fail 又没留痕——三样凑齐正好落进最笼统的「回复
+  // 没能取回」。用户明明正看着这条回复，却被告知重发一次（生图还会再扣一次钱）。
+  it('这一轮正在本机跑后处理（生图还没画完）→ 这一跳不下结论，也不报失败', async () => {
+    const charId = 'char-instant-inflight';
+    await DB.saveCharacter({ id: charId, name: '即时角色' } as any);
+    setInstantChatPending(charId, 'uuid-inflight', Date.now());
+    await ActiveMsgStore.saveInboxMessage({
+      messageId: 'msg-instant-inflight',
+      charId,
+      charName: '即时角色',
+      body: '这张给你',
+      messageType: 'text',
+      taskUuid: 'uuid-inflight',
+      receivedAt: Date.now(),
+      sentAt: Date.now(),
+      metadata: { charId, amsgInstantChat: true, messageIndex: 1, totalMessages: 1 },
+    } as any);
+
+    // 按住后处理里必经的一步，把「这一轮正在本机处理」的那个窗口撑开。
+    let releaseProfile!: (value: any) => void;
+    let reachedProfile!: () => void;
+    const reached = new Promise<void>((resolve) => { reachedProfile = resolve; });
+    vi.spyOn(DB, 'getUserProfile').mockImplementation((() => {
+      reachedProfile();
+      return new Promise((resolve) => { releaseProfile = resolve; });
+    }) as any);
+    const flushing = flushInboxToChat('SW通知');
+    await reached;
+
+    const status = vi.spyOn(ActiveMsgClient, 'getRemoteTaskStatus').mockResolvedValue({ state: 'gone' });
+    const timers = captureStatusPollTimers();
+    await runInstantChatStatusCheck();
+    timers.restore();
+
+    expect(status, '本机正在处理这一轮，就不该去问云端要结论').not.toHaveBeenCalled();
+    expect(getInstantChatPending(charId)?.uuid, '账得留着，等冲刷自己销').toBe('uuid-inflight');
+    const systemMsgs = (await DB.getRecentMessagesByCharId(charId, 50)).filter((m) => m.role === 'system');
+    expect(systemMsgs, '不该留失败说明').toHaveLength(0);
+
+    releaseProfile({ name: 'User', avatar: '', bio: '' });
+    await flushing;
+  }, 20000);
+
   it('云端说任务已失败 → 再补收一次仍没有 → 销账 + 落带失败原因的说明', async () => {
     const charId = 'char-instant-failed';
     await DB.saveCharacter({ id: charId, name: '即时角色' } as any);
