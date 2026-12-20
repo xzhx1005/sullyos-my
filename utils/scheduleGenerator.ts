@@ -72,6 +72,35 @@ export function formatChatHistoryForSchedule(
     return `\n## 最近的聊天记录（与「${user.name}」）\n${lines.join('\n')}\n`;
 }
 
+/**
+ * 昨天几乎整天都在外面时，把「这趟出差/外出还没结束」告诉模型。
+ * 每日日程是独立生成的，没有这段的话第二天会凭空回家，长期出差接不上。
+ */
+async function buildYesterdayTripHint(
+    char: CharacterProfile,
+    baseNow: Date,
+    today: string,
+): Promise<string> {
+    try {
+        const yesterdayKey = getScheduleDateKey(char, new Date(baseNow.getTime() - 24 * 60 * 60 * 1000));
+        if (!yesterdayKey || yesterdayKey === today) return '';
+        const previous = await DB.getDailySchedule(char.id, yesterdayKey);
+        const slots = previous?.slots ?? [];
+        if (slots.length === 0) return '';
+        const awaySlots = slots.filter(slot => slot.homePosition?.kind === 'away');
+        // 零散的外出不算行程：过半时段在外面，才当成出差接着写。
+        if (awaySlots.length < Math.max(2, Math.ceil(slots.length / 2))) return '';
+        const places = Array.from(new Set(awaySlots
+            .map(slot => slot.location)
+            .filter((place): place is string => !!place && place !== '外出')));
+        const recent = awaySlots.slice(-3).map(slot => slot.activity).filter(Boolean);
+        return `\n## 昨天的行程（角色当地 ${yesterdayKey}）\n昨天你几乎整天都在外面${places.length ? `，去过：${places.join('、')}` : ''}${recent.length ? `，最后在做：${recent.join('、')}` : ''}。如果这趟出差还没结束，今天要接着写同一趟行程，城市、酒店和任务保持连贯，不要凭空回家；如果今天是返程，就安排返程和到家后的收尾。\n`;
+    } catch (e) {
+        console.warn('[Schedule] previous-day schedule read failed (non-fatal):', e);
+        return '';
+    }
+}
+
 function buildLifestylePrompt(
     baseContext: string,
     char: CharacterProfile,
@@ -115,7 +144,16 @@ ${chatHistoryBlock ? `**重要：上面给了你最近和「${user.name}」的�
 
 3. **允许无所事事** —— 不要每天都很充实，真人就是会有"在床上滑手机两小时"的时段
 
-4. **严禁出现的 slot（非常重要）**：
+4. **出差 / 离城（按人设，偶发）** —— 先判断 ta 的工作会不会出差：销售、项目经理、演员进组、乐手巡演、外勤维修、学术会议这类会；坐班、开店、学生、自由职业大多不会。
+   - 不出差才是常态。只有人设、职业或最近聊天指向出差时才安排，不要为了"丰富"硬加
+   - 短期出差 1–3 天：赶车/赶飞机 → 客户或会场 → 酒店里继续处理工作或应酬 → 回酒店
+   - 长期出差 1–2 周：同一趟出差连着好几天，城市、酒店、任务保持连贯，不要每天换一个城市；今天只是行程里的一天
+   - 出差当天每个 slot 都发生在外面，location 写清城市和场所（如"上海 · 虹桥机场""杭州 · 客户会议室""酒店房间"）
+   - description 仍用 ta 自己的语气写真实感受：旅途疲惫、应酬之后的厌烦、忙完偷空想家、酒店隔音差睡不着
+   - 行程结束要有落点：返程、到家、补觉、收拾行李
+   - 有家园位置字段时，出差日所有 slot 的 homePosition 写 {"kind":"away"}，不要写具体房间
+
+5. **严禁出现的 slot（非常重要）**：
    - ❌ "给${user.name}发消息" / "想联系${user.name}" / "等${user.name}回复"
    - ❌ "看${user.name}在干嘛" / "翻${user.name}的动态"
    - ❌ 任何以 ${user.name} 为主语 / 动作对象的活动
@@ -307,9 +345,11 @@ async function buildDailyScheduleRequest(char: CharacterProfile, userProfile: Us
     const appointmentPrompt = fixed.length
         ? '\n用户已确认以下固定约定（均为你当地时间）：' + JSON.stringify(fixed) + '。请围绕它们安排其余作息，约定由系统插入，不要在 slots 中重复输出。'
         : '';
+    // 只有生活系角色会真的出差；意识系角色不虚构物理活动。
+    const tripHint = style === 'lifestyle' ? await buildYesterdayTripHint(char, baseNow, today) : '';
     const prompt = (style === 'mindful'
         ? buildMindfulPrompt('', char, userProfile, today, dayOfWeek, chatHistoryBlock)
-        : buildLifestylePrompt('', char, userProfile, today, dayOfWeek, chatHistoryBlock)) + homePrompt + visitPrompt + appointmentPrompt;
+        : buildLifestylePrompt('', char, userProfile, today, dayOfWeek, chatHistoryBlock)) + homePrompt + visitPrompt + appointmentPrompt + tripHint;
 
     return {
         date: today,

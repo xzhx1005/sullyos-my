@@ -1983,7 +1983,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             case 'transfer': setModalType('transfer'); break;
             case 'gift': setModalType('gift'); break;
             case 'archive': setModalType(char?.memoryPalaceEnabled ? 'archive-legacy-warning' : 'archive-settings'); break;
-            case 'settings': setModalType('chat-settings'); break;
+            case 'settings': setShowPanel('none'); setModalType('chat-settings'); break;
             case 'chrome-css': setShowPanel('none'); setDecorationTab('library'); setModalType('chrome-css'); break;
             case 'chrome-sound': setShowPanel('none'); setDecorationTab('sound'); setModalType('chrome-css'); break;
             case 'fine-tune': setShowPanel('none'); setDecorationTab('layout'); setModalType('chrome-css'); break;
@@ -3815,9 +3815,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 lastTokenUsage={lastTokenUsage}
                 tokenBreakdown={tokenBreakdown}
                 onClose={closeApp}
-                onTriggerAI={handleManualTrigger}
-                triggerIcon={isTyping || instantChatPending ? 'stop' : 'lightning'}
-                hideTrigger={inputPreferences.sendButtonGenerates}
+                onTriggerAI={() => handlePanelAction('settings')}
+                triggerIcon="settings"
                 onShowCharsPanel={() => setShowPanel('chars')}
                 onDeleteBuff={(buffId) => {
                     const currentBuffs = char.activeBuffs || [];
@@ -4089,7 +4088,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     voiceInMenuOnly={inputPreferences.voiceInMenuOnly}
                     onSendVoice={sendVoice}
                     onGenerate={handleManualTrigger}
-                    sendButtonGenerates={inputPreferences.sendButtonGenerates}
+                    sendButtonGenerates
                     enterToSend={inputPreferences.enterToSend}
                     autoReplyEnabled={inputPreferences.autoReply}
                     autoReplySeconds={autoReply.seconds}

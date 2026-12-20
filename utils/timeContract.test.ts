@@ -47,6 +47,16 @@ it('keeps dated pending tasks and anniversaries separate, excluding invalid/unda
     expect(tasks).toHaveLength(3);
 });
 
+it('puts a personal todo on every day from its start date through the deadline', () => {
+    const todo = { id: 'trip', title: '出差', supervisorId: '', startDate: '2026-11-29', deadline: '2026-12-02', isCompleted: false, tone: 'gentle', createdAt: 0, pactKind: 'personal' } as Task;
+    expect(calendarEntries([], [todo], '2026-12').map(e => [e.date, e.personal])).toEqual([
+        ['2026-12-01', true], ['2026-12-02', true],
+    ]);
+    expect(calendarEntries([], [todo], '2026-11').map(e => e.date)).toEqual(['2026-11-29', '2026-11-30']);
+    expect(calendarEntries([], [todo], '2027-01')).toEqual([]);
+    expect(calendarEntries([], [{ ...todo, startDate: undefined }], '2026-12').map(e => e.date)).toEqual(['2026-12-02']);
+});
+
 it('honors unified appearance before legacy settings and rejects free-form values', () => {
     localStorage.setItem('schedule_app_theme', 'soft');
     expect(resolveTimeContractTheme()).toBe('soft');

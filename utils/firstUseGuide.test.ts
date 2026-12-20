@@ -164,7 +164,7 @@ describe('first-use memory guide', () => {
 
     it('highlights generation without clicking it, then waits for the desktop Chat entry', async () => {
         const generate = document.createElement('button');
-        generate.dataset.guide = 'generate';
+        generate.className = 'sully-chat-send-button';
         const generateRequest = vi.fn(); generate.onclick = generateRequest;
         document.body.append(generate);
         setGuideStep(3); await render(); await render();
@@ -225,5 +225,7 @@ it('首启弹窗开着时引导不出现也不跳页，弹窗关掉后才从记�
 it('PhoneShell 不再挂载首启引导', () => {
  const shell = readFileSync(path.resolve(__dirname, '../components/PhoneShell.tsx'), 'utf8');
  expect(shell).not.toContain('<FirstUseGuide');
- expect(shell).toMatch(/const startupNoticesBlocked = deploymentNotice\.blocked \|\| showDisclaimer \|\| showAnalyticsNotice;/);
+ expect(shell).not.toContain('DisclaimerPopup');
+ expect(shell).not.toContain('AnalyticsNoticePopup');
+ expect(shell).toMatch(/const startupNoticesBlocked = deploymentNotice\.blocked;/);
 });

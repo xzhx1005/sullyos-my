@@ -250,14 +250,16 @@ describe('private chat input controls', () => {
         const onChange = vi.fn();
         act(() => root.render(React.createElement(ChatInputSettings, { value: loadChatInputPreferences(), onChange })));
         const boxes = container.querySelectorAll<HTMLButtonElement>('button[role="switch"]');
-        expect(Array.from(boxes, box => box.getAttribute('aria-checked') === 'true')).toEqual([false, true, false, false, false, true, true]);
-        const help = container.querySelector<HTMLButtonElement>('button[aria-label="发送按钮代替生成按钮说明"]')!;
+        expect(Array.from(boxes, box => box.getAttribute('aria-checked') === 'true')).toEqual([true, false, false, false, true, true]);
+        // 私聊的发送键固定兼任生成键，设置里不再暴露这个开关。
+        expect(container.querySelector('[aria-label="发送按钮代替生成按钮"]')).toBeNull();
+        const help = container.querySelector<HTMLButtonElement>('button[aria-label="回车发送文字说明"]')!;
         act(() => help.click());
         expect(help.getAttribute('aria-expanded')).toBe('true');
-        expect(container.querySelector<HTMLParagraphElement>('#chat-input-help-sendButtonGenerates')!.hidden).toBe(false);
+        expect(container.querySelector<HTMLParagraphElement>('#chat-input-help-enterToSend')!.hidden).toBe(false);
         expect(onChange).not.toHaveBeenCalled();
         act(() => boxes[0].click());
-        expect(onChange).toHaveBeenCalledWith({ ...DEFAULT_CHAT_INPUT_PREFERENCES, sendButtonGenerates: true });
+        expect(onChange).toHaveBeenCalledWith({ ...DEFAULT_CHAT_INPUT_PREFERENCES, enterToSend: false });
     });
 
     it('offers the menu-only voice setting in private chat and keeps it across a group settings save', () => {

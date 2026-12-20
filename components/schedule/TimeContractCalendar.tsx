@@ -89,7 +89,7 @@ export default function TimeContractCalendar({ contentColor, openApp, anniversar
                 {selectedDate && <button className="text-[11px] py-2" onClick={() => { setSelectedDate(null); setPage(0); }}>整月</button>}
             </div>
             <div key={`${month}-${selectedDate}-${filter}-${safePage}`} data-calendar-list className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain no-scrollbar">
-                {visibleEntries.slice(safePage * 50, safePage * 50 + 50).map(entry => <button key={`${entry.kind}-${entry.id}`} onClick={() => openEntry(!!entry.personal,entry.kind === 'anniversary',entry.id,entry.characterId)} className="contract-record flex gap-3 w-full py-3 text-left">
+                {visibleEntries.slice(safePage * 50, safePage * 50 + 50).map(entry => <button key={`${entry.kind}-${entry.id}-${entry.date}`} onClick={() => openEntry(!!entry.personal,entry.kind === 'anniversary',entry.id,entry.characterId)} className="contract-record flex gap-3 w-full py-3 text-left">
                     <span className="contract-entry-date shrink-0">{entry.date.slice(5).replace('-', '/')}</span>
                     <span className="min-w-0"><span className="block text-sm font-medium break-words">{entry.title}</span><span className="block text-[10px] mt-1 opacity-70">{entry.kind === 'anniversary' ? '纪念日' : entry.personal ? '待办' : '约定'}{characters.find(c => c.id === entry.characterId)?.name ? ` · ${characters.find(c => c.id === entry.characterId)?.name}` : ''}</span></span>
                 </button>)}

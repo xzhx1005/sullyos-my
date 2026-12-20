@@ -101,7 +101,7 @@ export default function FirstUseGuide({ blocked = false }: { blocked?: boolean }
                 selector = document.querySelector('[data-guide="sully-message"]') ? '[data-guide="sully-message"]' : '[data-guide="sully-card"]';
                 hint = selector.includes('sully-message') ? '点击「发消息」进入聊天' : '点击 Sully，打开角色详情';
             }
-            if (step === 4) { selector = '[data-guide="generate"]'; hint = '生成按钮 · 认识位置即可'; }
+            if (step === 4) { selector = '.sully-chat-send-button'; hint = '发送键 · 也能让对方回复'; }
             if (step === 5) { selector = '[data-launcher-item="chat"]'; hint = '点击「聊天」回到对话'; }
             let next = selector ? document.querySelector(selector) : null;
             if (step === 2 && next) {

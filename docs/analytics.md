@@ -45,7 +45,7 @@ SullyOS 的功能已经多到一个人扫不完了，而我们对「哪些功能
 | 启动时决定要不要挂统计脚本 | [`index.tsx`](../index.tsx) |
 | 「打开了哪个 App」+ 五条会话级快照的触发时机 | [`context/OSContext.tsx`](../context/OSContext.tsx) |
 | 设置页的开关 | [`apps/Settings.tsx`](../apps/Settings.tsx) |
-| 首次告知弹窗 | [`components/os/AnalyticsNoticePopup.tsx`](../components/os/AnalyticsNoticePopup.tsx)，挂在 [`components/PhoneShell.tsx`](../components/PhoneShell.tsx) |
+| 首次告知弹窗 | [`components/os/AnalyticsNoticePopup.tsx`](../components/os/AnalyticsNoticePopup.tsx)；自用版已不再挂载（[`components/PhoneShell.tsx`](../components/PhoneShell.tsx) 启动时直接按不参与处理） |
 | 回归测试 | [`utils/analytics.test.ts`](../utils/analytics.test.ts)、[`utils/analyticsSnapshot.test.ts`](../utils/analyticsSnapshot.test.ts) |
 
 **全仓库只有一个埋点出口**：`utils/analytics.ts` 里的 `trackEvent()`。网页版里它内部是
@@ -202,6 +202,8 @@ iOS 官方团队编号的名单目前为空，在名单登记之前所有 iOS �
 加载耗时和网页版不是一回事，放进同一个 Performance 面板只会把网页版的数字带偏。
 
 ## 首次告知弹窗
+
+> 自用版不再弹这个弹窗：`PhoneShell` 在来源识别完成后，若告知仍处于未点状态，直接按「不参与」处理并关掉统计。设置里的开关仍可手动打开。
 
 开始上报之前，应用会弹一次说明：收集哪些使用统计、不碰什么、可以在设置里随时关掉。
 两个按钮：「好的，参与统计」和「不参与，关闭统计」，后者等同于把设置里的开关关掉。

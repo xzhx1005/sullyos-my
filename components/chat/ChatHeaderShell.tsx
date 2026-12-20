@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CaretLeft, Lightning, Stop } from '@phosphor-icons/react';
+import { CaretLeft, GearSix, Lightning, Stop } from '@phosphor-icons/react';
 import { CharacterBuff, CharacterProfile } from '../../types';
 import TokenImg from '../os/TokenImg';
 import { chatCharacterDisplayName } from '../../utils/characterRemark';
@@ -29,8 +29,8 @@ interface ChatHeaderShellProps {
     statusText?: string;
     /** 可选的附加操作，群聊用来放置“记忆规则”帮助入口。 */
     extraAction?: { label: string; icon: React.ReactNode; onClick: () => void };
-    /** 触发按钮图标：生成中想显示"停止"时传 'stop'。不传 = 原行为（闪电） */
-    triggerIcon?: 'lightning' | 'stop';
+    /** 触发按钮图标与含义：生成中想显示"停止"时传 'stop'，私聊传 'settings' 打开聊天设置。不传 = 原行为（闪电） */
+    triggerIcon?: 'lightning' | 'stop' | 'settings';
     /** 私聊启用底部生成入口时隐藏顶栏闪电。 */
     hideTrigger?: boolean;
     isEmotionEvaluating?: boolean;
@@ -289,7 +289,10 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
 
     const triggerIconNode = triggerIcon === 'stop'
         ? <Stop className="w-5 h-5" weight="fill" />
-        : <Lightning className="w-5 h-5" weight="bold" />;
+        : triggerIcon === 'settings'
+            ? <GearSix className="w-5 h-5" weight="bold" />
+            : <Lightning className="w-5 h-5" weight="bold" />;
+    const triggerTitle = triggerIcon === 'stop' ? '停止生成' : triggerIcon === 'settings' ? '聊天设置' : '触发 AI';
 
     const renderBuffRow = (centered: boolean) => {
         if (buffs.length === 0) return null;
@@ -442,7 +445,7 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
                         {renderCenteredInfo()}
                     </div>
 
-                    {!hideTrigger && <button data-guide="generate" data-icon={triggerIcon} onClick={onTriggerAI} className={`sully-chat-trigger absolute right-0 bottom-2 p-2 ${actionButtonClass}`} title={triggerIcon === 'stop' ? '停止生成' : '触发 AI'}>
+                    {!hideTrigger && <button data-guide={triggerIcon === 'settings' ? undefined : 'generate'} data-icon={triggerIcon} onClick={onTriggerAI} className={`sully-chat-trigger absolute right-0 bottom-2 p-2 ${actionButtonClass}`} title={triggerTitle} aria-label={triggerTitle}>
                         {triggerIconNode}
                     </button>}
                     {extraAction && (
@@ -467,7 +470,7 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
                             {extraAction.icon}
                         </button>
                     )}
-                    {!hideTrigger && <button data-guide="generate" data-icon={triggerIcon} onClick={onTriggerAI} className={`sully-chat-trigger p-2 ${extraAction ? '' : 'ml-auto'} ${actionButtonClass}`} title={triggerIcon === 'stop' ? '停止生成' : '触发 AI'}>
+                    {!hideTrigger && <button data-guide={triggerIcon === 'settings' ? undefined : 'generate'} data-icon={triggerIcon} onClick={onTriggerAI} className={`sully-chat-trigger p-2 ${extraAction ? '' : 'ml-auto'} ${actionButtonClass}`} title={triggerTitle} aria-label={triggerTitle}>
                         {triggerIconNode}
                     </button>}
                 </div>

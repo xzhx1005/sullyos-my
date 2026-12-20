@@ -1,5 +1,5 @@
 import type { Anniversary, ContractPactKind, Task } from '../types';
-import { getCalendarDayDifference, getLocalDateKey, parseLocalDateKey } from './localDate';
+import { addLocalDays, getCalendarDayDifference, getLocalDateKey, parseLocalDateKey } from './localDate';
 
 export const TIME_CONTRACT_THEMES = ['system', 'cyber', 'soft', 'minimal'] as const;
 export type TimeContractTheme = typeof TIME_CONTRACT_THEMES[number];
@@ -114,15 +114,34 @@ export function pickFeaturedAnniversary(records: Anniversary[], today: string, s
         || dated.find(a => a.info.state === 'today' || a.info.state === 'future'))?.record || dated[dated.length - 1]?.record;
 }
 
+/** 个人待办按「起始日—截止日」落在区间里的每一天；其余任务仍只落在截止日。 */
+function taskCalendarDates(task: Task, month?: string): string[] {
+    const end = task.deadline!.slice(0, 10);
+    if (!isPersonalTodo(task)) return [end];
+    const start = task.startDate?.slice(0, 10) || end;
+    if (!parseLocalDateKey(start) || start > end) return [end];
+    // 按月渲染时只展开这个月，长区间翻月也不会生成几千条。
+    const monthStart = month ? `${month}-01` : start;
+    const monthEnd = month ? getLocalDateKey(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).slice(0, 10) : end;
+    const from = monthStart > start ? monthStart : start;
+    const to = monthEnd < end ? monthEnd : end;
+    if (from > to) return [];
+    const dates: string[] = [];
+    for (let day = from; day <= to; day = addLocalDays(day, 1)) dates.push(day);
+    return dates;
+}
+
 export function calendarEntries(anniversaries: Anniversary[], tasks: Task[], month?: string): TimeContractEntry[] {
     return [
         ...anniversaries.map(a => ({
             id: a.id, kind: 'anniversary' as const, title: a.title, characterId: a.charId,
             date: month && a.kind === 'annual' ? annualAnniversaryDate(a.date, Number(month.slice(0, 4))) : a.date,
         })),
-        ...tasks.filter(t => !t.isCompleted && t.deadline).map(t => ({ id: t.id, kind: 'task' as const, title: t.title, date: t.deadline!.slice(0, 10), characterId: pactCharId(t), personal: isPersonalTodo(t) })),
+        ...tasks.filter(t => !t.isCompleted && t.deadline).flatMap(t => taskCalendarDates(t, month).map(date => ({
+            id: t.id, kind: 'task' as const, title: t.title, date, characterId: pactCharId(t), personal: isPersonalTodo(t),
+        }))),
     ].filter(entry => (!month || entry.date?.startsWith(month + '-')) && parseLocalDateKey(entry.date))
-        .sort((a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind));
+        .sort((a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
 }
 
 export function notifyTimeContractChanged(): void {

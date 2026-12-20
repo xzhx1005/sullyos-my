@@ -18,14 +18,12 @@ import { installLocalGenInterruptionWatch } from './utils/localGenInterruption';
 import { Capacitor } from '@capacitor/core';
 import { IS_IOS_PACKAGE } from './utils/iosPackage';
 import { RELEASE_CHANNEL, watchCanaryBootHealth } from './utils/releaseChannel';
-import { legalDocFromSearch, needsLegalConsent } from './utils/legalConsent';
-import LegalConsentGate from './components/legal/LegalConsentGate';
+import { legalDocFromSearch } from './utils/legalConsent';
 import LegalDocumentPage from './components/legal/LegalDocumentPage';
 
-// 首次启动确认页：在其余启动代码之前同步判定，老设备直接放行（docs/legal-consent.md）。
+// 自用版不再弹首次启动确认页（docs/legal-consent.md）。
 // 网址直达协议正文（?legal=privacy / ?legal=terms）时只显示正文，不启动应用的后台服务。
 const legalDocFromUrl = legalDocFromSearch(window.location.search);
-const legalConsentNeeded = !legalDocFromUrl && needsLegalConsent();
 
 const startApp = () => {
   // Prepare storage and the SW in parallel. Only background writers wait for both;
@@ -91,7 +89,7 @@ const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
     {databaseReady
-      ? <LegalConsentGate needed={legalConsentNeeded}><DatabaseGuard readiness={databaseReady}><App /></DatabaseGuard></LegalConsentGate>
+      ? <DatabaseGuard readiness={databaseReady}><App /></DatabaseGuard>
       : <LegalDocumentPage doc={legalDocFromUrl!} />}
   </React.StrictMode>
 );
