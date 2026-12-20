@@ -5,6 +5,8 @@ import { Icons } from '../../constants';
 import { ArrowUUpLeft, GearSix, House, PlugsConnected, Plus, SlidersHorizontal, X } from '@phosphor-icons/react';
 import { LocalBackLayerOffset } from '../../hooks/useLocalBackHandler';
 import FloatingSettingsPanel from '../settings/FloatingSettingsPanel';
+import FloatingApiCallLogPanel from '../settings/FloatingApiCallLogPanel';
+import { AppID } from '../../types';
 import { trackSettingsPanel } from '../../utils/navigationSettingsAnalytics';
 import { trackEvent } from '../../utils/analytics';
 import { trackQuickPreset } from '../../utils/apiSlotAnalytics';
@@ -158,11 +160,14 @@ export default function NavigationBall() {
   return isLocked ? null : <UnlockedNavigationBall />;
 }
 
+/** 悬浮球弹窗：设置面板按入口定位；调用记录走同一外壳，不切换 App。 */
+type BallPanel = { kind: 'settings'; entry: SettingsShortcutId } | { kind: 'api-call-log' };
+
 function UnlockedNavigationBall() {
   const enabled = useNavigationBallEnabled();
   const pickerOpen = useNavigationPickerOpen();
   const { handleBack, closeApp, openApp, characters = [], setActiveCharacterId, addToast, apiPresets } = useOS();
-  const [panel, setPanel] = useState<SettingsShortcutId | null>(null);
+  const [panel, setPanel] = useState<BallPanel | null>(null);
   const openSettingsPanel = (id: SettingsShortcutId) => {
     if (id === 'chat-presets') {
       trackQuickPreset('点击入口');
@@ -172,16 +177,21 @@ function UnlockedNavigationBall() {
     }
     trackSettingsPanel(id, '点击入口');
     if (id === 'amsg2') trackEvent('打开主动消息2.0配置');
-    setPanel(id);
+    setPanel({ kind: 'settings', entry: id });
   };
-  const close = () => { if (panel) trackSettingsPanel(panel, '关闭'); setPanel(null); };
+  const close = () => { if (panel?.kind === 'settings') trackSettingsPanel(panel.entry, '关闭'); setPanel(null); };
   return <>{enabled && !pickerOpen && !panel && <DraggableNavigationBall onBack={handleBack} onHome={closeApp}
     onApi={() => openSettingsPanel('api')} characters={characters}
-    onShortcut={shortcut => launchNavigationShortcut(shortcut, { characters, openApp, setActiveCharacterId, openSettingsPanel,
-      onMissingTarget: () => { addToast('这个角色已不存在，请重新设置槽位', 'error'); openSettingsPanel('navigation'); } })}
+    onShortcut={shortcut => {
+      if (shortcut.appId === AppID.ApiCallLog) { setPanel({ kind: 'api-call-log' }); return; }
+      launchNavigationShortcut(shortcut, { characters, openApp, setActiveCharacterId, openSettingsPanel,
+        onMissingTarget: () => { addToast('这个角色已不存在，请重新设置槽位', 'error'); openSettingsPanel('navigation'); } });
+    }}
     onConfigure={() => openSettingsPanel('navigation')} />}
     {panel && <LocalBackLayerOffset.Provider value={1000}>
-      <FloatingSettingsPanel entry={panel} close={close} open={openSettingsPanel} />
+      {panel.kind === 'api-call-log'
+        ? <FloatingApiCallLogPanel close={close} />
+        : <FloatingSettingsPanel entry={panel.entry} close={close} open={openSettingsPanel} />}
     </LocalBackLayerOffset.Provider>}
   </>;
 }

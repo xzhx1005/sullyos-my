@@ -18,6 +18,8 @@ const sync = vi.hoisted(() => vi.fn());
 vi.mock('./amsgStateSync', () => ({ syncAmsgLlmCredentials: sync }));
 vi.mock('../context/OSContext', () => ({ useOS: () => state }));
 vi.mock('./iosStandalone', () => ({ isIOSStandaloneWebApp: () => false, readSafeAreaInsets: () => ({ top: 20, bottom: 24 }) }));
+// 调用记录的内容在独立用例里验证；这里只看悬浮球是否把它放进弹窗、有没有切 App。
+vi.mock('../components/settings/ApiCallLogModal', () => ({ default: () => React.createElement('div', { 'data-testid': 'api-call-log' }) }));
 let root: Root, host: HTMLDivElement;
 let resize: () => void;
 beforeAll(async () => { await import('../apps/Settings'); await import('../components/settings/NavigationSlotPicker'); }, 30000);
@@ -60,6 +62,21 @@ it('在当前页面打开聊天预设，取消不改配置，选中整套同步�
   await open();
   expect(host.querySelector('[role=dialog][aria-label="API 配置"]')).toBeTruthy();
   expect(state.openApp).not.toHaveBeenCalled();
+});
+it('调用记录槽位在原页面弹窗打开，不切换 App，关闭后回到悬浮球', async () => {
+  await act(async () => {
+    setNavigationBallEnabled(true);
+    setNavigationBallSlot(0, { appId: AppID.ApiCallLog });
+  });
+  await render(React.createElement(NavigationBall));
+  await click(host.querySelector('.navigation-ball-toggle')!);
+  await click(host.querySelector('[aria-label="打开调用记录"]')!);
+  await vi.waitFor(() => expect(host.querySelector('[role=dialog][aria-label="调用记录"]')).toBeTruthy());
+  expect(host.querySelector('[data-testid="api-call-log"]')).toBeTruthy();
+  expect(state.openApp).not.toHaveBeenCalled();
+  expect(host.querySelector('.navigation-ball')).toBeNull();
+  await click([...host.querySelectorAll('[role=dialog] button')].find(button => button.textContent === '关闭')!);
+  await vi.waitFor(() => expect(host.querySelector('.navigation-ball')).toBeTruthy());
 });
 it('starts disabled, enables from settings immediately, separates back/home and hides on lock/disable', async () => {
   await render(React.createElement(React.Fragment, null, React.createElement(NavigationBallSettings), React.createElement(NavigationBall)));

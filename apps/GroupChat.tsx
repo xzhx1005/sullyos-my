@@ -230,7 +230,9 @@ const GroupMessageItem = React.memo(({
     const avatarSizeClass = avatarSize === 'small' ? 'w-7 h-7' : avatarSize === 'large' ? 'w-12 h-12' : 'w-9 h-9';
     const avatarSizePx = avatarSize === 'small' ? 28 : avatarSize === 'large' ? 48 : 36;
     const avatarRadiusClass = avatarShape === 'square' ? 'rounded-sm' : avatarShape === 'rounded' ? 'rounded-xl' : 'rounded-full';
-    const shouldShowAvatar = avatarMode === 'every_message' || isLastInGroup;
+    // 「气泡旁」把头像挂在同一发言人连续发言的第一条气泡旁；「每轮气泡上方」的 beside 槽位保持原样。
+    const groupAvatarAnchor = avatarPlacement === 'above_group' ? isLastInGroup : isFirstInGroup;
+    const shouldShowAvatar = avatarMode === 'every_message' || groupAvatarAnchor;
     const cornerRadii = resolveBubbleCornerRadii(styleConfig);
     const hideBubbleTail = shouldHideBubbleTail(styleConfig.tailMode, isLastInGroup);
     const bubbleGroupClasses = [

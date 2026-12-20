@@ -111,7 +111,7 @@ describe('chatMessageGrouping & timestamp position', () => {
 
     it.each([
         ['every_message', 'beside', '.sully-chat-message-avatar-slot', ''],
-        ['grouped', 'beside', '.sully-chat-message-avatar-slot', '.sully-chat-message-group-last'],
+        ['grouped', 'beside', '.sully-chat-message-avatar-slot', '.sully-chat-message-group-first'],
         ['grouped', 'above_group', '.sully-chat-turn-avatar-slot', '.sully-chat-message-group-first'],
     ] as const)('places one clock under each %s / %s avatar', (chatAvatarMode, chatAvatarPlacement, slot, group) => {
         const sample = (visibility: 'always' | 'never') => renderChatDecorationSample({

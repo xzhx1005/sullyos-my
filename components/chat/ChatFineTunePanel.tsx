@@ -58,7 +58,7 @@ export const ChatAvatarControls: React.FC<{value:ChatAvatarChoice;onChange:(patc
             <div>
                 <h3 className="text-[11px] font-bold text-slate-500 mb-2">头像位置</h3>
                 <div className="flex gap-2 flex-wrap">
-                    <OptionButton active={(value.chatAvatarPlacement || 'beside') === 'beside'} label="气泡旁（默认）" desc="跟随头像出现频率" onClick={() => choosePlacement('beside')} />
+                    <OptionButton active={(value.chatAvatarPlacement || 'beside') === 'beside'} label="气泡旁（默认）" desc="同侧连发挂在第一条旁" onClick={() => choosePlacement('beside')} />
                     <OptionButton active={value.chatAvatarPlacement === 'above_group'} label="每轮气泡上方" desc="连续气泡共用一次头像" onClick={() => choosePlacement('above_group')} />
                 </div>
             </div>
@@ -89,7 +89,7 @@ export const ChatFineTunePanel: React.FC<Props> = ({ value, onChange }) => (
                 <h3 className="text-[11px] font-bold text-slate-500 mb-2">气泡正文字号</h3>
                 <div className="flex gap-2 flex-wrap">
                     <OptionButton active={!value.chatBubbleFontSize} label="默认" onClick={() => onChange({ chatBubbleFontSize: 0 })} />
-                    {[12, 13, 14, 15, 16].map(v => (
+                    {[12, 13, 14, 15, 16, 20, 22].map(v => (
                         <OptionButton key={v} active={value.chatBubbleFontSize === v} label={`${v}px`} onClick={() => onChange({ chatBubbleFontSize: v })} />
                     ))}
                 </div>

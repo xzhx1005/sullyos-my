@@ -1213,7 +1213,10 @@ const MessageItem = React.memo(({
     const avatarSizeClass = avatarSize === 'small' ? 'w-7 h-7' : avatarSize === 'large' ? 'w-12 h-12' : 'w-9 h-9';
     const avatarRadiusClass = avatarShape === 'square' ? 'rounded-sm' : avatarShape === 'rounded' ? 'rounded-xl' : 'rounded-full';
     const avatarSizePx = avatarSize === 'small' ? 28 : avatarSize === 'large' ? 48 : 36;
-    const shouldShowAvatar = avatarMode === 'every_message' || isLastInGroup;
+    // 「气泡旁」把头像挂在同一侧连续发言的第一条气泡旁（组末仍负责时间戳、间距和气泡尾）。
+    // 「每轮气泡上方」有自己的组首 turn 槽位，beside 槽位保持原样。
+    const groupAvatarAnchor = avatarPlacement === 'above_group' ? isLastInGroup : isFirstInGroup;
+    const shouldShowAvatar = avatarMode === 'every_message' || groupAvatarAnchor;
     // 头像绝对定位在气泡底部尖角处，bottom 恒为 0。
     // 时间戳改用绝对定位浮层（见下方渲染处），不再占据行内高度，
     // 于是气泡列底恒等于气泡尖角——头像贴 bottom-0 就始终对齐：
