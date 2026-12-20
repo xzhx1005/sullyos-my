@@ -76,7 +76,7 @@ API 设置里地址指到假模型，模型填 `fake/<场景名>`。模型名会
 | `tag-change-schedule` | 改今天的日程 `[[ACTION:CHANGE_SCHEDULE \| 18:30 \| 去超市]]`，今天日程里要有这个时段才落地 |
 | `tag-music` | 一起听歌 `[[MUSIC_ACTION:join]]`，前端要正在一起听才出卡片，否则静默剥掉 |
 | `tag-news` | 热搜新闻卡 `[[NEWS_CARD: 微博\|标题]]` |
-| `tag-life` | 生活记录代记 `[[LIFE:EXPENSE\|38\|打车]]`，角色要开着代记才落地 |
+| `tag-life` | 生活记录代记 `[[LIFE:EXERCISE\|跑步\|30分钟]]`，角色要开着代记才落地 |
 | `tag-sticker` | 表情包 `[[SEND_EMOJI: 开心]]`，表情库里没有这个名字会退成文字气泡 |
 | `tag-quote` | 引用用户原话 `[[QUOTE: …]]` |
 | `tag-friend-feed` | 哔哔评论 `[[FRIEND_FEED_REPLY:{…}]]`；提示词里有本轮哔哔待办时照抄它的 requestId，否则用占位，App 只记一条警告 |

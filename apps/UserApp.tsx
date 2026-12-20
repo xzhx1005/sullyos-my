@@ -115,7 +115,7 @@ const UserApp: React.FC = () => {
                 >
                     <div>
                         <strong className="text-sm text-slate-700">生活记录已独立为桌面 App</strong>
-                        <span className="block text-xs text-slate-400 mt-0.5">全景生活日历、饮食、跟练动作单、饮水、睡眠、待办与周期记录</span>
+                        <span className="block text-xs text-slate-400 mt-0.5">全景生活日历、奶茶与运动打卡、待办与周期记录</span>
                     </div>
                     <span className="text-sm font-bold text-primary shrink-0">前往 ›</span>
                 </button>

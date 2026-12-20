@@ -124,8 +124,8 @@ describe('forFirePack —— 打包时刻的状态一律不烤进模板', () => 
         const char = baseChar({ id: charId, name: '阿一', lifeRecordEnabled: true });
         await DB.saveLifeRecord({
             id: `life-fb-${Date.now()}`,
-            module: 'med', kind: 'take', date: '2026-08-02', timestamp: Date.now(),
-            payload: { name: '布洛芬' },
+            module: 'exercise', kind: 'session', date: '2026-08-02', timestamp: Date.now(),
+            payload: { activity: '晨跑' },
             recordedBy: charId, recordedByName: '阿一',
             reviewStatus: 'rejected', pendingFeedback: true,
         } as any);

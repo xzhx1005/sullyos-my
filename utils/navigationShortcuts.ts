@@ -19,7 +19,7 @@ export const APP_SHORTCUT_ENTRIES: Partial<Record<AppID, Entry[]>> = {
   [AppID.CheckPhone]: pages(['home', '手机桌面', 'characters'], ['chat', '聊天记录', 'characters'], ['contacts', '通讯录', 'characters'], ['call', '通话记录', 'characters'], ['taobao', '购物', 'characters'], ['waimai', '外卖', 'characters'], ['social', '朋友圈', 'characters'], ['aiagent', '智能体', 'characters'], ['persona', '人生模拟', 'characters'], ['lifelog', '生活记录', 'characters']),
   [AppID.MemoryPalace]: pages(['palace', '记忆房间', 'characters'], ['all', '全部记忆', 'characters'], ['boxes', '记忆盒', 'characters'], ['settings', '角色记忆设置', 'characters'], ['globalSettings', '全局记忆设置']),
   [AppID.Appearance]: pages(['theme', '系统主题'], ['icons', '应用图标'], ['presets', '外观预设'], ['sharing', '外观装扮']),
-  [AppID.LifeRecord]: pages(['overview', '速记总览'], ['diet', '饮食'], ['exercise', '锻炼与跟练'], ['todo', '个人待办'], ['water', '饮水'], ['sleep', '睡眠'], ['period', '生理期'], ['med', '药盒'], ['expense', '记账']),
+  [AppID.LifeRecord]: pages(['overview', '速记总览'], ['milkTea', '奶茶'], ['exercise', '锻炼'], ['todo', '个人待办'], ['period', '生理期'], ['custom', '自定义便签']),
   [AppID.Schedule]: pages(['quest', '任务契约'], ['server_events', '纪念日']),
 };
 export const CHARACTER_SHORTCUT_APPS = [AppID.Chat, AppID.Journal, AppID.Gallery];

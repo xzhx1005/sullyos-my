@@ -191,7 +191,7 @@ describe('其余打脏入口接线', () => {
     const load = sliceBetween(src, 'const loadDiary = () => {', 'const saveSettings = async');
     expect(load).toMatch(/useEffect\(\(\) => \{\s*loadDiary\(\);/);
     expect(load, '首次加载只是读库，不该把所有角色的快照都推一遍').not.toMatch(/dirty\(|markAmsgStateDirty/);
-    expect(sliceBetween(src, 'const saveSettings = async', '// 和银行 App')).toContain('if (mutated) dirty();');
+    expect(sliceBetween(src, 'const saveSettings = async', 'const currentTheme = normalizeTheme')).toContain('if (mutated) dirty();');
     expect(sliceBetween(src, 'const addUserRecord = async', 'const removeRecord = async')).toMatch(/DB\.saveLifeRecord\([\s\S]*?dirty\(\)/);
     expect(sliceBetween(src, 'const removeRecord = async', 'const recordedByLabel')).toMatch(/DB\.deleteLifeRecord\([\s\S]*?dirty\(\)/);
   });

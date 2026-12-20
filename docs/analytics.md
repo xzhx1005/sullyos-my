@@ -1760,9 +1760,7 @@ push endpoint）留在 toast 和 console 里，一个字都不进上报。
 
 **档案与生活记录**
 
-- 记录生活条目（`module`：`diet` / `exercise` / `water` / `sleep` / `period` / `med` / `expense` / `custom`）
-- 保存跟练动作单（`mode`：`with_thumb` / `text_only`）
-- 完成原地跟练
+- 记录生活条目（`module`：`exercise` / `period` / `milkTea` / `custom`）
 - 导入手环健康截图
 
 **热点**

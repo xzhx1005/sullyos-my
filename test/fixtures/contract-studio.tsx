@@ -88,27 +88,7 @@ async function seed() {
     await Promise.all(roles.map(role => DB.saveCharacter(role)));
     await Promise.all(anniversaries.map(a => DB.saveAnniversary(a)));
     await Promise.all(tasks.map(t => t.id==='sealed' ? DB.saveContractTask(t) : DB.saveTask(t)));
-    await DB.saveLifeRecord({id:'demo-meal-1',module:'diet',kind:'meal',date,timestamp:Date.now()-7200000,payload:{text:'全麦贝果半个 + 水煮蛋 2 颗 + 冰美式',mealSlot:'breakfast',metrics:{kcal:310,carb:28,protein:19,fat:10},source:'ai'},recordedBy:'user',reviewStatus:'confirmed'});
-    await DB.saveLifeRecord({id:'demo-meal-2',module:'diet',kind:'meal',date,timestamp:Date.now()-3600000,payload:{text:'去皮鸡腿杂粮饭 + 蒜蓉西兰花',mealSlot:'lunch',metrics:{kcal:520,carb:54,protein:36,fat:14}},recordedBy:aiven.id,recordedByName:aiven.name,reviewStatus:'active'});
-    await DB.saveLifeRecord({id:'demo-water-1',module:'water',kind:'drink',date,timestamp:Date.now()-5000000,payload:{amountMl:600,drinkType:'温水'},recordedBy:'user',reviewStatus:'confirmed'});
     await DB.saveLifeRecord({id:'demo-period-1',module:'period',kind:'start',date:dateAt(-2),timestamp:Date.now()-172800000,payload:{},recordedBy:'user',reviewStatus:'confirmed'});
-    await DB.saveMedPlan({id:'demo-med-d3',name:'维生素 D3',time:'21:00',dosage:'1粒',enabled:true,createdAt:Date.now()-86400000,planKind:'longterm',intervalDays:1,startDate:dateAt(-7)});
-    await DB.saveWorkoutRoutine({
-        id:'demo-routine-pamela',
-        title:'帕梅拉 10 分钟肩背体态跟练',
-        totalDurationSec:230,
-        sourceNote:'由本地视频抽帧拆解 · 原视频未占空间',
-        createdAt:Date.now()-86400000,
-        updatedAt:Date.now()-86400000,
-        moves:[
-            {id:'mv-1',name:'W 字沉肩下拉',durationSec:45,cue:'沉肩别耸肩，手肘往后裤兜方向夹紧，感受肩胛骨下沉',tag:'热身激活'},
-            {id:'mv-2',name:'背后合十开胸脉动',durationSec:40,cue:'肋骨收回不塌腰，双手在身后微抬小幅脉动',tag:'改善圆肩'},
-            {id:'mv-3',name:'组间放松呼吸',durationSec:15,isRest:true,cue:'转肩放松斜方肌，深吸慢呼',tag:'休息'},
-            {id:'mv-4',name:'俯身 Y-T-W 伸展',durationSec:45,cue:'髋部折叠背部挺直，大拇指朝上带动手臂抬起',tag:'中下斜方肌'},
-            {id:'mv-5',name:'天鹅臂柔缓延展',durationSec:45,cue:'指尖向远延伸而非用力耸肩，保持颈部修长',tag:'线条塑形'},
-            {id:'mv-6',name:'猫牛式胸椎放松',durationSec:40,cue:'吸气延展胸口，呼气拱背推地收尾',tag:'拉伸收尾'},
-        ],
-    });
     await DB.saveDailySchedule({id:aiven.id+'_'+date,date,charId:aiven.id,generatedAt:Date.now(),slots:[
         {startTime:'08:00',activity:'沿河散步',emoji:'☀️'},{startTime:'11:30',activity:'做午饭',emoji:'🍲'},
         {startTime:'18:00',activity:'看新买的诗集',emoji:'📖'},

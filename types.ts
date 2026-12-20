@@ -42,7 +42,7 @@ export enum AppID {
   WorldHome = 'world_home', // 家园 — 同世界观多角色共同生活的大世界（观测驱动演绎，每角色独立 LLM 调用 + NPC 世界引擎）
   CustomApp = 'custom_app', // 自定义 App 的运行页 — 没有自己的图标，由 openCustomApp(id) 打开（docs/custom-apps.md）
   AppManager = 'app_manager', // 应用管理 — 安装、停用、卸载自定义 App 的唯一入口（docs/custom-apps.md）
-  LifeRecord = 'life_record', // 生活记录 — 独立全景日历与日常健康轻打卡（饮食/锻炼跟练/饮水/睡眠/生理期/药盒/待办/记账）
+  LifeRecord = 'life_record', // 生活记录 — 独立全景日历与日常轻打卡（奶茶/运动/生理期/待办/自定义便签）
   ApiCallLog = 'api_call_log', // 调用记录 — 从「设置 → API 配置」独立出来的 API 调用日志
   PhotoStudio = 'photo_studio', // 照相馆 — 选角色 + 写需求，生成参考词后交给生图 API，图直接进角色相册
 }
@@ -3581,14 +3581,10 @@ export interface CharacterProfile {
   lifeRecordEnabled?: boolean;
   // 小开关：默认开（!== false 即开），受总开关统辖；分别控制对应模块的数据摘要与代记指令。
   lifeRecordPeriodEnabled?: boolean;    // 生理期
-  lifeRecordMedEnabled?: boolean;       // 药盒
-  lifeRecordExpenseEnabled?: boolean;   // 记账（打通银行 bank_transactions）
   lifeRecordTodoEnabled?: boolean;
   lifeRecordExerciseEnabled?: boolean;  // 锻炼
-  lifeRecordDietEnabled?: boolean;      // 饮食与关注营养指标
-  lifeRecordWaterEnabled?: boolean;     // 饮水打卡
-  lifeRecordSleepEnabled?: boolean;     // 睡眠与早睡打卡
   lifeRecordCustomEnabled?: boolean;    // 自定义每日打卡项
+  lifeRecordMilkTeaEnabled?: boolean;   // 奶茶打卡（本月杯数 + 上月小结里的奶茶数字）
 
   // Chat & Date voice TTS settings
   chatVoiceEnabled?: boolean;
@@ -4186,14 +4182,10 @@ export interface TrackerEntry {
     updatedAt: number;
 }
 
-// ─── 生活记录（档案 App「生活记录」：生理期 / 药盒 / 记账 / 锻炼）───
+// ─── 生活记录（档案 App「生活记录」：奶茶 / 待办 / 锻炼 / 生理期 / 自定义便签）───
 // 注意：内部标识用 LifeRecord，避开 PersonaSim 已占用的「生活记录 simLogs」概念。
-// 记账模块不独立存储——直接读写 BankApp 的 bank_transactions；角色代记的支出
-// 会额外落一条 module='expense' 的 LifeRecord（带 bankTxId）以支撑卡片确认/否决回滚。
 
-export type LifeRecordModule = 'todo' | 'diet' | 'exercise' | 'water' | 'sleep' | 'period' | 'med' | 'expense' | 'custom';
-
-export type DietMetricKey = 'kcal' | 'carb' | 'protein' | 'fat' | 'fiber' | 'sugar' | 'sodium' | 'caffeine';
+export type LifeRecordModule = 'todo' | 'exercise' | 'period' | 'milkTea' | 'custom';
 
 export type LifeRecordThemeId =
     | 'mizuiro'
@@ -4206,26 +4198,6 @@ export type LifeRecordThemeId =
     | 'ios'
     | 'parchment'
     | 'nocturne';
-
-export interface MealPreset {
-    id: string;
-    name: string;
-    mealSlot?: 'breakfast' | 'lunch' | 'dinner' | 'snack';
-    metrics?: Partial<Record<DietMetricKey, number>>;
-}
-
-export interface BarcodeFoodItem {
-    barcode: string;
-    name: string;
-    brand?: string;
-    /** 营养基准：per 100g/ml 或按单份 */
-    basis: '100g' | 'serving';
-    servingHint?: string;
-    defaultAmount?: number;
-    metrics: Partial<Record<DietMetricKey, number>>;
-    source?: 'openfoodfacts' | 'ai_label' | 'manual';
-    updatedAt: number;
-}
 
 export interface CustomLifeTracker {
     id: string;
@@ -4267,23 +4239,22 @@ export interface LifeRecord {
     id: string;
     module: LifeRecordModule;
     /**
-     * period: 'start' | 'end'；med: 'taken'；expense: 'expense' | 'income'；
-     * exercise: 'session' | 'band_summary'；diet: 'meal'；water: 'drink'；sleep: 'sleep_log' | 'early_bed' | 'band_sleep'
+     * period: 'start' | 'end'；
+     * exercise: 'session' | 'band_summary'；
+     * milkTea: 'cup'；
+     * custom: 'check' | 'number' | 'choice'
      */
     kind: string;
     date: string;              // YYYY-MM-DD（事件归属日）
     timestamp: number;
     /**
-     * med:      { name, planId?, time? }
-     * expense:  { amount, note }（真实流水在 bank_transactions，此处仅镜像展示用）
-     * exercise: { activity, duration?, note?, routineId?, steps?, activeKcal? }
-     * diet:     { text, mealSlot?, metrics?, source? }
-     * water:    { amountMl, drinkType? }
-     * sleep:    { sleepAt?, wakeAt?, durationMin?, quality?, targetBedtime?, note?, source? }
+     * exercise: { activity?, durationMin?, duration?, note?, routineId?, steps?, activeKcal? }
      * period:   {}
+     * milkTea:  {}
+     * custom:   { trackerId?, name, value?, unit? }
      */
     payload: Record<string, any>;
-    /** 顶层可选餐食或记录配图令牌（blobref:...），顶层存放以支持媒体包无损合并 */
+    /** 顶层可选记录配图令牌（blobref:...），顶层存放以支持媒体包无损合并 */
     photoRef?: string;
     /** 'user' = 用户在生活记录 App 手动记录；否则为代记角色的 charId */
     recordedBy: string;
@@ -4296,8 +4267,6 @@ export interface LifeRecord {
     reviewStatus: 'active' | 'confirmed' | 'rejected';
     /** 否决后待注入给代记角色的一次性反馈标记，注入后清除 */
     pendingFeedback?: boolean;
-    /** expense 专用：对应 bank_transactions 里的流水 id（否决时回滚删除） */
-    bankTxId?: string;
     note?: string;
 }
 
@@ -4338,22 +4307,10 @@ export interface LifeRecordSettings {
     exerciseWeeklyGoal?: number;
     /** 锻炼周计划：文字规划（如"周一跑步 / 周四力量"），会注入给角色 */
     exercisePlanNote?: string;
-    /** 饮食关注的营养指标白名单（未勾选指标前端隐藏、不塞入提示词；空数组 = 纯文字/图片零数字手账模式） */
-    dietVisibleMetrics?: DietMetricKey[];
-    /** 常吃餐食一键复刻预设 */
-    mealPresets?: MealPreset[];
-    /** 每日饮水目标（ml，默认 1600） */
-    waterDailyGoalMl?: number;
-    /** 快捷杯型列表（ml，默认 [200, 350]） */
-    waterCupPresetsMl?: number[];
-    /** 早睡目标入睡时间（HH:MM，如 "23:30"） */
-    sleepTargetBedtime?: string;
     /** 生活记录视觉主题 */
     uiTheme?: LifeRecordThemeId;
-    /** 「今日」首页置顶主卡模块（默认 'todo' 待办，用户可自选切换为饮水/饮食/锻炼/睡眠） */
-    overviewHeroModule?: 'todo' | 'water' | 'diet' | 'exercise' | 'sleep';
-    /** 已扫过的商品条码本地营养缓存（避免同款牛奶/面包重复联网或重复拍表） */
-    barcodeFoodCache?: Record<string, BarcodeFoodItem>;
+    /** 「今日」首页置顶主卡模块（默认 'todo' 待办，用户可自选切换为锻炼） */
+    overviewHeroModule?: 'todo' | 'exercise';
     /** 用户自定义的每日记录模块（如排便、体重、早晚护肤、戒糖等） */
     customTrackers?: CustomLifeTracker[];
 }

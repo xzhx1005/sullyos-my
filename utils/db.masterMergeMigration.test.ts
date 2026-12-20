@@ -97,9 +97,9 @@ it('rejects invalid diary dates and stale period corrections without changing ot
   await expect(DB.saveLifeRecords([row,{...row,id:'future',date:'2999-01-01'}])).rejects.toThrow();
   await expect(DB.saveLifeRecord({...row,date:'2025-02-31'})).rejects.toThrow();
   expect(await DB.getAllLifeRecords()).toEqual([]);
-  await DB.saveLifeRecords([row,{...row,id:'ignored',reviewStatus:'rejected'},{...row,id:'water',module:'water'}]);
+  await DB.saveLifeRecords([row,{...row,id:'ignored',reviewStatus:'rejected'},{...row,id:'custom',module:'custom'}]);
   const changes = await Promise.allSettled(['a','b'].map(id=>DB.correctPeriodDay(date,['start'],{...row,id,kind:'end'})));
   expect(changes.filter(c=>c.status==='fulfilled')).toHaveLength(1);
-  expect((await DB.getAllLifeRecords()).map(r=>r.id).sort()).toEqual(['a','ignored','water']);
+  expect((await DB.getAllLifeRecords()).map(r=>r.id).sort()).toEqual(['a','custom','ignored']);
  } finally { (await openDB()).close(); }
 });

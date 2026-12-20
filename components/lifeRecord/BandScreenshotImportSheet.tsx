@@ -49,8 +49,8 @@ export const BandScreenshotImportSheet: React.FC<BandScreenshotImportSheetProps>
 
     const handleSave = async () => {
         if (!draft || saving.current || !isRecordableLifeDate(draft.date)) return;
-        if (!draft.steps && !draft.activeKcal && !draft.exerciseMinutes && !draft.sleepDurationMin && !(draft.sleepAt && draft.wakeAt)) {
-            addToast('请至少填写或识别出步数、消耗、运动时长或睡眠中的一项', 'error');
+        if (!draft.steps && !draft.activeKcal && !draft.exerciseMinutes) {
+            addToast('请至少填写或识别出步数、消耗、运动时长中的一项', 'error');
             return;
         }
         saving.current = true;
@@ -89,7 +89,7 @@ export const BandScreenshotImportSheet: React.FC<BandScreenshotImportSheetProps>
                 </div>
 
                 <p className="text-[11px] leading-relaxed" style={{ color: 'var(--lf-muted)' }}>
-                    上传小米运动健康、华为运动健康、Apple 健身圆环、Keep 或睡眠页截图，自动提取当日步数、消耗与睡眠时长，原截图不占数据库空间。
+                    上传小米运动健康、华为运动健康、Apple 健身圆环或 Keep 截图，自动提取当日步数、活动消耗与锻炼时长，原截图不占数据库空间。
                 </p>
 
                 <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
@@ -159,17 +159,6 @@ export const BandScreenshotImportSheet: React.FC<BandScreenshotImportSheetProps>
                                     value={draft.exerciseMinutes ?? ''}
                                     onChange={e => setDraft({ ...draft, exerciseMinutes: parseInt(e.target.value, 10) || undefined })}
                                     placeholder="可选"
-                                    className="bg-transparent font-bold text-sm outline-none tabular-nums mt-0.5"
-                                    style={{ color: 'var(--lf-ink)' }}
-                                />
-                            </label>
-                            <label className="flex flex-col px-2.5 py-1.5 rounded-xl" style={{ background: 'var(--lf-card)', border: '1px solid var(--lf-rule)' }}>
-                                <span className="text-[10px]" style={{ color: 'var(--lf-muted)' }}>睡眠总分钟</span>
-                                <input
-                                    inputMode="numeric"
-                                    value={draft.sleepDurationMin ?? ''}
-                                    onChange={e => setDraft({ ...draft, sleepDurationMin: parseInt(e.target.value, 10) || undefined })}
-                                    placeholder="如 460"
                                     className="bg-transparent font-bold text-sm outline-none tabular-nums mt-0.5"
                                     style={{ color: 'var(--lf-ink)' }}
                                 />

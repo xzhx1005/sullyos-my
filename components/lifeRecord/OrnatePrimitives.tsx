@@ -150,9 +150,12 @@ export const LifeIcons = {
             <path d="M12 3L14.3 9.7L21 12L14.3 14.3L12 21L9.7 14.3L3 12L9.7 9.7L12 3Z" />
         </svg>
     ),
-    diet: (c = 'currentColor') => (
-        <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M4 15h16M5.5 15a6.5 6.5 0 0 1 13 0M12 6.5v2M4.5 18h15" />
+    milkTea: (c = 'currentColor', size = 13) => (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M7 8h10l-1.2 11.1a1.6 1.6 0 0 1-1.6 1.4H9.8a1.6 1.6 0 0 1-1.6-1.4L7 8Z" />
+            <path d="M5.8 8h12.4M14.6 4.4 16 8" />
+            <circle cx="10.3" cy="12.8" r="0.9" fill={c} stroke="none" />
+            <circle cx="13.7" cy="16.2" r="0.9" fill={c} stroke="none" />
         </svg>
     ),
     exercise: (c = 'currentColor') => (
@@ -173,27 +176,10 @@ export const LifeIcons = {
             <path d="M9.5 15.2a2.8 2.8 0 0 0 2.5 2.2" />
         </svg>
     ),
-    sleep: (c = 'currentColor') => (
-        <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M18.5 14.8A7.2 7.2 0 0 1 9.2 5.5a7.2 7.2 0 1 0 9.3 9.3Z" />
-        </svg>
-    ),
     period: (c = 'currentColor') => (
         <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M12 4.5c2.2 2.5 3.4 5.2 3.4 7.8a3.4 3.4 0 0 1-6.8 0c0-2.6 1.2-5.3 3.4-7.8Z" />
             <path d="M8.5 19.2c1.2-.8 2.3-1.2 3.5-1.2s2.3.4 3.5 1.2" />
-        </svg>
-    ),
-    med: (c = 'currentColor') => (
-        <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <rect x="6.5" y="3.5" width="11" height="17" rx="5.5" transform="rotate(32 12 12)" />
-            <path d="M8.5 9.8l7 4.4" />
-        </svg>
-    ),
-    expense: (c = 'currentColor') => (
-        <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <circle cx="12" cy="12" r="8" />
-            <path d="M9.5 9.5L12 12l2.5-2.5M9 12.5h6M9 15h6M12 12v5" />
         </svg>
     ),
     custom: (c = 'currentColor') => (
@@ -204,11 +190,6 @@ export const LifeIcons = {
     plus: (c = 'currentColor') => (
         <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={2.1} strokeLinecap="round" aria-hidden>
             <path d="M12 5v14M5 12h14" />
-        </svg>
-    ),
-    barcode: (c = 'currentColor') => (
-        <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={1.7} strokeLinecap="round" aria-hidden>
-            <path d="M4 6v12M7.5 6v12M10.5 6v9M14 6v12M17 6v9M20 6v12M9.5 18h2M16 18h2" />
         </svg>
     ),
     camera: (c = 'currentColor') => (

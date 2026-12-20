@@ -4,11 +4,11 @@
  */
 import { describe, it, expect, afterAll } from 'vitest';
 import {
-    buildLifeRecordInjection, computePeriodStatus, executeLifeDirectives, resolveLifeRecordCard,
-    getPeriodIntervals, isMedPlanDueToday, lifeToday,
+    buildLifeRecordInjection, buildMonthSummary, buildYearSummary, computePeriodStatus, executeLifeDirectives,
+    getPeriodIntervals, lifeToday, monthLabelCN, parseExerciseMinutes, resolveLifeRecordCard, shiftMonthKey,
 } from './lifeRecords';
 import { DB } from './db';
-import { CharacterProfile, LifeRecord, MedPlan, Message } from '../types';
+import { CharacterProfile, LifeRecord, LifeRecordModule, Message } from '../types';
 
 const noToast = () => {};
 
@@ -25,6 +25,13 @@ const mkChar = (overrides?: Partial<CharacterProfile>): CharacterProfile => ({
     lifeRecordEnabled: true,
     ...overrides,
 } as unknown as CharacterProfile);
+
+const mkRec = (module: LifeRecordModule, kind: string, date: string, payload: Record<string, any> = {}): LifeRecord => ({
+    id: `t-${module}-${date}-${Math.random()}`,
+    module, kind, date,
+    timestamp: new Date(`${date}T09:00:00Z`).getTime(),
+    payload, recordedBy: 'user', reviewStatus: 'confirmed',
+});
 
 describe('computePeriodStatus 生理期状态机', () => {
     it('只有 start：在经期中，天数 1-based', () => {
@@ -93,49 +100,16 @@ describe('getPeriodIntervals 日历区间', () => {
     });
 });
 
-describe('isMedPlanDueToday 药盒频率', () => {
-    const mkPlan = (overrides?: Partial<MedPlan>): MedPlan => ({
-        id: 'p1', name: '维D', time: '08:00', enabled: true,
-        createdAt: new Date('2026-07-01T00:00:00Z').getTime(), ...overrides,
-    });
-
-    it('默认（无频率字段）= 长期每天，与旧数据兼容', () => {
-        expect(isMedPlanDueToday(mkPlan(), '2026-07-06')).toBe(true);
-    });
-
-    it('补记日期早于计划创建日时，不把尚未存在的计划算作待服', () => {
-        expect(isMedPlanDueToday(mkPlan(), '2026-06-30')).toBe(false);
-    });
-
-    it('隔天吃：锚点日起偶数天差才到期', () => {
-        const p = mkPlan({ intervalDays: 2, startDate: '2026-07-01' });
-        expect(isMedPlanDueToday(p, '2026-07-01')).toBe(true);
-        expect(isMedPlanDueToday(p, '2026-07-02')).toBe(false);
-        expect(isMedPlanDueToday(p, '2026-07-03')).toBe(true);
-    });
-
-    it('短期疗程：日期段外不生效（含结束当天）', () => {
-        const p = mkPlan({ planKind: 'course', startDate: '2026-07-01', endDate: '2026-07-05' });
-        expect(isMedPlanDueToday(p, '2026-06-30')).toBe(false);
-        expect(isMedPlanDueToday(p, '2026-07-05')).toBe(true);
-        expect(isMedPlanDueToday(p, '2026-07-06')).toBe(false);
-    });
-
-    it('停用的计划永远不到期', () => {
-        expect(isMedPlanDueToday(mkPlan({ enabled: false }), '2026-07-06')).toBe(false);
-    });
-});
-
 describe('executeLifeDirectives 代记指令', () => {
-    it('MED 指令：写记录 + 落 life_card + 剥 tag', async () => {
+    it('EXERCISE 指令：写记录 + 落 life_card + 剥 tag', async () => {
         const char = mkChar();
-        const out = await executeLifeDirectives('好，我帮你记下了 [[LIFE:MED|布洛芬]]', char, noToast);
+        const out = await executeLifeDirectives('好，我帮你记下了 [[LIFE:EXERCISE|游泳|40分钟]]', char, noToast);
         expect(out).toBe('好，我帮你记下了');
 
         const records = (await DB.getAllLifeRecords()).filter(r => r.recordedBy === char.id);
         expect(records).toHaveLength(1);
-        expect(records[0].module).toBe('med');
-        expect(records[0].payload.name).toBe('布洛芬');
+        expect(records[0].module).toBe('exercise');
+        expect(records[0].payload.activity).toBe('游泳');
         expect(records[0].reviewStatus).toBe('active');
 
         const msgs = await DB.getMessagesByCharId(char.id, true);
@@ -144,13 +118,13 @@ describe('executeLifeDirectives 代记指令', () => {
         expect(card!.metadata.recordId).toBe(records[0].id);
     });
 
-    it('同日同药重复代记：不重复写库，卡片标 duplicate', async () => {
+    it('同日同活动重复代记：不重复写库，卡片标 duplicate', async () => {
         const char = mkChar();
-        await executeLifeDirectives('[[LIFE:MED|维生素C]]', char, noToast);
+        await executeLifeDirectives('[[LIFE:EXERCISE|跳绳|15分钟]]', char, noToast);
         const char2 = mkChar({ name: '林深' });
-        await executeLifeDirectives('[[LIFE:MED|维生素C]]', char2, noToast);
+        await executeLifeDirectives('[[LIFE:EXERCISE|跳绳]]', char2, noToast);
 
-        const records = (await DB.getAllLifeRecords()).filter(r => r.payload.name === '维生素C');
+        const records = (await DB.getAllLifeRecords()).filter(r => r.module === 'exercise' && r.payload.activity === '跳绳');
         expect(records).toHaveLength(1); // 只有第一次写进去
         const msgs = await DB.getMessagesByCharId(char2.id, true);
         const card = msgs.find((m: Message) => m.type === 'life_card');
@@ -161,7 +135,7 @@ describe('executeLifeDirectives 代记指令', () => {
     // 「我帮你记下了」已经说满，记录却静默蒸发，用户只会觉得功能坏了 —— 留一条系统提示。
     it('总开关关闭：不写库，但落一条系统提示说明没记成', async () => {
         const char = mkChar({ lifeRecordEnabled: false });
-        const out = await executeLifeDirectives('记好了[[LIFE:MED|阿莫西林]]', char, noToast);
+        const out = await executeLifeDirectives('记好了[[LIFE:EXERCISE|拉伸]]', char, noToast);
         expect(out).toBe('记好了');
         const records = (await DB.getAllLifeRecords()).filter(r => r.recordedBy === char.id);
         expect(records).toHaveLength(0);
@@ -186,8 +160,18 @@ describe('executeLifeDirectives 代记指令', () => {
 
     it('格式非法的指令仍然静默剥掉（模型手滑，没什么可交代的）', async () => {
         const char = mkChar();
-        const out = await executeLifeDirectives('[[LIFE:MED|]]好', char, noToast);
+        const out = await executeLifeDirectives('[[LIFE:EXERCISE|]]好', char, noToast);
         expect(out).toBe('好');
+        const msgs = await DB.getMessagesByCharId(char.id, true);
+        expect(msgs).toHaveLength(0);
+    });
+
+    it('已下线模块的残留标签：只剥掉，不写库也不报错', async () => {
+        const char = mkChar();
+        const out = await executeLifeDirectives('多喝水[[LIFE:WATER|300|柠檬水]]', char, noToast);
+        expect(out).toBe('多喝水');
+        const records = (await DB.getAllLifeRecords()).filter(r => r.recordedBy === char.id);
+        expect(records).toHaveLength(0);
         const msgs = await DB.getMessagesByCharId(char.id, true);
         expect(msgs).toHaveLength(0);
     });
@@ -196,58 +180,17 @@ describe('executeLifeDirectives 代记指令', () => {
         const meta = { source: 'active_msg_2', activeMsg2: { messageId: 'push-life' } };
 
         const charOn = mkChar({ name: '有开关' });
-        await executeLifeDirectives('[[LIFE:EXPENSE|66|奶茶]]', charOn, noToast, undefined, meta);
+        await executeLifeDirectives('[[LIFE:EXERCISE|夜跑|20分钟]]', charOn, noToast, undefined, meta);
         const card = (await DB.getMessagesByCharId(charOn.id, true))
             .find((m: Message) => m.type === 'life_card');
         expect(card!.metadata.activeMsg2.messageId).toBe('push-life');
         expect(card!.metadata.recordId).toBeTruthy();   // 卡片自己的字段没被挤掉
 
         const charOff = mkChar({ name: '没开关', lifeRecordEnabled: false });
-        await executeLifeDirectives('[[LIFE:MED|布洛芬]]', charOff, noToast, undefined, meta);
+        await executeLifeDirectives('[[LIFE:EXERCISE|散步]]', charOff, noToast, undefined, meta);
         const note = (await DB.getMessagesByCharId(charOff.id, true))
             .find((m: Message) => m.role === 'system');
         expect(note!.metadata.activeMsg2.messageId).toBe('push-life');
-    });
-
-    it('EXPENSE：同步写银行流水，否决时回滚删除', async () => {
-        const char = mkChar();
-        await executeLifeDirectives('[[LIFE:EXPENSE|38|打车]]', char, noToast);
-
-        const records = (await DB.getAllLifeRecords()).filter(r => r.recordedBy === char.id);
-        expect(records).toHaveLength(1);
-        const rec = records[0];
-        expect(rec.bankTxId).toBeTruthy();
-        let txs = await DB.getAllTransactions();
-        expect(txs.some(t => t.id === rec.bankTxId && t.amount === 38)).toBe(true);
-
-        // 否决：记录 rejected + 欠反馈 + 银行流水回滚
-        const msgs = await DB.getMessagesByCharId(char.id, true);
-        const card = msgs.find((m: Message) => m.type === 'life_card')!;
-        await resolveLifeRecordCard(card, 'rejected');
-
-        const after = await DB.getLifeRecordById(rec.id);
-        expect(after!.reviewStatus).toBe('rejected');
-        expect(after!.pendingFeedback).toBe(true);
-        txs = await DB.getAllTransactions();
-        expect(txs.some(t => t.id === rec.bankTxId)).toBe(false);
-    });
-
-    it('INCOME：收入独立于同额支出，重复指令去重且否决仅撤销收入', async () => {
-        const char = mkChar();
-        const note = `稿费-${char.id}`;
-        await executeLifeDirectives(`[[LIFE:EXPENSE|120|${note}]]`, char, noToast);
-        await executeLifeDirectives(`[[LIFE:INCOME|120|${note}]]`, char, noToast);
-        await executeLifeDirectives(`[[LIFE:INCOME|120|${note}]]`, char, noToast);
-        const records = (await DB.getAllLifeRecords()).filter(r => r.recordedBy === char.id);
-        expect(records.map(r => r.kind).sort()).toEqual(['expense','income']);
-        const txs = (await DB.getAllTransactions()).filter(t => t.note === note);
-        expect(txs.map(t => t.type).sort()).toEqual(['expense','income']);
-        const prompt = await buildLifeRecordInjection(char, '用户', {forFirePack:false});
-        expect(prompt).toContain('[[LIFE:INCOME|金额|来源]]');
-        expect(prompt).toContain(`收入 ${note} 120`);
-        const card = (await DB.getMessagesByCharId(char.id,true)).find(m => m.type === 'life_card' && m.metadata.kind === 'income' && !m.metadata.duplicate)!;
-        await resolveLifeRecordCard(card, 'rejected');
-        expect((await DB.getAllTransactions()).filter(t => t.note === note).map(t => t.type)).toEqual(['expense']);
     });
 
     it('不在经期时收到 PERIOD_END：按"无需记录"处理，不写库', async () => {
@@ -314,6 +257,19 @@ describe('executeLifeDirectives 代记指令', () => {
     });
 });
 
+describe('resolveLifeRecordCard 卡片裁决', () => {
+    it('否决：记录标 rejected 且欠角色一条一次性反馈', async () => {
+        const char = mkChar({ name: '否决者' });
+        await executeLifeDirectives('[[LIFE:EXERCISE|拳击|25分钟]]', char, noToast);
+        const rec = (await DB.getAllLifeRecords()).find(r => r.recordedBy === char.id)!;
+        const card = (await DB.getMessagesByCharId(char.id, true)).find((m: Message) => m.type === 'life_card')!;
+        await resolveLifeRecordCard(card, 'rejected');
+        const after = await DB.getLifeRecordById(rec.id);
+        expect(after!.reviewStatus).toBe('rejected');
+        expect(after!.pendingFeedback).toBe(true);
+    });
+});
+
 describe('全局隐藏模块（长按页签隐藏）', () => {
     afterAll(async () => {
         // 复原，避免污染同文件其他潜在用例
@@ -321,73 +277,38 @@ describe('全局隐藏模块（长按页签隐藏）', () => {
     });
 
     it('隐藏的模块：角色开关全开也不执行代记指令，只留一条系统提示', async () => {
-        await DB.saveLifeRecordSettings({ id: 'main', hiddenModules: ['med'] });
+        await DB.saveLifeRecordSettings({ id: 'main', hiddenModules: ['exercise'] });
         const char = mkChar();
-        const out = await executeLifeDirectives('记下了[[LIFE:MED|感冒灵]]', char, noToast);
+        const out = await executeLifeDirectives('记下了[[LIFE:EXERCISE|爬楼]]', char, noToast);
         expect(out).toBe('记下了');
         const records = (await DB.getAllLifeRecords()).filter(r => r.recordedBy === char.id);
         expect(records).toHaveLength(0);
 
         const msgs = await DB.getMessagesByCharId(char.id, true);
-        expect(msgs.some((m: Message) => m.role === 'system' && m.content.includes('药盒'))).toBe(true);
+        expect(msgs.some((m: Message) => m.role === 'system' && m.content.includes('锻炼'))).toBe(true);
     });
 
     it('隐藏的模块：注入里不出现对应数据与指令说明', async () => {
-        await DB.saveLifeRecordSettings({ id: 'main', hiddenModules: ['med', 'exercise'] });
-        const char = mkChar();
+        await DB.saveLifeRecordSettings({ id: 'main', hiddenModules: ['period', 'exercise'] });
+        const char = mkChar({ lifeRecordCustomEnabled: false });
         const text = await buildLifeRecordInjection(char, '小鱼', { forFirePack: false });
-        expect(text).toContain('生理期');
-        expect(text).not.toContain('今日用药计划');
-        expect(text).not.toContain('LIFE:MED');
+        expect(text).not.toContain('生理期：');
+        expect(text).not.toContain('LIFE:PERIOD_START');
         expect(text).not.toContain('锻炼');
         expect(text).not.toContain('LIFE:EXERCISE');
     });
 
     it('全部模块隐藏：整段注入为空', async () => {
-        await DB.saveLifeRecordSettings({ id: 'main', hiddenModules: ['diet', 'water', 'sleep', 'period', 'med', 'expense', 'exercise'] });
+        await DB.saveLifeRecordSettings({ id: 'main', hiddenModules: ['period', 'exercise', 'custom', 'milkTea'] });
         const char = mkChar();
         const text = await buildLifeRecordInjection(char, '小鱼', { forFirePack: false });
         expect(text).toBe('');
     });
 });
 
-describe('EXPENSE 去重窗口（同金额可以是两笔不同消费）', () => {
-    it('15 分钟内复读同金额+同备注 → 判重，不重复入账（防重 roll / 指令回显）', async () => {
-        const char = mkChar();
-        await executeLifeDirectives('[[LIFE:EXPENSE|25.5|奶茶测试]]', char, noToast);
-        await executeLifeDirectives('[[LIFE:EXPENSE|25.5|奶茶测试]]', char, noToast);
-        const txs = (await DB.getAllTransactions()).filter(t => t.amount === 25.5);
-        expect(txs).toHaveLength(1);
-    });
-
-    it('隔了超过 15 分钟的同金额+同备注 → 是新的一笔，正常入账（修"同金额记账停止"）', async () => {
-        const char = mkChar();
-        await DB.saveTransaction({
-            id: `tx-test-${Math.random().toString(36).slice(2, 8)}`,
-            amount: 66.6, category: 'general', note: '奶茶隔久了',
-            timestamp: Date.now() - 16 * 60 * 1000, dateStr: lifeToday(),
-        } as any);
-        await executeLifeDirectives('[[LIFE:EXPENSE|66.6|奶茶隔久了]]', char, noToast);
-        const txs = (await DB.getAllTransactions()).filter(t => t.amount === 66.6);
-        expect(txs).toHaveLength(2);
-    });
-
-    it('缺 timestamp 的老流水 → 保守按重复处理（回到旧行为，防脏数据翻倍）', async () => {
-        const char = mkChar();
-        await DB.saveTransaction({
-            id: `tx-test-old-${Math.random().toString(36).slice(2, 8)}`,
-            amount: 77.7, category: 'general', note: '老数据',
-            dateStr: lifeToday(),
-        } as any);
-        await executeLifeDirectives('[[LIFE:EXPENSE|77.7|老数据]]', char, noToast);
-        const txs = (await DB.getAllTransactions()).filter(t => t.amount === 77.7);
-        expect(txs).toHaveLength(1);
-    });
-});
-
 // 主动消息的提示词是提前打包上云、到点才渲染的，中间可能隔几小时甚至几天。相对说法
-// （今日待服 / 生理期第 N 天）在打包那一刻就冻住了，角色到点会照着念成过时的事实：
-// 用户早上八点吃过药、晚上还被问「今天的药还没吃吧」。所以 fire_pack 里一律写绝对日期。
+// （生理期第 N 天 / 今日已练）在打包那一刻就冻住了，角色到点会照着念成过时的事实。
+// 所以 fire_pack 里一律写绝对日期。
 describe('buildLifeRecordInjection — fire_pack 写绝对日期', () => {
     afterAll(async () => {
         await DB.saveLifeRecordSettings({ id: 'main', hiddenModules: [] });
@@ -417,81 +338,83 @@ describe('buildLifeRecordInjection — fire_pack 写绝对日期', () => {
         await DB.saveLifeRecordSettings({ id: 'main', hiddenModules: [] });
         const packed = await buildLifeRecordInjection(mkChar(), '小鱼', { forFirePack: true });
 
-        for (const stale of ['今日待服', '今日支出', '今日已练', '今日还没练', '今日暂无']) {
+        for (const stale of ['今日用户待办', '今日已练', '今日还没练', '今日暂无']) {
             expect(packed, `fire_pack 不该出现会过期的「${stale}」`).not.toContain(stale);
         }
     });
 });
 
-// 记账合计以前是 txs.reduce((s, t) => s + t.amount, 0) 直接拼进文本的，几笔小数一加
-// 就会变成 49.85999999999999，角色照着念出来很出戏。
-describe('注入文本里的金额只到分位', () => {
-    it('多笔小数相加不会把 49.85999999999999 念给角色听', async () => {
+describe('奶茶打卡与月总结（纯本地计算，不调 API）', () => {
+    it('parseExerciseMinutes 吃得下各种时长写法', () => {
+        expect(parseExerciseMinutes('30分钟')).toBe(30);
+        expect(parseExerciseMinutes('半小时')).toBe(30);
+        expect(parseExerciseMinutes('1.5小时')).toBe(90);
+        expect(parseExerciseMinutes('1h30m')).toBe(90);
+        expect(parseExerciseMinutes('45')).toBe(45);
+        expect(parseExerciseMinutes(40)).toBe(40);
+        expect(parseExerciseMinutes('')).toBe(0);
+    });
+
+    it('月总结：奶茶杯数 + 锻炼分钟 + 生理期区间', () => {
+        const rows: LifeRecord[] = [
+            mkRec('milkTea', 'cup', '2026-06-02'),
+            mkRec('milkTea', 'cup', '2026-06-09'),
+            mkRec('exercise', 'session', '2026-06-03', { durationMin: 30 }),
+            mkRec('exercise', 'session', '2026-06-10', { activity: '跑步', duration: '半小时' }),
+            mkRec('period', 'start', '2026-06-05'),
+            mkRec('period', 'end', '2026-06-09'),
+        ];
+        expect(buildMonthSummary(rows, '2026-06', '2026-06-20'))
+            .toBe('6月共喝奶茶2杯，锻炼60分钟，生理期6月5日到6月9日。');
+        expect(buildMonthSummary(rows.filter(r => r.module !== 'period'), '2026-06', '2026-06-20'))
+            .toBe('6月共喝奶茶2杯，锻炼60分钟，本月无生理期。');
+    });
+
+    it('跨月的经期区间在两个月的总结里都出现', () => {
+        const rows = [mkRec('period', 'start', '2026-06-29'), mkRec('period', 'end', '2026-07-03')];
+        expect(buildMonthSummary(rows, '2026-06', '2026-07-20')).toContain('生理期6月29日到7月3日');
+        expect(buildMonthSummary(rows, '2026-07', '2026-07-20')).toContain('生理期6月29日到7月3日');
+    });
+
+    it('年度总结：总数汇总，跨年经期按天归属，今年标注「截至目前」', () => {
+        const rows = [
+            mkRec('milkTea', 'cup', '2025-01-05'),
+            mkRec('milkTea', 'cup', '2025-12-30'),
+            mkRec('exercise', 'session', '2025-02-02', { durationMin: 40 }),
+            mkRec('period', 'start', '2025-12-30'),
+            mkRec('period', 'end', '2026-01-03'),
+        ];
+        expect(buildYearSummary(rows, '2025', '2026-01-10'))
+            .toBe('2025年共喝奶茶2杯，锻炼40分钟，生理期1次（共2天）。');
+        expect(buildYearSummary(rows, '2026', '2026-01-10'))
+            .toBe('2026年截至目前共喝奶茶0杯，锻炼0分钟，生理期1次（共3天）。');
+    });
+
+    it('注入：本月奶茶杯数 + 上个月一句话小结；隐藏奶茶后两处都不再出现', async () => {
+        await DB.saveLifeRecordSettings({ id: 'main' });
+        const prev = shiftMonthKey(lifeToday().slice(0, 7), -1);
+        await DB.saveLifeRecords([
+            mkRec('milkTea', 'cup', lifeToday()),
+            mkRec('milkTea', 'cup', `${prev}-10`),
+            mkRec('exercise', 'session', `${prev}-11`, { duration: '半小时' }),
+        ]);
         const char = mkChar();
-        for (const t of await DB.getAllTransactions()) await DB.deleteTransaction(t.id);
-        const stamp = Date.now();
-        for (const [i, amount] of [7.9, 12.9, 11.36, 11.9, 5.8].entries()) {
-            await DB.saveTransaction({
-                id: `tx-test-float-${i}-${Math.random().toString(36).slice(2, 8)}`,
-                amount, category: 'general', note: `浮点测试${i}`,
-                timestamp: stamp + i, dateStr: lifeToday(),
-            } as any);
-        }
-        const text = await buildLifeRecordInjection(char, '小明', { forFirePack: false });
-        expect(text).toContain('支出 49.86');
-        expect(text).not.toMatch(/\d+\.\d{3,}/);
-    });
-});
+        const s = await buildLifeRecordInjection(char, '小鱼', { forFirePack: false });
+        expect(s).toContain('奶茶：本月已喝 1 杯（今天这杯已打卡）');
+        expect(s).toContain(`上月小结（${monthLabelCN(prev)}）：`);
+        expect(s).toContain('共喝奶茶1杯，锻炼30分钟');
 
-describe('饮食、饮水与睡眠扩展（关注指标白名单 & 代记）', () => {
-    afterAll(async () => {
-        await DB.saveLifeRecordSettings({ id: 'main', hiddenModules: [] });
-    });
+        await DB.saveLifeRecordSettings({ id: 'main', hiddenModules: ['milkTea'] });
+        const hidden = await buildLifeRecordInjection(char, '小鱼', { forFirePack: false });
+        expect(hidden).not.toContain('奶茶：本月已喝');
+        expect(hidden).not.toContain('共喝奶茶');
+        await DB.saveLifeRecordSettings({ id: 'main' });
 
-    it('饮食纯文字模式（dietVisibleMetrics=[]）不向提示词泄露任何卡路里或宏量数字', async () => {
-        await DB.saveLifeRecordSettings({ id: 'main', hiddenModules: [], dietVisibleMetrics: [] });
-        await DB.saveLifeRecord({
-            id: `life-diet-pure-${Date.now()}`,
-            module: 'diet',
-            kind: 'meal',
-            date: lifeToday(),
-            timestamp: Date.now(),
-            payload: { text: '牛肉面一碗', metrics: { kcal: 680, carb: 85, protein: 32, sodium: 1400 } },
-            recordedBy: 'user',
-            reviewStatus: 'confirmed',
-        });
-        const live = await buildLifeRecordInjection(mkChar(), '小满', { forFirePack: false });
-        expect(live).toContain('牛肉面一碗');
-        expect(live).not.toContain('680');
-        expect(live).not.toContain('1400');
-
-        // 只开启蛋白质与碳水时，只注入这两项，不出现热量与钠
-        await DB.saveLifeRecordSettings({ id: 'main', hiddenModules: [], dietVisibleMetrics: ['carb', 'protein'] });
-        const selective = await buildLifeRecordInjection(mkChar(), '小满', { forFirePack: false });
-        expect(selective).toContain('碳水约');
-        expect(selective).toContain('蛋白质约');
-        expect(selective).not.toContain('680');
-        expect(selective).not.toContain('1400');
-    });
-
-    it('[[LIFE:MEAL]] / [[LIFE:WATER]] / [[LIFE:SLEEP]] 解析落卡且 fire_pack 保持绝对日期', async () => {
-        await DB.saveLifeRecordSettings({ id: 'main', hiddenModules: [] });
-        const char = mkChar();
-        const cleaned = await executeLifeDirectives(
-            '多喝点温水[[LIFE:WATER|300|柠檬水]]\n[[LIFE:MEAL|全麦三明治]]\n[[LIFE:SLEEP|昨晚睡了7个半小时]]',
-            char,
-            noToast,
-        );
-        expect(cleaned).toBe('多喝点温水');
-        const all = (await DB.getAllLifeRecords()).filter(r => r.recordedBy === char.id);
-        expect(all.some(r => r.module === 'water' && r.payload.amountMl === 300 && r.payload.drinkType === '柠檬水')).toBe(true);
-        expect(all.some(r => r.module === 'diet' && r.payload.text === '全麦三明治')).toBe(true);
-        expect(all.some(r => r.module === 'sleep' && r.payload.note === '昨晚睡了7个半小时')).toBe(true);
-
-        const packed = await buildLifeRecordInjection(char, '小满', { forFirePack: true });
-        for (const stale of ['今日饮食', '今日饮水', '今日记录']) {
-            expect(packed).not.toContain(stale);
-        }
+        // 角色小开关同样管用：关掉奶茶后，本月杯数与上月小结里的奶茶数字都消失
+        const off = mkChar({ lifeRecordMilkTeaEnabled: false });
+        const closed = await buildLifeRecordInjection(off, '小鱼', { forFirePack: false });
+        expect(closed).not.toContain('奶茶：本月已喝');
+        expect(closed).not.toContain('共喝奶茶');
     });
 });
 

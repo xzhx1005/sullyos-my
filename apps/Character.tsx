@@ -1613,11 +1613,11 @@ ${isInitialGeneration ? `
                            </CharacterSettingsSection>
 
                            <CharacterSettingsSection title="生活记录注入" summary={formData.lifeRecordEnabled ? '已开启' : '未开启'}>
-                           {/* 生活记录注入：总开关 + 4 个模块小开关（数据在档案 App「生活记录」里维护） */}
+                           {/* 生活记录注入：总开关 + 5 个模块小开关（数据在档案 App「生活记录」里维护） */}
                            <div className="bg-white rounded-3xl p-4 shadow-sm border border-slate-100 space-y-4">
                                <div>
                                    <label className="text-[10px] font-bold text-rose-500 uppercase tracking-widest block">生活记录注入</label>
-                                    <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">把你在桌面「生活记录」App 里的饮食、饮水、睡眠、锻炼、待办、生理期、药盒与记账作为潜意识背景注入给该角色；你明确说出相关事实时，TA 还能帮你顺手记一笔（聊天里会出卡片，可确认 / 否决）。</p>
+                                    <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">把你在桌面「生活记录」App 里的锻炼、待办、生理期、自定义日常与奶茶杯数作为潜意识背景注入给该角色（还会带上上个月的一句话小结）；你明确说出相关事实时，TA 还能帮你顺手记一笔（聊天里会出卡片，可确认 / 否决）。</p>
                                </div>
 
                                {/* 总开关 */}
@@ -1638,14 +1638,10 @@ ${isInitialGeneration ? `
                                {/* 模块小开关（总开关关闭时整体置灰） */}
                                <div className={`border-t border-slate-100 pt-3 space-y-3 ${formData.lifeRecordEnabled ? '' : 'opacity-40 pointer-events-none'}`}>
                                    {([
-                                       ['lifeRecordDietEnabled', 'diet', '饮食', '今日餐食与你勾选的关注指标 + 代记「吃了什么」'],
+                                       ['lifeRecordMilkTeaEnabled', 'milkTea', '奶茶', '本月杯数 + 上月小结里的奶茶数字'],
                                        ['lifeRecordExerciseEnabled', 'exercise', '锻炼与手环', '今日 / 本周锻炼、手环步数 + 代记「做了 xx 运动」'],
-                                       ['lifeRecordWaterEnabled', 'water', '饮水', '今日饮水进度 + 代记「喝了多少水/茶/咖」'],
-                                       ['lifeRecordSleepEnabled', 'sleep', '睡眠与早睡', '睡眠时长与早睡目标 + 代记睡眠情况'],
                                        ['lifeRecordTodoEnabled', 'todo', '待办', '可了解用户本地今天的未完成排期与时段'],
                                        ['lifeRecordPeriodEnabled', 'period', '生理期', '经期状态 / 周期预测 + 代记「来了 / 结束了」'],
-                                       ['lifeRecordMedEnabled', 'med', '药盒', '今日用药计划与打卡情况 + 代记「吃了 xx 药」'],
-                                       ['lifeRecordExpenseEnabled', 'expense', '记账', '今日收支（与银行 App 打通）+ 代记花费与到账收入'],
                                        ['lifeRecordCustomEnabled', 'custom', '自定义日常', '仅注入你在自定义模块里显式勾选「角色可感知」的项目'],
                                    ] as const).filter(([, moduleKey]) => !hiddenLifeModules.includes(moduleKey)).map(([field, , label, desc]) => (
                                        <div key={field} className="flex items-center justify-between gap-3">

@@ -9,14 +9,10 @@ import './LifeRecordApp.css';
 const VALID_MODULES = new Set<string>([
     'overview',
     'todo',
-    'diet',
     'exercise',
+    'milkTea',
     'custom',
-    'water',
-    'sleep',
     'period',
-    'med',
-    'expense',
 ]);
 
 const PALETTE_SWATCHES: ReadonlyArray<{ id: LifeRecordThemeId; label: string; dot: string; bg: string }> = [

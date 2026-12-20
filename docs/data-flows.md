@@ -206,7 +206,7 @@ iOS 安装包从本机读页面，不从这里加载。
 
 | 内容 | 说明 | 位置 |
 |---|---|---|
-| 角色快照 | 完整系统提示词：角色设定、世界书、用户资料（名字、简介）、群聊背景、生活记录摘要（经期、用药、记账、运动）、Notion 和飞书日记标题、记忆召回、最近对话转写、作息、歌单、角色与设备时区 | `utils/activeMsgClient.ts:1127-1416`，`utils/lifeRecords.ts:404-410` |
+| 角色快照 | 完整系统提示词：角色设定、世界书、用户资料（名字、简介）、群聊背景、生活记录摘要（经期、运动、奶茶本月杯数、上月小结、自定义日常）、Notion 和飞书日记标题、记忆召回、最近对话转写、作息、歌单、角色与设备时区 | `utils/activeMsgClient.ts:1127-1416`，`utils/lifeRecords.ts` 的 `buildLifeRecordInjection` |
 | 即时对话 | 本轮发给模型的完整消息，图片还原成 base64；Worker 认图片外置时，图片按内容哈希单独上传（大图切成 2 MiB 一段）、只传云端还没有的，消息里换成令牌（带图总量超过 16 MiB 时从最老的开始降成文字）；Worker 太旧时图片内联（超过 2 MiB 时降级）；角色名、公网头像地址 | `utils/activeMsgClient.ts` 的 `sendInstantChat`、`packInstantChatMessages`，`utils/amsgChatBlobs.ts` |
 | 定位 | 即时对话里带地名文字，前提是该角色被授权看位置；不带坐标。定时任务固定写「位置未知」 | `utils/chatRequestPayload.ts:397`，`utils/userLocation.ts:153-205` |
 | 模型凭据 | 每个角色的 API 地址、Key、模型名；即时对话每轮都带 | `utils/amsgLlmCredentials.ts:29-39`、`:79-85` |
@@ -299,7 +299,6 @@ ElevenLabs、Fish Audio、MiniMax（识别）、Replicate、Brave Search、Notio
 | `v1.apizero.cn` | 聊天里发链接（默认开，首次询问） | 用户分享的链接、项目方共享的 Key（URL 参数） | `utils/videoParser.ts:96-103`，`utils/webpageExtractor.ts:379-386` |
 | Firecrawl | 用户填了 Key | 要抓取的链接、Key | `utils/firecrawl.ts:89-94` |
 | Brave Search（浏览器 App） | 实验开关加用户 Key | 搜索词、Key | `apps/BrowserApp.tsx:243-247` |
-| Open Food Facts（`world.openfoodfacts.org`） | 用户在生活记录「饮食」主动扫描或输入商品条码查询时 | 商品条码数字（EAN/UPC URL 路径）；`credentials: 'omit'`，不带账号身份或饮食记录 | `utils/foodBarcodeApi.ts` |
 | 微博图片 CDN | 旧微博快照按已保存的远程地址显示；当前哔哔不再同步或经微博图片代理读取 | IP | `apps/FriendFeedImages.tsx`、`apps/FriendFeedAvatar.tsx`、`components/chat/FriendFeedShareCard.tsx` |
 | 决策模型：Google Gemini（`generativelanguage.googleapis.com/v1beta/decisions`）、OpenRouter（`openrouter.ai/api/alpha/decisions`），或用户改填的地址 | 用户在「设置 → API 配置 → 决策模型」填了 Key，且对应用途开关开着（默认开）：自习室交卷时有写了答案、又没精确对上的填空题（自习室填空题）；开着智能语境时每条私聊消息（聊天智能语境）（含 3D 家园、协同工作和主动消息打包，同一条消息重复构建不重发）；日常记忆整理出新记忆、又有旧记忆可比时（记忆关联）；设置页点「测试连接」（不看用途开关） | 填空题：题干、标准答案、用户答案（合成一份 JSON）和固定的判断问题。智能语境：清洗后的当前用户轮和之前 6 条消息（去掉图片和 data URI，每条最多 500 字）和固定的是非题。记忆关联：新记忆和最近 8 条旧记忆的房间、心情、正文前 80 字和固定的是非题。Gemini 的 Key 在 `x-goog-api-key` 头，OpenRouter 的在 `Authorization` 头。测试连接只发一句固定的天气描述。演示模式下不发；直连，不经过 Worker 或代理 | `utils/decisionApi.ts`，`utils/studyQuizGrading.ts`，`utils/memoryPalace/contextDecisions.ts`，`utils/memoryPalace/links.ts` |
 

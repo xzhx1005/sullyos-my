@@ -168,7 +168,7 @@ export const SIDE_EFFECT_TAGS: Record<string, { describe: string; line: (ctx: Ct
     // utils/realtimeWorldCore.ts 教的新闻卡
     news: { describe: '热搜新闻卡', line: () => '你看这个热搜。\n[[NEWS_CARD: 微博|假模型测试热搜]]' },
     // utils/lifeRecords.ts；角色要开着生活记录代记才会落地
-    life: { describe: '生活记录代记一笔支出', line: () => '打车钱我帮你记上了。\n[[LIFE:EXPENSE|38|打车]]' },
+    life: { describe: '生活记录代记一次锻炼', line: () => '跑步我帮你记上了。\n[[LIFE:EXERCISE|跑步|30分钟]]' },
     // utils/chatOutputStylePrompt.ts SEND_EMOJI；找不到这个表情会退成文字气泡
     sticker: { describe: '发表情包', line: () => '嘿嘿\n[[SEND_EMOJI: 开心]]\n表情发出去了' },
     // utils/applyAssistantPostProcessing.ts QUOTE：行首，引用用户原话

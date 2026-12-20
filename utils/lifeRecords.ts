@@ -2,29 +2,19 @@ import { withReplyCancellation, type ReplyRun } from './chatReplyCancellation';
 
 import { todoCoversDate } from './timeContract';
 import { DB } from './db';
-import {
-    BankTransaction, CharacterProfile, LifeRecord, LifeRecordModule,
-    LifeRecordSettings, MedPlan, Message,
-} from '../types';
+import { CharacterProfile, LifeRecord, LifeRecordModule, LifeRecordSettings, Message } from '../types';
 import { addLocalDays, getLocalDateKey } from './localDate';
-import { formatMoney } from './format';
-import { isExpense, ledgerTotals, parseLedgerAmount, transactionType } from './bankLedger';
-import { DIET_METRIC_DEFS, normalizeVisibleDietMetrics } from './lifeAiParser';
 
 /**
- * 生活记录（档案 App：生理期 / 药盒 / 记账 / 锻炼）
+ * 生活记录（档案 App：待办 / 锻炼 / 生理期 / 自定义便签）
  *
  * 三条链路都收在这个文件里：
  *  1. 注入（读路径）：buildLifeRecordInjection —— 按角色开关把今日摘要 + 潜意识约束 +
  *     [[LIFE:...]] 指令说明 + 否决反馈拼成 system prompt section（chatPrompts 调用）。
  *  2. 代记（写路径）：executeLifeDirectives —— 解析角色输出里的 [[LIFE:...]] 指令，
  *     去重后落库并插入可交互的 life_card 消息（chatParser 调用，本地 / 云端回复共用）。
- *  3. 裁决：resolveLifeRecordCard —— 用户点卡片「确认 / 否决」，否决时回滚（含银行流水）
+ *  3. 裁决：resolveLifeRecordCard —— 用户点卡片「确认 / 否决」，否决时回滚
  *     并给代记角色挂一条一次性反馈（Chat.tsx 调用）。
- *
- * 记账不独立存储：角色代记的支出直接写 BankApp 的 bank_transactions（BankApp 每次打开
- * 会从流水重算 todaySpent，所以这里只动流水即可），另落一条带 bankTxId 的 LifeRecord
- * 支撑卡片确认 / 否决回滚；注入摘要也直接读当日银行流水。
  */
 
 // ─── 开关 ───
@@ -35,13 +25,10 @@ export const isLifeModuleOn = (char: CharacterProfile, module: LifeRecordModule)
     if (!isLifeRecordOn(char)) return false;
     switch (module) {
         case 'todo': return char.lifeRecordTodoEnabled !== false;
-        case 'diet': return char.lifeRecordDietEnabled !== false;
         case 'exercise': return char.lifeRecordExerciseEnabled !== false;
-        case 'water': return char.lifeRecordWaterEnabled !== false;
-        case 'sleep': return char.lifeRecordSleepEnabled !== false;
         case 'period': return char.lifeRecordPeriodEnabled !== false;
-        case 'med': return char.lifeRecordMedEnabled !== false;
-        case 'expense': return char.lifeRecordExpenseEnabled !== false;
+        // 奶茶：跟随自己的小开关（默认开）；长按页签隐藏仍是全局优先级更高的拦截
+        case 'milkTea': return char.lifeRecordMilkTeaEnabled !== false;
         case 'custom': return char.lifeRecordCustomEnabled !== false;
     }
 };
@@ -157,47 +144,12 @@ export const getPeriodIntervals = (records: LifeRecord[], today: string = lifeTo
     return intervals;
 };
 
-/**
- * 该计划今天是否该吃：enabled + （疗程则在 startDate~endDate 内）+ 频率命中
- * （锚点日 = startDate，无则创建当天；按天数差对 intervalDays 取模）。
- */
-export const isMedPlanDueToday = (plan: MedPlan, today: string = lifeToday()): boolean => {
-    if (!plan.enabled) return false;
-    if (plan.planKind === 'course') {
-        if (plan.startDate && today < plan.startDate) return false;
-        if (plan.endDate && today > plan.endDate) return false;
-    }
-    const interval = Math.max(1, plan.intervalDays || 1);
-    const anchor = plan.startDate || getLocalDateKey(new Date(plan.createdAt));
-    const diff = diffDays(anchor, today);
-    if (diff < 0) return false;
-    if (interval === 1) return true;
-    return diff % interval === 0;
-};
-
-/** 频率的展示文案 */
-export const medFreqLabel = (plan: MedPlan): string => {
-    const n = Math.max(1, plan.intervalDays || 1);
-    return n === 1 ? '每天' : n === 2 ? '隔天' : `每${n}天`;
-};
-
 // ─── 摘要文案（卡片 & 注入共用） ───
 export const summarizeLifeRecord = (module: LifeRecordModule, kind: string, payload: Record<string, any>): string => {
     switch (module) {
         case 'todo': return '个人待办';
-        case 'diet': return `饮食 · ${payload.text || '一餐'}`;
-        case 'water': return `饮水 · ${payload.amountMl || 200}ml${payload.drinkType ? `（${payload.drinkType}）` : ''}`;
-        case 'sleep': {
-            const dur = Number(payload.durationMin);
-            const durStr = Number.isFinite(dur) && dur > 0
-                ? `${Math.floor(dur / 60)}h${dur % 60 ? `${dur % 60}m` : ''}`
-                : '';
-            const label = payload.note || [durStr, payload.sleepAt && payload.wakeAt ? `${payload.sleepAt}~${payload.wakeAt}` : ''].filter(Boolean).join(' ') || (kind === 'early_bed' ? '早睡打卡' : '睡眠记录');
-            return `睡眠 · ${label}`;
-        }
         case 'period': return kind === 'start' ? '生理期开始' : '生理期结束';
-        case 'med': return `吃药 · ${payload.name || '药'}`;
-        case 'expense': return `${kind === 'income' ? '收入' : '支出'} ${formatMoney(payload.amount)}${payload.note ? `（${payload.note}）` : ''}`;
+        case 'milkTea': return '奶茶 · 1 杯';
         case 'exercise': {
             if (kind === 'band_summary') {
                 const parts = [
@@ -207,7 +159,9 @@ export const summarizeLifeRecord = (module: LifeRecordModule, kind: string, payl
                 ].filter(Boolean).join(' · ');
                 return `手环活动 · ${parts || payload.activity || '今日活动'}`;
             }
-            return `锻炼 · ${payload.activity || '运动'}${payload.duration ? ` ${payload.duration}` : ''}`;
+            const mins = exerciseMinutesOf({ payload } as LifeRecord);
+            const act = payload.activity || '运动';
+            return mins > 0 ? `锻炼 · ${act} ${mins}分钟` : `锻炼 · ${act}`;
         }
         case 'custom':
             return `${payload.name || '日常记录'} · ${payload.value ?? '已打卡'}${payload.unit || ''}`;
@@ -215,7 +169,7 @@ export const summarizeLifeRecord = (module: LifeRecordModule, kind: string, payl
 };
 
 export const LIFE_MODULE_LABELS: Record<LifeRecordModule, string> = {
-    todo: '待办', diet: '饮食', exercise: '锻炼', water: '饮水', sleep: '睡眠', period: '生理期', med: '药盒', expense: '记账', custom: '自定义',
+    todo: '待办', exercise: '锻炼', period: '生理期', milkTea: '奶茶', custom: '自定义',
 };
 
 // ═══════════════════════════════════════════════════════════
@@ -270,78 +224,121 @@ const groupRecentByDate = <T>(
         .map(date => ({ date, items: byDate.get(date)! }));
 };
 
-/** absolute 见 buildPeriodSummary 的说明：不判「今天该不该服」，只给计划表和已发生的记录。 */
-const buildMedSummary = (
-    plans: MedPlan[], records: LifeRecord[], today: string, absolute = false,
-): string => {
-    if (absolute) {
-        const enabled = plans.filter(p => p.enabled).sort((a, b) => a.time.localeCompare(b.time));
-        const taken = groupRecentByDate(
-            effective(records).filter(r => r.module === 'med'), r => r.date, today, 3,
-        );
-        if (enabled.length === 0 && taken.length === 0) return '- 用药：暂无长期用药计划与记录。';
-        const lines: string[] = [];
-        if (enabled.length > 0) {
-            const items = enabled.map(p => {
-                const course = p.planKind === 'course' && p.endDate ? `，疗程至${fmtCN(p.endDate)}` : '';
-                return `${p.time} ${p.name}${p.dosage ? `(${p.dosage})` : ''}（${medFreqLabel(p)}${course}）`;
-            });
-            lines.push(`- 用药计划：${items.join('；')}。对着当前时间看：某个点早就过了、当天却没有对应的服用记录，可以视语境顺口提醒一句，别反复催。`);
-        }
-        lines.push(taken.length > 0
-            ? `- 最近服药记录：${taken.map(g => `${fmtCN(g.date)} ${g.items.map(r => r.payload.name).join('、')}`).join('；')}。`
-            : '- 最近服药记录：暂无。');
-        return lines.join('\n');
-    }
-    const duePlans = plans.filter(p => isMedPlanDueToday(p, today)).sort((a, b) => a.time.localeCompare(b.time));
-    const todayMeds = effective(records).filter(r => r.module === 'med' && r.date === today);
-    if (plans.filter(p => p.enabled).length === 0 && todayMeds.length === 0) return '- 用药：暂无长期用药计划与记录。';
-    const lines: string[] = [];
-    if (duePlans.length > 0) {
-        const items = duePlans.map(p => {
-            const taken = todayMeds.some(r => (r.payload.planId && r.payload.planId === p.id) || r.payload.name === p.name);
-            const course = p.planKind === 'course' && p.endDate ? `，疗程至${fmtCN(p.endDate)}` : '';
-            return `${p.time} ${p.name}${p.dosage ? `(${p.dosage})` : ''}（${medFreqLabel(p)}${course}）${taken ? '✓已服' : '✗未服'}`;
-        });
-        lines.push(`- 今日待服：${items.join('；')}。到点没服的，你可以视语境顺口提醒一句，别反复催。`);
-    } else {
-        lines.push('- 今日待服：无（按频率今天轮空或计划都停用）。');
-    }
-    const offPlan = todayMeds.filter(r => !r.payload.planId && !plans.some(p => p.name === r.payload.name));
-    if (offPlan.length > 0) {
-        lines.push(`- 计划外用药：${offPlan.map(r => r.payload.name).join('、')}。`);
-    }
-    return lines.join('\n');
-};
-
-/** absolute 见 buildPeriodSummary 的说明：写「哪天花了多少」而不是「今日支出」。 */
-const buildExpenseSummary = (txs: BankTransaction[], today: string, absolute = false): string => {
-    if (absolute) {
-        const recent = groupRecentByDate(txs, t => t.dateStr, today, 3);
-        if (recent.length === 0) return '- 记账：近期暂无收支记录。';
-        const parts = recent.map(({ date, items }) => {
-            const totals = ledgerTotals(items);
-            const total = `支出 ${formatMoney(totals.expense)}、收入 ${formatMoney(totals.income)}`;
-            const detail = items.slice(0, 5).map(t => `${isExpense(t) ? '支出' : '收入'} ${t.note || '未备注'} ${formatMoney(t.amount)}`).join('、');
-            const more = items.length > 5 ? ` 等 ${items.length} 笔` : '';
-            return `${fmtCN(date)} 共 ${items.length} 笔、合计 ${total}（${detail}${more}）`;
-        });
-        return `- 最近收支：${parts.join('；')}。`;
-    }
-    const todayTx = txs.filter(t => t.dateStr === today);
-    if (todayTx.length === 0) return '- 记账：今日暂无收支记录。';
-    const totals = ledgerTotals(todayTx);
-    const total = `支出 ${formatMoney(totals.expense)}、收入 ${formatMoney(totals.income)}`;
-    const items = todayTx.slice(0, 8).map(t => `${isExpense(t) ? '支出' : '收入'} ${t.note || '未备注'} ${formatMoney(t.amount)}`).join('、');
-    const more = todayTx.length > 8 ? ` 等 ${todayTx.length} 笔` : '';
-    return `- 今日收支：共 ${todayTx.length} 笔、${total}（${items}${more}）。`;
-};
-
 /** 本周（周一起算）的起始日 */
 export const weekStartOf = (today: string): string => {
     const d = new Date(`${today}T00:00:00Z`);
     const dow = d.getUTCDay(); // 0=周日
     return addDays(today, -((dow + 6) % 7));
+};
+
+// ─── 月份工具（月份键 = YYYY-MM） ───
+export const monthKeyOf = (date: string): string => (date || '').slice(0, 7);
+
+/** 月份键前后平移，用于「上个月小结」与月历翻页 */
+export const shiftMonthKey = (monthKey: string, delta: number): string => {
+    const [y, m] = monthKey.split('-').map(n => parseInt(n, 10));
+    const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+};
+
+/** 「2026年11月」，给月历标题与总结卡共用 */
+export const monthLabelCN = (monthKey: string): string =>
+    `${parseInt(monthKey.slice(0, 4), 10)}年${parseInt(monthKey.slice(5, 7), 10)}月`;
+
+/**
+ * 把「30分钟 / 半小时 / 1.5小时 / 1h30m / 45min / 30」都折算成分钟数。
+ * 打卡面板存的是数字（durationMin），但角色代记和历史数据里是自由文本，
+ * 月总结要按分钟求和，所以这里统一兜底一次。
+ */
+export const parseExerciseMinutes = (raw: unknown): number => {
+    if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
+    const text = String(raw ?? '').trim();
+    if (!text) return 0;
+    const hour = text.match(/(\d+(?:\.\d+)?)\s*(?:小时|钟头|h(?:ours?)?)/i);
+    const min = text.match(/(\d+(?:\.\d+)?)\s*(?:分钟|分|min(?:utes?)?|m\b)/i);
+    if (hour || min) {
+        const total = (hour ? parseFloat(hour[1]) * 60 : 0) + (min ? parseFloat(min[1]) : 0);
+        return Math.round(total);
+    }
+    if (/半\s*(?:小时|钟头)/.test(text)) return 30;
+    const plain = text.match(/\d+(?:\.\d+)?/);
+    return plain ? Math.round(parseFloat(plain[0])) : 0;
+};
+
+/** 某条锻炼记录的分钟数：优先数字字段，否则从旧文本解析 */
+export const exerciseMinutesOf = (rec: { payload?: Record<string, any> }): number => {
+    const p = rec.payload || {};
+    const direct = Number(p.durationMin);
+    if (Number.isFinite(direct) && direct > 0) return Math.round(direct);
+    return parseExerciseMinutes(p.duration);
+};
+
+/** 一条锻炼记录的展示文案：有项目写项目，只填时长就只写时长 */
+export const exerciseRecordLabel = (rec: { payload?: Record<string, any> }): string => {
+    const act = String(rec.payload?.activity || '').trim();
+    const mins = exerciseMinutesOf(rec);
+    if (act && mins > 0) return `${act} · ${mins}分钟`;
+    if (act) return act;
+    return mins > 0 ? `${mins}分钟` : '锻炼';
+};
+
+/**
+ * 某月的一句话总结（历史月份页面 + 注入给角色的「上个月小结」共用）。
+ * 纯本地相加与拼接，不调用任何 API。
+ */
+export interface MonthSummaryFlags {
+    milkTea?: boolean;
+    exercise?: boolean;
+    period?: boolean;
+}
+
+export const buildMonthSummary = (
+    records: LifeRecord[],
+    monthKey: string,
+    today: string = lifeToday(),
+    flags: MonthSummaryFlags = {},
+): string => {
+    const { milkTea = true, exercise = true, period = true } = flags;
+    const inMonth = effective(records).filter(r => (r.date || '').startsWith(monthKey));
+    const parts: string[] = [];
+    if (milkTea) parts.push(`共喝奶茶${inMonth.filter(r => r.module === 'milkTea').length}杯`);
+    if (exercise) {
+        const mins = inMonth.reduce((sum, r) => sum + (r.module === 'exercise' ? exerciseMinutesOf(r) : 0), 0);
+        parts.push(`锻炼${mins}分钟`);
+    }
+    if (period) {
+        // 跨月的经期区间只要和目标月有交集就算进来（7/30~8/3 在 8 月总结里也要出现）
+        const segs = getPeriodIntervals(records, today)
+            .filter(s => s.start.slice(0, 7) <= monthKey && monthKey <= s.end.slice(0, 7));
+        parts.push(segs.length > 0
+            ? `生理期${segs.map(s => `${fmtCN(s.start)}到${fmtCN(s.end)}`).join('、')}`
+            : '本月无生理期');
+    }
+    return `${parseInt(monthKey.slice(5, 7), 10)}月${parts.join('，')}。`;
+};
+
+/** 该月是否有任何可总结的记录（没有就不往提示词里塞「0 杯 0 分钟」） */
+export const monthHasSummaryData = (records: LifeRecord[], monthKey: string): boolean =>
+    records.some(r => r.reviewStatus !== 'rejected' && (r.date || '').startsWith(monthKey)
+        && (r.module === 'milkTea' || r.module === 'exercise' || r.module === 'period'));
+
+/**
+ * 某年的一句话总结（月总结页底部的「年度总结」入口用；纯本地计算，不调 API）。
+ * 经期按「与该年有交集的区间」计数，天数也只算落在该年内的部分——
+ * 12/30~1/3 这样的跨年经期，两年各自只记属于自己的那几天。
+ */
+export const buildYearSummary = (records: LifeRecord[], year: string, today: string = lifeToday()): string => {
+    const inYear = effective(records).filter(r => (r.date || '').startsWith(year));
+    const cups = inYear.filter(r => r.module === 'milkTea').length;
+    const mins = inYear.reduce((sum, r) => sum + (r.module === 'exercise' ? exerciseMinutesOf(r) : 0), 0);
+    const yearStart = `${year}-01-01`;
+    const yearEnd = `${year}-12-31`;
+    const segs = getPeriodIntervals(records, today)
+        .map(s => ({ start: s.start < yearStart ? yearStart : s.start, end: s.end > yearEnd ? yearEnd : s.end }))
+        .filter(s => s.start <= s.end && s.start.slice(0, 4) === year);
+    const days = segs.reduce((sum, s) => sum + diffDays(s.start, s.end) + 1, 0);
+    const prefix = year === today.slice(0, 4) ? `${year}年截至目前` : `${year}年`;
+    return `${prefix}共喝奶茶${cups}杯，锻炼${mins}分钟，生理期${segs.length}次（共${days}天）。`;
 };
 
 /** absolute 见 buildPeriodSummary 的说明：列最近几次锻炼的日期，不写「今日 / 本周」。 */
@@ -356,7 +353,7 @@ const buildExerciseSummary = (
     if (absolute) {
         const recent = groupRecentByDate(ex, r => r.date, today, 5);
         const detail = recent
-            .map(g => `${fmtCN(g.date)} ${g.items.map(r => `${r.payload.activity}${r.payload.duration ? ` ${r.payload.duration}` : ''}`).join('、')}`)
+            .map(g => `${fmtCN(g.date)} ${g.items.map(r => exerciseRecordLabel(r)).join('、')}`)
             .join('；');
         let s = recent.length > 0 ? `- 最近锻炼：${detail}` : '- 最近锻炼：近期没有记录';
         if (goalNum) s += `（周目标 ${goalNum} 次）`;
@@ -380,7 +377,7 @@ const buildExerciseSummary = (
     const ws = weekStartOf(today);
     const weekSessions = ex.filter(r => r.date >= ws && r.date <= today).length;
     const todayPart = todayEx.length > 0
-        ? `今日已练：${todayEx.map(r => `${r.payload.activity}${r.payload.duration ? ` ${r.payload.duration}` : ''}`).join('、')}`
+        ? `今日已练：${todayEx.map(r => exerciseRecordLabel(r)).join('、')}`
         : '今日还没练';
     let s = `- 锻炼：${todayPart}；本周已练 ${weekSessions} 次`;
     const goal = settings?.exerciseWeeklyGoal;
@@ -401,72 +398,6 @@ const buildExerciseSummary = (
         if (bp) s += `今日手环数据：${bp}。`;
     }
     return s;
-};
-
-const formatSelectedMetrics = (items: LifeRecord[], settings: LifeRecordSettings | null): string => {
-    const visible = normalizeVisibleDietMetrics(settings?.dietVisibleMetrics);
-    if (visible.length === 0) return '';
-    const parts: string[] = [];
-    for (const key of visible) {
-        const def = DIET_METRIC_DEFS.find(d => d.key === key);
-        if (!def) continue;
-        const total = items.reduce((sum, r) => sum + (Number(r.payload?.metrics?.[key]) || 0), 0);
-        if (total > 0) parts.push(`${def.shortLabel}约${Math.round(total * 10) / 10}${def.unit}`);
-    }
-    return parts.length > 0 ? `（关注指标：${parts.join('、')}）` : '';
-};
-
-const buildDietSummary = (
-    records: LifeRecord[], settings: LifeRecordSettings | null, today: string, absolute = false,
-): string => {
-    const meals = effective(records).filter(r => r.module === 'diet');
-    if (absolute) {
-        const recent = groupRecentByDate(meals, r => r.date, today, 3);
-        if (recent.length === 0) return '- 饮食：近期暂无记录。';
-        const parts = recent.map(g => `${fmtCN(g.date)} ${g.items.map(r => r.payload.text).filter(Boolean).join('、')}${formatSelectedMetrics(g.items, settings)}`);
-        return `- 最近饮食：${parts.join('；')}。`;
-    }
-    const todayMeals = meals.filter(r => r.date === today);
-    if (todayMeals.length === 0) return '- 饮食：今日暂未记录三餐。';
-    const list = todayMeals.map(r => r.payload.text).filter(Boolean).join('、');
-    return `- 今日饮食：${list}${formatSelectedMetrics(todayMeals, settings)}。`;
-};
-
-const buildWaterSummary = (
-    records: LifeRecord[], settings: LifeRecordSettings | null, today: string, absolute = false,
-): string => {
-    const drinks = effective(records).filter(r => r.module === 'water');
-    const goal = settings?.waterDailyGoalMl || 1600;
-    if (absolute) {
-        const recent = groupRecentByDate(drinks, r => r.date, today, 3);
-        if (recent.length === 0) return '- 饮水：近期暂无记录。';
-        const parts = recent.map(g => `${fmtCN(g.date)} 共 ${g.items.reduce((sum, r) => sum + (Number(r.payload.amountMl) || 0), 0)}ml`);
-        return `- 最近饮水：${parts.join('；')}（日目标 ${goal}ml）。`;
-    }
-    const todayMl = drinks.filter(r => r.date === today).reduce((sum, r) => sum + (Number(r.payload.amountMl) || 0), 0);
-    if (todayMl === 0) return `- 饮水：今日暂未打卡（日目标 ${goal}ml）。`;
-    return `- 今日饮水：已喝 ${todayMl}ml / 目标 ${goal}ml。`;
-};
-
-const buildSleepSummary = (
-    records: LifeRecord[], settings: LifeRecordSettings | null, today: string, absolute = false,
-): string => {
-    const sleeps = effective(records).filter(r => r.module === 'sleep');
-    const recent = groupRecentByDate(sleeps, r => r.date, today, 3);
-    const target = settings?.sleepTargetBedtime ? `（早睡目标 ${settings.sleepTargetBedtime}）` : '';
-    if (recent.length === 0) return `- 睡眠：近期暂无记录${target}。`;
-    const fmtItem = (r: LifeRecord) => {
-        const dur = Number(r.payload.durationMin);
-        const durStr = Number.isFinite(dur) && dur > 0 ? `${Math.floor(dur / 60)}小时${dur % 60 ? `${dur % 60}分` : ''}` : '';
-        const span = r.payload.sleepAt && r.payload.wakeAt ? `${r.payload.sleepAt}~${r.payload.wakeAt}` : '';
-        return [durStr, span, r.payload.note, r.kind === 'early_bed' && !r.payload.note ? '已早睡打卡' : ''].filter(Boolean).join(' ') || '已记录';
-    };
-    if (absolute) {
-        return `- 最近睡眠${target}：${recent.map(g => `${fmtCN(g.date)} ${g.items.map(fmtItem).join('、')}`).join('；')}。`;
-    }
-    const latest = recent[0];
-    const prefix = latest.date === today ? '今日记录' : `${fmtCN(latest.date)}`;
-    return `- 睡眠${target}：${prefix} ${latest.items.map(fmtItem).join('、')}。`;
 };
 
 const buildCustomSummary = (
@@ -491,9 +422,17 @@ const buildCustomSummary = (
     return `- 今日自定义记录：${todayHits.map(r => `${r.payload.name}（${r.payload.value ?? '已打卡'}${r.payload.unit || ''}）`).join('、')}。`;
 };
 
-/** 医疗 / 生理期话题的分寸引导（生理期或药盒任一开启时注入） */
+/** 奶茶：当月杯数 + 今天是否已打卡（一天最多一杯，所以就是 0/1） */
+const buildMilkTeaSummary = (records: LifeRecord[], today: string): string => {
+    const mk = monthKeyOf(today);
+    const cups = effective(records).filter(r => r.module === 'milkTea' && (r.date || '').startsWith(mk)).length;
+    const todayCup = effective(records).some(r => r.module === 'milkTea' && r.date === today);
+    return `- 奶茶：本月已喝 ${cups} 杯${todayCup ? '（今天这杯已打卡）' : '（今天还没打卡）'}。`;
+};
+
+/** 医疗 / 生理期话题的分寸引导（生理期开启时注入） */
 const MEDICAL_TONE_GUIDE = `**关于健康话题的分寸**：
-- 你对生理期 / 用药 / 健康话题的了解程度和表达方式，以你自己的人设为准——懂得多的可以直接说，懂得少的可以现查现学（搜一下、问 AI、问学医的朋友）再回来说，知识程度不设上限，只要你的人设解释得通。
+- 你对生理期 / 健康话题的了解程度和表达方式，以你自己的人设为准——懂得多的可以直接说，懂得少的可以现查现学（搜一下、问 AI、问学医的朋友）再回来说，知识程度不设上限，只要你的人设解释得通。
 - **核心原则：你的反应强度必须如实匹配你对严重程度的真实判断——既不夸大也不淡化。你是对方重要的判断依据之一，这个责任不能规避。**
   - 小事（熬夜、累了、常见的小难受）：就当小事。可以吐槽两句、顺口关心一下，但别反复念叨、别说教式催早睡。
   - 常见情况：按常见情况如实对待，不渲染成急症、不吓人——除非你真的判断它不寻常。
@@ -524,14 +463,12 @@ export const buildLifeRecordInjection = async (
     if (settings === undefined) return '';
     const hidden = getHiddenLifeModules(settings);
     const moduleActive = (m: LifeRecordModule) => isLifeModuleOn(char, m) && !hidden.has(m);
-    const ALL_MODULES: LifeRecordModule[] = ['todo', 'diet', 'exercise', 'water', 'sleep', 'period', 'med', 'expense', 'custom'];
-    const NON_TODO_MODULES = ['diet', 'exercise', 'water', 'sleep', 'period', 'med', 'expense', 'custom'] as const;
+    const ALL_MODULES: LifeRecordModule[] = ['todo', 'exercise', 'period', 'milkTea', 'custom'];
+    const NON_TODO_MODULES = ['exercise', 'period', 'milkTea', 'custom'] as const;
     if (!ALL_MODULES.some(moduleActive)) return '';
 
-    const [records, plans, txs, tasks] = await Promise.all([
+    const [records, tasks] = await Promise.all([
         NON_TODO_MODULES.some(moduleActive) ? DB.getAllLifeRecords().catch(() => [] as LifeRecord[]) : [],
-        moduleActive('med') ? DB.getAllMedPlans().catch(() => [] as MedPlan[]) : Promise.resolve([] as MedPlan[]),
-        moduleActive('expense') ? DB.getAllTransactions().catch(() => [] as BankTransaction[]) : Promise.resolve([] as BankTransaction[]),
         moduleActive('todo') ? DB.getAllTasks().catch(() => []) : [],
     ]);
 
@@ -539,7 +476,7 @@ export const buildLifeRecordInjection = async (
     s += `以下是 ${userName} 的近期生活状态。这些信息沉淀在你的潜意识里，是你理解 TA 的身体、情绪与状态的背景依据——**不要主动点破、不要逐条复述、不要表现得像在看报表**。只在自然的时机让关心自然流露。\n\n`;
 
     // fire_pack 里一律写绝对日期：这份摘要是打包那一刻存下来的，到点渲染时可能已经隔了
-    // 几小时甚至几天，「今日待服」「第 N 天」那种说法会被角色照着念成过时的事实。
+    // 几小时甚至几天，「第 N 天」那种说法会被角色照着念成过时的事实。
     const dataLines: string[] = [];
     const todos = tasks.filter(t=>todoCoversDate(t,today)).map(t=>{
         const end = t.deadline?.slice(0,10) || t.startDate;
@@ -548,13 +485,20 @@ export const buildLifeRecordInjection = async (
     });
     if (todos.length) dataLines.push((forFirePack ? today + ' 用户待办：' : '今日用户待办：') + todos.join('；'));
     else if (!NON_TODO_MODULES.some(moduleActive)) return '';
-    if (moduleActive('diet')) dataLines.push(buildDietSummary(records, settings, today, forFirePack));
-    if (moduleActive('water')) dataLines.push(buildWaterSummary(records, settings, today, forFirePack));
-    if (moduleActive('sleep')) dataLines.push(buildSleepSummary(records, settings, today, forFirePack));
     if (moduleActive('period')) dataLines.push(buildPeriodSummary(records, settings, today, forFirePack));
-    if (moduleActive('med')) dataLines.push(buildMedSummary(plans, records, today, forFirePack));
-    if (moduleActive('expense')) dataLines.push(buildExpenseSummary(txs, today, forFirePack));
     if (moduleActive('exercise')) dataLines.push(buildExerciseSummary(records, settings, today, forFirePack));
+    if (moduleActive('milkTea')) dataLines.push(buildMilkTeaSummary(records, today));
+    // 上个月一句话小结：奶茶 / 锻炼 / 生理期各自按可见开关裁剪，隐藏的模块连数字都不出现；
+    // 整月没有任何相关记录时不塞「0 杯 0 分钟」这种废话。
+    const prevMonth = shiftMonthKey(monthKeyOf(today), -1);
+    const prevFlags = {
+        milkTea: moduleActive('milkTea'),
+        exercise: moduleActive('exercise'),
+        period: moduleActive('period'),
+    };
+    if (Object.values(prevFlags).some(Boolean) && monthHasSummaryData(records, prevMonth)) {
+        dataLines.push(`- 上月小结（${monthLabelCN(prevMonth)}）：${buildMonthSummary(records, prevMonth, today, prevFlags)}`);
+    }
     if (moduleActive('custom')) {
         const customLine = buildCustomSummary(records, settings, today, forFirePack);
         if (customLine) dataLines.push(customLine);
@@ -566,25 +510,20 @@ export const buildLifeRecordInjection = async (
     }
     s += '\n';
 
-    if (moduleActive('period') || moduleActive('med') || moduleActive('sleep') || moduleActive('diet')) {
+    if (moduleActive('period')) {
         s += `${MEDICAL_TONE_GUIDE}\n\n`;
     }
 
     // 代记指令说明（按小开关裁剪；关掉的模块连用法都不教）
     const tools: string[] = [];
-    if (moduleActive('diet')) tools.push(`- TA 明确说刚吃了什么饭 / 点心 → \`[[LIFE:MEAL|食物内容]]\`（只记食物本身，不要擅自编造热量）`);
-    if (moduleActive('water')) tools.push(`- TA 明确说刚喝了多少水 / 茶 / 咖啡 → \`[[LIFE:WATER|毫升数字|饮品名]]\`（未提容量默认填 200，饮品名可省略）`);
-    if (moduleActive('sleep')) tools.push(`- TA 明确说睡了多久或准备早睡打卡 → \`[[LIFE:SLEEP|睡眠情况]]\``);
     if (moduleActive('period')) {
         tools.push(`- TA 明确说生理期来了 → \`[[LIFE:PERIOD_START]]\`；明确说结束了 → \`[[LIFE:PERIOD_END]]\``);
     }
-    if (moduleActive('med')) tools.push(`- TA 明确说吃了什么药 → \`[[LIFE:MED|药名]]\``);
-    if (moduleActive('expense')) tools.push(`- TA 明确说花了多少钱买什么 → \`[[LIFE:EXPENSE|金额|用途]]\`；明确说赚到钱、工资或奖金到账 → \`[[LIFE:INCOME|金额|来源]]\`。金额必须为正数，最多两位小数；收入绝不能记成支出。未到账的预期收入、余额和转移自己的钱不代记。`);
-    if (moduleActive('exercise')) tools.push(`- TA 明确说做了什么运动 → \`[[LIFE:EXERCISE|运动|时长]]\`（时长可省略）`);
+    if (moduleActive('exercise')) tools.push(`- TA 明确说做了什么运动 → \`[[LIFE:EXERCISE|运动项目|时长分钟]]\`（项目可以省略，例如 \`[[LIFE:EXERCISE||30]]\` 表示只记 30 分钟；时长尽量写成分钟数）`);
     if (tools.length > 0 && !forFirePack) {
         s += `**代记工具**：只有当 ${userName} 在对话中**明确说出**以下事实时，才单独起一行输出对应指令、帮 TA 顺手记一笔（一次一条）：\n${tools.join('\n')}\n`;
         s += `TA 只是暗示、开玩笑、或在说过去 / 别人的事时，一律不要记录。记录成功后系统会插入一张卡片，TA 可以确认或否决；被否决说明你理解错了。平时不要把这些指令挂在嘴边，也不要替 TA 补记你只是猜测的事。\n`;
-        s += `**一件事只记一次**：上面摘要里已经出现的状态（如「生理期第 N 天」「今日已练」「✓已服」、已列出的支出）都说明这件事**已经记过了**——不要再输出指令重复记，也不要因为翻到 TA 之前提过这件事就补记。聊天记录里出现过的 [生活记录：…] 卡片就是你之前记的。只有 TA 明确说**又**发生了新的一次（比如「晚上又跑了一次」），才再记一条。\n`;
+        s += `**一件事只记一次**：上面摘要里已经出现的状态（如「生理期第 N 天」「今日已练」）都说明这件事**已经记过了**——不要再输出指令重复记，也不要因为翻到 TA 之前提过这件事就补记。聊天记录里出现过的 [生活记录：…] 卡片就是你之前记的。只有 TA 明确说**又**发生了新的一次（比如「晚上又跑了一次」），才再记一条。\n`;
     }
 
     // 否决反馈（一次性）：上次代记被用户否决 → 告诉角色它弄错了，注入后即清除
@@ -617,44 +556,33 @@ interface LifeDirective {
 
 const parseLifeDirective = (verb: string, args: string[]): LifeDirective | null => {
     switch (verb) {
-        case 'MEAL':
-        case 'DIET': {
-            const text = (args[0] || '').trim();
-            return text ? { module: 'diet', kind: 'meal', payload: { text, source: 'char' } } : null;
-        }
-        case 'WATER': {
-            const rawMl = parseInt((args[0] || '').replace(/[^\d]/g, ''), 10);
-            const amountMl = Number.isFinite(rawMl) && rawMl > 0 ? Math.min(5000, Math.max(10, rawMl)) : 200;
-            const drinkType = (args[1] || '').trim();
-            return { module: 'water', kind: 'drink', payload: { amountMl, ...(drinkType ? { drinkType } : {}) } };
-        }
-        case 'SLEEP': {
-            const note = [args[0], args[1]].map(s => (s || '').trim()).filter(Boolean).join(' · ');
-            return note ? { module: 'sleep', kind: 'sleep_log', payload: { note, source: 'char' } } : null;
-        }
         case 'PERIOD_START': return { module: 'period', kind: 'start', payload: {} };
         case 'PERIOD_END': return { module: 'period', kind: 'end', payload: {} };
-        case 'MED': {
-            const name = (args[0] || '').trim();
-            return name ? { module: 'med', kind: 'taken', payload: { name } } : null;
-        }
-        case 'EXPENSE':
-        case 'INCOME': {
-            const amount = parseLedgerAmount(args[0] || '');
-            const note = (args[1] || '').trim();
-            if (amount === null) return null;
-            return { module: 'expense', kind: verb === 'INCOME' ? 'income' : 'expense', payload: { amount, note } };
-        }
         case 'EXERCISE': {
-            const activity = (args[0] || '').trim();
-            const duration = (args[1] || '').trim();
-            return activity ? { module: 'exercise', kind: 'session', payload: { activity, ...(duration ? { duration } : {}) } } : null;
+            const a0 = (args[0] || '').trim();
+            const a1 = (args[1] || '').trim();
+            // 项目可省略：只有一段且整段就是时长写法（30 / 30分钟 / 半小时 / 1h）时，
+            // 把它当时长，活动留空，月总结照样能按分钟累加。
+            const durationOnly = !a1 && /^\s*(\d+(?:\.\d+)?\s*(分钟|分|min(?:utes?)?|小时|钟头|h(?:ours?)?|m)?|半\s*(小时|钟头))\s*$/i.test(a0);
+            const activity = durationOnly ? '' : a0;
+            const durationText = durationOnly ? a0 : a1;
+            const durationMin = parseExerciseMinutes(durationText);
+            if (!activity && durationMin <= 0) return null;
+            return {
+                module: 'exercise', kind: 'session',
+                payload: {
+                    ...(activity ? { activity } : {}),
+                    ...(durationMin > 0 ? { durationMin, duration: durationText } : {}),
+                },
+            };
         }
         case 'CUSTOM': {
             const name = (args[0] || '').trim();
             const value = (args[1] || '已完成').trim();
             return name ? { module: 'custom', kind: 'choice', payload: { name, value } } : null;
         }
+        // 已下线模块（MEAL/WATER/SLEEP/MED/EXPENSE/INCOME 等）的残留指令：静默丢弃。
+        // 老对话历史里可能还留着这些标签，剥掉就好，不要落库也不要报错。
         default: return null;
     }
 };
@@ -684,58 +612,13 @@ const findDuplicate = async (
             if (d.kind === 'end' && !st.inPeriod) return { byName: '当前并不在经期中' };
             return null;
         }
-        case 'med': {
-            const rec = eff.filter(r => r.module === 'med' && r.date === today && r.payload.name === d.payload.name).pop();
-            return rec ? byName(rec) : null;
-        }
-        case 'expense': {
-            // 去重只防"同一笔的复读"（重 roll / 指令回显 / 用户刚记完角色又记），不防"真的又买了一笔"。
-            // 旧版按"同日 金额+备注 一致"判重——两笔同价奶茶隔几小时也会被吞掉（用户实报 bug）。
-            // 现在收紧到时间窗：只有 15 分钟内已存在同金额+同备注的流水才算重复；
-            // 超窗一律视为新的一笔（角色本来就能在注入的"今日流水"里看到旧账，提示词层自会克制）。
-            const DUP_WINDOW_MS = 15 * 60 * 1000;
-            const now = Date.now();
-            const txs = await DB.getAllTransactions().catch(() => [] as BankTransaction[]);
-            const hit = txs.find(t =>
-                t.dateStr === today
-                && transactionType(t) === d.kind
-                && t.amount === d.payload.amount
-                && (t.note || '') === (d.payload.note || '')
-                // 老数据缺 timestamp 时保守按"重复"处理（回到旧行为），避免陈年脏数据被翻倍入账
-                && (typeof t.timestamp !== 'number' || now - t.timestamp <= DUP_WINDOW_MS));
-            if (!hit) return null;
-            const rec = eff.filter(r => r.module === 'expense' && r.bankTxId === hit.id).pop();
-            return rec ? byName(rec) : { byName: '你自己' };
-        }
-        case 'diet': {
-            const DUP_WINDOW_MS = 15 * 60 * 1000;
-            const now = Date.now();
-            const rec = eff.filter(r => r.module === 'diet' && r.date === today
-                && r.payload.text === d.payload.text
-                && (typeof r.timestamp !== 'number' || now - r.timestamp <= DUP_WINDOW_MS)).pop();
-            return rec ? byName(rec) : null;
-        }
-        case 'water': {
-            const DUP_WINDOW_MS = 15 * 60 * 1000;
-            const now = Date.now();
-            const rec = eff.filter(r => r.module === 'water' && r.date === today
-                && r.payload.amountMl === d.payload.amountMl
-                && (r.payload.drinkType || '') === (d.payload.drinkType || '')
-                && (typeof r.timestamp !== 'number' || now - r.timestamp <= DUP_WINDOW_MS)).pop();
-            return rec ? byName(rec) : null;
-        }
-        case 'sleep': {
-            const rec = eff.filter(r => r.module === 'sleep' && r.date === today
-                && (r.payload.note || '') === (d.payload.note || '')).pop();
-            return rec ? byName(rec) : null;
-        }
         case 'exercise': {
             // 只按「同日 + 同活动」判重，不再要求时长逐字一致——模型下一轮把「30分钟」
             // 写成「半小时」或干脆省略是常态，旧判据一漏就真重复入库（用户实报）。
-            // 同一活动一天真练两次的场景走面板手动补记（卡片会说明已有记录）。
-            // 与药盒同口径：同日同名即重。
+            // 项目留空的记录只有一条也算重复：同一天再报一次「只记了 N 分钟」多半是复读。
+            const act = String(d.payload.activity || '').trim();
             const rec = eff.filter(r => r.module === 'exercise' && r.date === today
-                && r.payload.activity === d.payload.activity).pop();
+                && String(r.payload.activity || '').trim() === act).pop();
             return rec ? byName(rec) : null;
         }
         case 'custom': {
@@ -744,6 +627,7 @@ const findDuplicate = async (
                 && String(r.payload.value ?? '') === String(d.payload.value ?? '')).pop();
             return rec ? byName(rec) : null;
         }
+        default: return null;
     }
 };
 
@@ -752,7 +636,7 @@ const findDuplicate = async (
  * - 指令格式非法 → 只剥 tag，静默丢弃（模型手滑，没什么可交代的）。
  * - 生活记录已关 / 模块被隐藏 → 不写库，落一条系统提示说明这笔没记成（角色的话已经说出去了）。
  * - 重复 → 不写库，落一张"已有记录，无需重复"的成功态卡片（角色不算记错）。
- * - 成功 → 写库（expense 同时写银行流水）+ 落可交互 life_card。
+ * - 成功 → 写库 + 落可交互 life_card。
  * 返回剥掉所有 LIFE tag 的文本。
  */
 export const executeLifeDirectives = async (
@@ -849,29 +733,12 @@ export const executeLifeDirectives = async (
                 continue;
             }
 
-            // expense：先落真实银行流水（BankApp 打开时会从流水重算 todaySpent）
-            let bankTxId: string | undefined;
-            if (d.module === 'expense') {
-                const tx: BankTransaction = {
-                    id: `tx-life-${Date.now()}-${Math.floor(Math.random() * 1e4)}`,
-                    amount: d.payload.amount,
-                    type: d.kind === 'income' ? 'income' : 'expense',
-                    category: 'general',
-                    note: d.payload.note || `${char.name}代记`,
-                    timestamp: Date.now(),
-                    dateStr: today,
-                };
-                await replyStep(async () => DB.saveTransaction(tx));
-                bankTxId = tx.id;
-            }
-
             const record: LifeRecord = {
                 id: `life-${Date.now()}-${Math.floor(Math.random() * 1e4)}`,
                 module: d.module, kind: d.kind, date: today, timestamp: Date.now(),
                 payload: d.payload,
                 recordedBy: char.id, recordedByName: char.name,
                 reviewStatus: 'active',
-                ...(bankTxId ? { bankTxId } : {}),
             };
             await replyStep(async () => DB.saveLifeRecord(record));
 
@@ -901,8 +768,7 @@ export const executeLifeDirectives = async (
 
 /**
  * 用户点卡片「确认 / 否决」。
- * 否决：记录标记 rejected（不再计入注入摘要）+ 欠角色一条一次性反馈；
- *       expense 同时回滚删除对应银行流水。
+ * 否决：记录标记 rejected（不再计入注入摘要）+ 欠角色一条一次性反馈。
  */
 export const resolveLifeRecordCard = async (
     msg: Message,
@@ -912,9 +778,6 @@ export const resolveLifeRecordCard = async (
     if (recordId) {
         const record = await DB.getLifeRecordById(recordId);
         if (record && record.reviewStatus !== action) {
-            if (action === 'rejected' && record.bankTxId) {
-                await DB.deleteTransaction(record.bankTxId).catch(() => {});
-            }
             await DB.saveLifeRecord({
                 ...record,
                 reviewStatus: action,

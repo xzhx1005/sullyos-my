@@ -81,7 +81,7 @@ export type Directive =
   | { type: 'xhs_reply'; noteId: string; commentId: string; text: string }
   | { type: 'xhs_post'; title: string; content: string; tags: string }
   | { type: 'xhs_share'; idx: number }
-  // 生活记录代记 [[LIFE:MED|布洛芬]] / [[LIFE:PERIOD_START]] / [[LIFE:EXPENSE|38|打车]] ...
+  // 生活记录代记 [[LIFE:PERIOD_START]] / [[LIFE:EXERCISE|跑步|30分钟]] ...
   // body = 冒号后的整段原文, 客户端拼回原 tag 交给 lifeRecords.executeLifeDirectives 解析,
   // 开关校验 / 去重 / 写库都在那边, 这里不拆字段。
   | { type: 'life_record'; body: string }
@@ -271,7 +271,7 @@ const SIDE_EFFECT_TAGS: SideEffectSpec[] = [
     re: /\[\[XHS_SHARE:\s*(\d+)\]\]/g,
     toDirective: (m) => ({ type: 'xhs_share', idx: Number(m[1]) }),
   },
-  // [[LIFE:MED|布洛芬]] 生活记录代记 — 跟 chatParser.ts 的 `\[\[LIFE:[^\]]*\]\]` 同口径,
+  // [[LIFE:EXERCISE|跑步|30分钟]] 生活记录代记 — 跟 chatParser.ts 的 `\[\[LIFE:[^\]]*\]\]` 同口径,
   // 冒号后整段原样带走, 不在这里拆 verb/args (那份解析在 lifeRecords.parseLifeDirective)。
   {
     re: /\[\[LIFE:([^\]]*)\]\]/g,
