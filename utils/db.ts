@@ -54,6 +54,7 @@ import {
     BankTransaction, SavingsGoal, BankFullState, DollhouseState, XhsStockImage, XhsActivityRecord, XhsOwnedPost, SongSheet, QuizSession, GuidebookSession,
     LifeSimState, HandbookEntry, Tracker, TrackerEntry, HotNewsSnapshot,
     LifeRecord, MedPlan, LifeRecordSettings, WorkoutRoutine, CharacterGroup,
+    LIFE_RECORD_MODULES,
     VRWorldNovel, VRLibraryCategory, VRNovelAnnotation, CustomCreatorPart, VRMusicRoomState, VRGuestbookState, VRScript, VRStagedPlay, VRLetter,
     WorldProfile, WorldEpisode, StoryTheaterEntry, StoryTheaterPreset, StoryTheaterMask
 } from '../types';
@@ -3158,10 +3159,23 @@ export const DB = {
       const db = await openDB();
       if (!db.objectStoreNames.contains(STORE_LIFE_SETTINGS)) return null;
       return new Promise((resolve, reject) => {
-          const tx = db.transaction(STORE_LIFE_SETTINGS, 'readonly');
-          const req = tx.objectStore(STORE_LIFE_SETTINGS).get('main');
-          req.onsuccess = () => resolve(req.result || null);
+          const tx = db.transaction(STORE_LIFE_SETTINGS, 'readwrite');
+          const store = tx.objectStore(STORE_LIFE_SETTINGS);
+          const req = store.get('main');
+          let result: LifeRecordSettings | null = null;
+          req.onsuccess = () => {
+              const stored = req.result as LifeRecordSettings | null;
+              if (!stored) return;
+              // 老版本长按收起过已下线模块（药盒/饮水/睡眠/饮食/记账）时，把失效 id 顺手清掉，
+              // 否则「已收 N」会残留，恢复弹窗里还会出现一排没有意义的英文 id。
+              const hidden = stored.hiddenModules || [];
+              const cleaned = hidden.filter((m, i) => LIFE_RECORD_MODULES.includes(m) && hidden.indexOf(m) === i);
+              result = cleaned.length !== hidden.length ? { ...stored, hiddenModules: cleaned } : stored;
+              if (result !== stored) store.put({ ...result, id: 'main' });
+          };
           req.onerror = () => reject(req.error);
+          tx.oncomplete = () => resolve(result);
+          tx.onabort = () => reject(tx.error || new Error('读取失败'));
       });
   },
 

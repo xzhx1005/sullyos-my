@@ -1,6 +1,7 @@
 ﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     CustomLifeTracker,
+    LIFE_RECORD_MODULES,
     LifeRecord,
     LifeRecordModule,
     LifeRecordSettings,
@@ -283,7 +284,12 @@ const LifeRecordPanel: React.FC<LifeRecordPanelProps> = ({
         });
     }, [currentTheme, settings, onThemeSync]);
 
-    const hiddenModules = useMemo(() => settings?.hiddenModules || [], [settings]);
+    // 旧设置里可能留着已下线模块的 id（药盒/饮水/睡眠/饮食/记账），先过滤再展示，
+    // 避免「已收」按钮和恢复弹窗出现已经没有意义的条目。
+    const hiddenModules = useMemo(
+        () => (settings?.hiddenModules || []).filter(m => LIFE_RECORD_MODULES.includes(m)),
+        [settings],
+    );
     const hiddenBuiltin = useMemo(
         () => hiddenModules.filter((m): m is BuiltinModule => m !== 'custom'),
         [hiddenModules],

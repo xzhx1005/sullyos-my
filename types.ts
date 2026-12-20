@@ -4187,6 +4187,13 @@ export interface TrackerEntry {
 
 export type LifeRecordModule = 'todo' | 'exercise' | 'period' | 'milkTea' | 'custom';
 
+/**
+ * 当前仍然存在的生活记录模块。
+ * 读旧设置时要据此过滤一遍：老版本隐藏过的药盒/饮水/睡眠/饮食/记账已经下线，
+ * 残留的 id 会让「已收」按钮列出一排没有意义的英文模块名。
+ */
+export const LIFE_RECORD_MODULES: LifeRecordModule[] = ['todo', 'exercise', 'period', 'milkTea', 'custom'];
+
 export type LifeRecordThemeId =
     | 'mizuiro'
     | 'lilac'
