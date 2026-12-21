@@ -15,7 +15,7 @@ const SELF_HANDLED: AppID[] = [
     AppID.Call, AppID.VoiceDesigner, AppID.MemoryPalace,
     AppID.Handbook, AppID.QQBridge,
     AppID.FriendFeed, AppID.CustomApp, AppID.AppManager, AppID.LifeRecord,
-    AppID.PhotoStudio,
+    AppID.PhotoStudio, AppID.BuyApproval,
 ];
 
 describe('shellHandlesSafeArea', () => {
@@ -39,7 +39,7 @@ describe('shellHandlesSafeArea', () => {
         'WorldbookApp', 'VoiceDesignerApp', 'PersonaSim', 'DateApp',
         'CheckPhone', 'Gallery', 'HandbookApp', 'Settings', 'JournalApp',
         'UserApp', 'CallApp',
-        'MemoryPalaceApp', 'FAQApp', 'Character', 'ScheduleApp', 'QQBridge', 'Appearance',
+        'MemoryPalaceApp', 'FAQApp', 'Character', 'ScheduleApp', 'QQBridge', 'Appearance', 'BuyApprovalApp',
     ];
     const readApp = (name: string) => readFileSync(path.resolve(__dirname, `../apps/${name}.tsx`), 'utf8');
 

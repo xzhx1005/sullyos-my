@@ -133,11 +133,11 @@ title: 夜航日记
         format: 'sullyos-worldbook',
         version: 1,
         worldbook: { entries: {
-          '0': { comment: '骰子规则', content: '检定用 d20。', constant: true, key: [], scenes: ['apps.trpg'] },
+          '0': { comment: '骰子规则', content: '检定用 d20。', constant: true, key: [], scenes: ['apps.checkPhone'] },
           '1': { comment: '雾港', content: '港口终年起雾。', constant: true, key: [], scenes: ['apps', 'future.scene'] },
           '2': { comment: '封存', content: '暂不使用。', constant: true, key: [], scenes: [] },
           '3': { comment: '通用', content: '不限场景。', constant: true, key: [] },
-          '4': { comment: '写错了', content: '场景不是数组。', constant: true, key: [], scenes: 'apps.trpg' },
+          '4': { comment: '写错了', content: '场景不是数组。', constant: true, key: [], scenes: 'apps.checkPhone' },
         } },
       }),
       '```',
@@ -146,7 +146,7 @@ title: 夜航日记
     expect(validateInstallableArtifact(artifact)).toEqual([]);
     expect(buildInstallablePreviewDocument(artifact)).toContain('5 个条目');
     const books = installableToWorldbooks(artifact);
-    expect(books.map(book => book.scenes)).toEqual([['apps.trpg'], ['apps', 'future.scene'], [], undefined, undefined]);
+    expect(books.map(book => book.scenes)).toEqual([['apps.checkPhone'], ['apps', 'future.scene'], [], undefined, undefined]);
     // 安装时挂给角色走的挂载缓存也要带着场景，生成时读的是它。
     expect(upsertMountedWorldbooks([], books).map(book => book.scenes)).toEqual(books.map(book => book.scenes));
     const restored = parseStandardWorldbook(serializeSullyWorldbook(books), '复原');
@@ -154,7 +154,7 @@ title: 夜航日记
 
     // 酒馆格式（顶层 entries）不带场景字段，装上就是所有场景。
     const tavern = installableToWorldbooks({
-      kind: 'worldbook', title: '旧作', payload: { category: '旧作', entries: { '0': { comment: 'a', content: 'b', scenes: ['apps.trpg'] } } },
+      kind: 'worldbook', title: '旧作', payload: { category: '旧作', entries: { '0': { comment: 'a', content: 'b', scenes: ['apps.checkPhone'] } } },
     });
     expect(tavern[0].scenes).toBeUndefined();
   });

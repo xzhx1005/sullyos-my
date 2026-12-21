@@ -50,12 +50,12 @@ import { sanitizeRestoredCustomApps } from './customApps/restoredApps';
 import {
     CharacterProfile, ChatTheme, Message, UserProfile,
     Task, Anniversary, DiaryEntry, RoomTodo, RoomNote, DailySchedule,
-    GalleryImage, FullBackupData, GroupProfile, SocialPost, StudyCourse, GameSession, Worldbook, NovelBook, Emoji, EmojiCategory,
+    GalleryImage, FullBackupData, GroupProfile, SocialPost, StudyCourse, GameSession, Worldbook, NovelBook, Emoji, EmojiCategory, BuyApprovalLog,
     BankTransaction, SavingsGoal, BankFullState, DollhouseState, XhsStockImage, XhsActivityRecord, XhsOwnedPost, SongSheet, QuizSession, GuidebookSession,
     LifeSimState, HandbookEntry, Tracker, TrackerEntry, HotNewsSnapshot,
     LifeRecord, MedPlan, LifeRecordSettings, WorkoutRoutine, CharacterGroup,
     LIFE_RECORD_MODULES,
-    VRWorldNovel, VRLibraryCategory, VRNovelAnnotation, CustomCreatorPart, VRMusicRoomState, VRGuestbookState, VRScript, VRStagedPlay, VRLetter,
+    VRWorldNovel, VRNovelAnnotation, CustomCreatorPart, VRMusicRoomState, VRGuestbookState, VRScript, VRStagedPlay, VRLetter,
     WorldProfile, WorldEpisode, StoryTheaterEntry, StoryTheaterPreset, StoryTheaterMask
 } from '../types';
 import { exportLuckinLocal, importLuckinLocal, exportMcdLocal, importMcdLocal } from './mcdLuckinBackup';
@@ -85,7 +85,10 @@ const DB_NAME = spaceDatabaseName('AetherOS_Data');
 // v78：生活记录独立 App 新增 workout_routines（跟练动作本）。
 // v79：自定义 App（custom_apps 已安装的包，custom_app_data 各 App 自己的键值数据，见 docs/custom-apps.md）。
 //      有的测试库在更早的版本号上就建了这两张表，所以建表和建索引都按「不存在才建」写，不看 oldVersion。
-const DB_VERSION = 79;
+// v80：游戏 App 的 game_reviews（该 App 已下线，表留着不影响；旧库可能停在 80）。升级靠版本号递增才会跑，
+//      所以新增表必须继续往上加号，不能复用已经发出去的版本号。
+// v81：买了吗新增 buy_approvals（审批单 + 角色结论，只存在这个 App，不进聊天与记忆）。
+const DB_VERSION = 81;
 
 const STORE_CHARACTERS = 'characters';
 const STORE_CHAR_GROUPS = 'character_groups'; // 角色分组定义（角色通过 groupId 指向；与群聊 groups 无关）
@@ -108,6 +111,9 @@ const STORE_JOURNAL_STICKERS = 'journal_stickers';
 const STORE_SOCIAL_POSTS = 'social_posts';
 const STORE_COURSES = 'courses';
 const STORE_GAMES = 'games';
+const STORE_BUY_APPROVALS = 'buy_approvals'; // 买了吗：用户的审批单 + 审批角色给的结论
+/** 书库分类在 vr_settings 里的固定记录 id（旧数据兼容，随角色迁移时按它合并分类）。 */
+export const VR_LIBRARY_RECORD = 'library-categories-v1';
 const STORE_WORLDBOOKS = 'worldbooks'; 
 const STORE_NOVELS = 'novels'; 
 const STORE_BANK_TX = 'bank_transactions';
@@ -489,6 +495,7 @@ function makeSpaceOpener(DB_NAME: string) {
       createStore(STORE_SOCIAL_POSTS, { keyPath: 'id' });
       createStore(STORE_COURSES, { keyPath: 'id' });
       createStore(STORE_GAMES, { keyPath: 'id' }); 
+      createStore(STORE_BUY_APPROVALS, { keyPath: 'id' });
       createStore(STORE_WORLDBOOKS, { keyPath: 'id' }); 
       createStore(STORE_NOVELS, { keyPath: 'id' });
 
@@ -3294,6 +3301,29 @@ export const DB = {
       transaction.objectStore(STORE_GAMES).delete(id);
   },
 
+  getAllBuyApprovals: async (): Promise<BuyApprovalLog[]> => {
+      const db = await openDB();
+      if (!db.objectStoreNames.contains(STORE_BUY_APPROVALS)) return [];
+      return new Promise((resolve, reject) => {
+          const transaction = db.transaction(STORE_BUY_APPROVALS, 'readonly');
+          const request = transaction.objectStore(STORE_BUY_APPROVALS).getAll();
+          request.onsuccess = () => resolve(request.result || []);
+          request.onerror = () => reject(request.error);
+      });
+  },
+
+  saveBuyApproval: async (approval: BuyApprovalLog): Promise<void> => {
+      const db = await openDB();
+      const transaction = db.transaction(STORE_BUY_APPROVALS, 'readwrite');
+      transaction.objectStore(STORE_BUY_APPROVALS).put(approval);
+  },
+
+  deleteBuyApproval: async (id: string): Promise<void> => {
+      const db = await openDB();
+      const transaction = db.transaction(STORE_BUY_APPROVALS, 'readwrite');
+      transaction.objectStore(STORE_BUY_APPROVALS).delete(id);
+  },
+
   getAllWorldbooks: async (): Promise<Worldbook[]> => {
       const db = await openDB();
       if (!db.objectStoreNames.contains(STORE_WORLDBOOKS)) return [];
@@ -3579,35 +3609,6 @@ export const DB = {
   },
 
   // --- VR World 「彼方」 全局小说库 ---
-  getVRLibraryCategories: async (): Promise<VRLibraryCategory[]> => {
-      const db = await openDB();
-      const rows = await readLocalCursor<{ categories?: VRLibraryCategory[] }>(db, STORE_VR_SETTINGS, { query: VR_LIBRARY_RECORD, limit: 1 });
-      return rows[0]?.categories || [];
-  },
-
-  editVRLibrary: async (edit: LibraryEdit): Promise<void> => {
-      const db = await openDB();
-      return new Promise((resolve, reject) => {
-          const tx = db.transaction([STORE_VR_SETTINGS, STORE_VR_NOVELS], 'readwrite');
-          const settings = tx.objectStore(STORE_VR_SETTINGS), books = tx.objectStore(STORE_VR_NOVELS);
-          const categoryRequest = settings.get(VR_LIBRARY_RECORD), novelRequest = books.getAll();
-          let ready = 0;
-          let failure: unknown;
-          const apply = () => {
-              if (++ready !== 2) return;
-              try {
-                  const result = editLibrary(categoryRequest.result?.categories || [], novelRequest.result || [], edit);
-                  settings.put({ id: VR_LIBRARY_RECORD, categories: result.categories });
-                  for (const novel of result.changed) books.put(novel);
-              } catch (error) { failure = error; tx.abort(); }
-          };
-          categoryRequest.onsuccess = apply;
-          novelRequest.onsuccess = apply;
-          tx.oncomplete = () => resolve();
-          tx.onerror = tx.onabort = () => reject(failure || tx.error || new Error('书库分类保存失败'));
-      });
-  },
-
   getVRNovelSummaries: async (): Promise<import('../types').VRWorldNovelSummary[]> => {
       const db = await openDB();
       if (!db.objectStoreNames.contains(STORE_VR_NOVELS)) return [];
@@ -4531,7 +4532,7 @@ export const DB = {
           });
       };
 
-      const [characters, characterGroups, messages, themes, emojis, emojiCategories, assets, galleryImages, userProfiles, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, journalStickers, socialPosts, courses, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks, novels, bankTx, bankData, xhsActivities, xhsOwnedPosts, xhsStockImages, songs, quizzes, guidebookSessions, scheduledMessages, lifeSimStates, handbooks, trackers, trackerEntries, hotNewsSnapshots, vrNovels, vrAnnotations, customCreatorParts, vrMusic, vrGuestbook, vrScripts, vrStagedPlays, vrPresets, vrLetters, vrSettings, worlds, worldEpisodes, lifeRecords, medPlans, lifeRecordSettings, customApps, customAppData, workoutRoutines] = await Promise.all([
+      const [characters, characterGroups, messages, themes, emojis, emojiCategories, assets, galleryImages, userProfiles, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, journalStickers, socialPosts, courses, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks, novels, bankTx, bankData, xhsActivities, xhsOwnedPosts, xhsStockImages, songs, quizzes, guidebookSessions, scheduledMessages, lifeSimStates, handbooks, trackers, trackerEntries, hotNewsSnapshots, vrNovels, vrAnnotations, customCreatorParts, vrMusic, vrGuestbook, vrScripts, vrStagedPlays, vrPresets, vrLetters, vrSettings, worlds, worldEpisodes, lifeRecords, medPlans, lifeRecordSettings, customApps, customAppData, workoutRoutines, buyApprovals] = await Promise.all([
           getAllFromStore(STORE_CHARACTERS),
           getAllFromStore(STORE_CHAR_GROUPS),
           getAllFromStore(STORE_MESSAGES),
@@ -4588,6 +4589,7 @@ export const DB = {
           getAllFromStore(STORE_CUSTOM_APPS),
           getAllFromStore(STORE_CUSTOM_APP_DATA),
           getAllFromStore(STORE_WORKOUT_ROUTINES),
+          getAllFromStore(STORE_BUY_APPROVALS),
       ]);
 
       // Personal backups retain the whole profile, including Chibi/3D slots.
@@ -4600,6 +4602,7 @@ export const DB = {
 
       return {
           characters, characterGroups, messages, customThemes: themes, savedEmojis: emojis, emojiCategories, assets, galleryImages, userProfile, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, savedJournalStickers: journalStickers, socialPosts, courses, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks, novels,
+          buyApprovals,
           bankState: mainState ? { ...mainState, id: undefined } : undefined,
           bankDollhouse: dollhouseRecord?.data || undefined,
           bankTransactions: bankTx,
@@ -4674,7 +4677,7 @@ export const DB = {
           STORE_CHARACTERS, STORE_CHAR_GROUPS, STORE_MESSAGES, STORE_THEMES, STORE_EMOJIS, STORE_EMOJI_CATEGORIES,
           STORE_ASSETS, STORE_GALLERY, STORE_USER, STORE_DIARIES,
           STORE_TASKS, STORE_ANNIVERSARIES, STORE_ROOM_TODOS, STORE_ROOM_NOTES,
-          STORE_GROUPS, STORE_JOURNAL_STICKERS, STORE_SOCIAL_POSTS, STORE_COURSES, STORE_GAMES, STORE_WORLDBOOKS, STORE_STORY_THEATERS, STORE_STORY_THEATER_PRESETS, STORE_STORY_THEATER_MASKS, STORE_NOVELS, STORE_SONGS,
+          STORE_GROUPS, STORE_JOURNAL_STICKERS, STORE_SOCIAL_POSTS, STORE_COURSES, STORE_GAMES, STORE_BUY_APPROVALS, STORE_WORLDBOOKS, STORE_STORY_THEATERS, STORE_STORY_THEATER_PRESETS, STORE_STORY_THEATER_MASKS, STORE_NOVELS, STORE_SONGS,
           STORE_BANK_TX, STORE_BANK_DATA,
           STORE_XHS_ACTIVITIES, STORE_XHS_OWNED_POSTS, STORE_XHS_STOCK,
           STORE_QUIZZES,
@@ -4768,6 +4771,7 @@ export const DB = {
           data.socialPosts !== undefined,
           data.courses !== undefined,
           data.games !== undefined,
+          data.buyApprovals !== undefined,
           data.worldbooks !== undefined,
           data.storyTheaters !== undefined,
           data.storyTheaterPresets !== undefined,
@@ -5184,6 +5188,10 @@ export const DB = {
           await clearAndAdd(STORE_GAMES, data.games, '游戏记录', false);
           data.games = undefined as any;
       }, data.games?.length || 0);
+      await runSection('审批单', data.buyApprovals !== undefined, async () => {
+          await clearAndAdd(STORE_BUY_APPROVALS, data.buyApprovals, '审批单', false);
+          data.buyApprovals = undefined as any;
+      }, data.buyApprovals?.length || 0);
       await runSection('世界书', data.worldbooks !== undefined, async () => {
           await clearAndAdd(STORE_WORLDBOOKS, data.worldbooks, '世界书', false);
           data.worldbooks = undefined as any;

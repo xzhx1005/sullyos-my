@@ -14,12 +14,9 @@ import { CalendarWidget } from './builtin/CalendarWidget';
 import ChatShortcutWidget from './widgets/ChatShortcutWidget';
 import ChatPreviewWidget from './widgets/ChatPreviewWidget';
 import CharStatusWidget from './widgets/CharStatusWidget';
-import BankMonthWidget from './widgets/BankMonthWidget';
 import AnniversaryWidget from './widgets/AnniversaryWidget';
 import TemplateWidget from './widgets/TemplateWidget';
 import PhotoWidget from './widgets/PhotoWidget';
-import BankTodayWidget from './widgets/BankTodayWidget';
-import BankGoalsWidget from './widgets/BankGoalsWidget';
 import JournalLatestWidget from './widgets/JournalLatestWidget';
 import TaskListWidget from './widgets/TaskListWidget';
 import CharListeningWidget from './widgets/CharListeningWidget';
@@ -53,11 +50,8 @@ const LAUNCHER_WIDGET_COMPONENTS: Readonly<Record<string, LauncherWidgetComponen
     chatShortcut: ChatShortcutWidget,
     chatPreview: ChatPreviewWidget,
     charStatus: CharStatusWidget,
-    bankMonth: BankMonthWidget,
     anniversary: AnniversaryWidget,
     photo: PhotoWidget,
-    bankToday: BankTodayWidget,
-    bankGoals: BankGoalsWidget,
     journalLatest: JournalLatestWidget,
     taskList: TaskListWidget,
     charListening: CharListeningWidget,

@@ -71,6 +71,39 @@ describe('one-shot full API request capture', () => {
         expect(JSON.stringify(capture.payload)).toContain('今天还去吗');
     });
 
+    it('only spends the armed switch on a real model call, so a bodyless request cannot leave an empty capture', async () => {
+        setApiRequestCaptureArmed(true);
+        // 只碰巧命中 URL 判定的请求（模型列表这类 GET、没带 body 的请求）不该占掉这一次抓包
+        expect(captureApiRequestOnce({ url: 'https://example.com/v1/models', method: 'GET' })).toBeNull();
+        expect(isApiRequestCaptureArmed()).toBe(true);
+        expect(captureApiRequestOnce({ url: 'https://example.com/v1/chat/completions', method: 'POST' })).toBeNull();
+        expect(isApiRequestCaptureArmed()).toBe(true);
+        expect(captureApiRequestOnce({
+            url: 'https://example.com/v1/chat/completions',
+            method: 'POST',
+            body: JSON.stringify({ model: 'gpt-test' }),
+        })).toBeNull();
+        expect(isApiRequestCaptureArmed()).toBe(true);
+        const id = captureApiRequestOnce({
+            url: 'https://example.com/v1/chat/completions?key=secret',
+            method: 'POST',
+            body: JSON.stringify({ model: 'gpt-test', messages: [{ role: 'user', content: '在吗' }] }),
+        });
+        expect(id).toEqual(expect.any(String));
+        expect(isApiRequestCaptureArmed()).toBe(false);
+
+        // 抓到的这条请求自己带地址和方法：抓空的时候才认得出是被哪个请求占掉的
+        const saved = await vi.waitFor(async () => {
+            const { DB } = await import('./db');
+            const stored = await DB.getApiRequestCapture();
+            expect(stored?.id).toBe(id);
+            return stored;
+        }, { timeout: 5000, interval: 50 });
+        expect(saved.requestMethod).toBe('POST');
+        expect(saved.requestUrl).toContain('/chat/completions');
+        expect(saved.requestUrl).not.toContain('secret');
+    });
+
     it('classifies group-chat background separately instead of calling it a system prompt', () => {
         const content = [
             '## 行为规范',

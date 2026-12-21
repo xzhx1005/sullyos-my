@@ -164,6 +164,9 @@ export interface ApiRequestCapture {
     baseUrl: string;
     presetName: string;
     model: string;
+    /** 抓到的那条请求的地址与方法（已脱敏）。抓空的时候靠它认出是被哪个请求占掉的。 */
+    requestUrl?: string;
+    requestMethod?: string;
     meta: ApiCallMeta;
     payload: unknown;
     totalChars: number;
@@ -751,6 +754,7 @@ function jsonLength(value: unknown): number {
 /** 纯函数，供拦截器和测试共同使用。 */
 export function buildApiRequestCapture(input: {
     url: string;
+    method?: string;
     body?: unknown;
     meta?: ApiCallMeta;
     capturedAt?: number;
@@ -839,6 +843,8 @@ export function buildApiRequestCapture(input: {
         baseUrl,
         presetName: resolvePresetName(baseUrl, model),
         model,
+        requestUrl: sanitizeUrlForLog(input.url),
+        ...(input.method ? { requestMethod: input.method.toUpperCase() } : {}),
         meta,
         payload,
         totalChars: jsonLength(payload),
@@ -962,6 +968,7 @@ export function formatApiRequestCaptureTxt(capture: ApiRequestCapture): string {
         `用途：${capture.meta.purpose || '—'}`,
         `角色：${capture.meta.charName || '—'}`,
         `API：${capture.presetName || capture.baseUrl || '—'}`,
+        `请求：${capture.requestMethod || '—'} ${capture.requestUrl || '—'}`,
         `模型：${capture.model || '—'}`,
         `输入 Token（模型响应自报）：${capture.promptTokens != null ? fmt(capture.promptTokens) : capture.usageStatus === 'pending' ? '等待响应' : capture.usageStatus === 'failed' ? '请求失败，无法取得' : '接口未返回 usage'}`,
         `输出 Token：${capture.completionTokens != null ? fmt(capture.completionTokens) : '—'}`,
@@ -994,7 +1001,28 @@ export function formatApiRequestCaptureTxt(capture: ApiRequestCapture): string {
 /** 抢占并保存下一次请求；成功时返回抓包 ID，未开启时返回 null。 */
 let captureSaveInFlight: { id: string; promise: Promise<void> } | null = null;
 
-export function captureApiRequestOnce(input: { url: string; body?: unknown; meta?: ApiCallMeta }): string | null {
+/**
+ * 这条请求算不算「真的发给模型的对话请求」：body 里带 messages。
+ *
+ * 抓包开关只该被这种请求消费掉。列表里偶尔会出现一次 payload 是 `{"rawBody": null}`、
+ * 0 条消息的抓取结果——那说明抢走开关的是一条只碰巧命中 URL 判定、根本没带 body 的请求
+ * （模型列表之类的 GET），用户看到的就是「本次发送统计一直抓不到东西」。
+ * 这种请求一律不占开关，继续等真正那一轮。
+ *
+ * 只看 body、不看 method：有些调用点没写 method，靠 fetch 默认的 POST 发出去，
+ * 按 method 判定会把这些真请求误判成空请求。
+ */
+function looksLikeModelCall(body: unknown): boolean {
+    if (body == null) return false;
+    let parsed: any = body;
+    if (typeof body === 'string') {
+        try { parsed = JSON.parse(body); } catch { return false; }
+    }
+    return Array.isArray(parsed?.messages) && parsed.messages.length > 0;
+}
+
+export function captureApiRequestOnce(input: { url: string; method?: string; body?: unknown; meta?: ApiCallMeta }): string | null {
+    if (!looksLikeModelCall(input.body)) return null;
     if (!claimApiRequestCapture()) return null;
     try {
         const capture = buildApiRequestCapture(input);

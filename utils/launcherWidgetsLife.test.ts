@@ -6,16 +6,13 @@ import 'fake-indexeddb/auto';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import type { BankTransaction, DiaryEntry, GalleryImage, RoomNote, SavingsGoal, Task } from '../types';
+import type { DiaryEntry, GalleryImage, RoomNote, Task } from '../types';
 import {
     PREVIEW_GALLERY_REVIEW,
-    dayExpense,
-    goalRatio,
     hourlyPickIndex,
     latestDiary,
     latestRoomNote,
     pendingTasks,
-    pickGoals,
     pickHotNewsRows,
     roomDayKey,
     taskDateText,
@@ -39,30 +36,6 @@ vi.mock('../context/OSContext', () => ({
 }));
 
 // ---- 纯计算 ----
-
-const tx = (amount: number, dateStr: string, type?: 'income' | 'expense'): BankTransaction =>
-    ({ id: `${dateStr}-${amount}-${type}`, amount, dateStr, timestamp: 0, note: '', category: '', ...(type ? { type } : {}) });
-
-describe('dayExpense', () => {
-    it('只算这一天的支出，没有 type 的旧流水算支出，收入不算', () => {
-        const list = [tx(10.1, '2026-12-01'), tx(5.2, '2026-12-01', 'expense'), tx(100, '2026-12-01', 'income'), tx(50, '2026-11-30')];
-        expect(dayExpense(list, '2026-12-01')).toBe(15.3);
-        expect(dayExpense([], '2026-12-01')).toBe(0);
-    });
-});
-
-describe('存钱目标', () => {
-    const goal = (id: string, isCompleted: boolean): SavingsGoal => ({ id, name: id, icon: '', currentAmount: 1, targetAmount: 2, isCompleted });
-    it('没攒完的排前面，其余保持原顺序，只取 count 个', () => {
-        const picked = pickGoals([goal('a', true), goal('b', false), goal('c', false), goal('d', true)], 3);
-        expect(picked.map(g => g.id)).toEqual(['b', 'c', 'a']);
-    });
-    it('进度夹在 0~1，目标不合法按 0', () => {
-        expect(goalRatio(50, 200)).toBe(0.25);
-        expect(goalRatio(300, 200)).toBe(1);
-        expect(goalRatio(10, 0)).toBe(0);
-    });
-});
 
 describe('latestDiary', () => {
     const diary = (id: string, date: string, timestamp: number, text: string, replied = false): DiaryEntry => ({
@@ -187,13 +160,9 @@ describe('相册按小时挑图', () => {
 // ---- 组件 ----
 
 const WIDGETS = {
-    bankToday: ['BankTodayWidget', ['2x1', '2x2']],
-    bankGoals: ['BankGoalsWidget', ['2x2', '4x2']],
     journalLatest: ['JournalLatestWidget', ['2x1', '2x2']],
     taskList: ['TaskListWidget', ['2x2', '4x2']],
     charListening: ['CharListeningWidget', ['2x1', '2x2']],
-    roomTodo: ['RoomTodoWidget', ['2x2', '4x2']],
-    roomNote: ['RoomNoteWidget', ['2x1', '2x2']],
     charGallery: ['CharGalleryWidget', ['2x2', '4x2', '4x4']],
 } as const;
 type Kind = keyof typeof WIDGETS;
@@ -209,13 +178,9 @@ const render = (Widget: React.FC<Record<string, unknown>>, kind: string, size: s
 
 describe('生活类组件的静态预览', () => {
     const expected: Record<Kind, string | ((size: string) => string)> = {
-        bankToday: '¥68.5',
-        bankGoals: '一起去看海',
         journalLatest: '今天下了一整天的雨',
         taskList: '交读书笔记',
         charListening: '晴天',
-        roomTodo: '给窗台的花浇水',
-        roomNote: '今天路过面包店',
         charGallery: size => size === '2x2' ? '小明' : PREVIEW_GALLERY_REVIEW,
     };
     it.each(Object.keys(WIDGETS) as Kind[])('%s 每个尺寸都同步渲染出示例内容', async kind => {
@@ -230,27 +195,20 @@ describe('生活类组件的静态预览', () => {
     });
 });
 
-// 已花 / 预算 ≈ 0.73（实际 0.72999…）：属性里出现 73 / 72.99 / 0.729 就说明比例漏进了 SVG 属性或内联宽度
+// 私人金额只放进文本节点：属性里出现这些数字就说明数据漏进了 SVG 属性或内联宽度
 const POISON = {
     spent: 13579.24, budget: 18601.7, remaining: 5022.46,
-    goal: '毒药目标POISONGOAL', diary: '毒药日记POISONDIARY', task: '毒药待办POISONTASK',
+    diary: '毒药日记POISONDIARY', task: '毒药待办POISONTASK',
     hot: '毒药热点POISONHOT', source: '毒药平台POISONSRC', song: '毒药歌POISONSONG', artist: '毒药歌手POISONART',
-    vibe: '毒药心境POISONVIBE', todo: '毒药小屋POISONTODO', note: '毒药纸条POISONNOTE', review: '毒药点评POISONREVIEW',
+    vibe: '毒药心境POISONVIBE', review: '毒药点评POISONREVIEW',
 } as const;
 const FORBIDDEN_IN_ATTRIBUTES = ['POISON', String(POISON.spent), String(POISON.budget), String(POISON.remaining)];
-const RATIO_FORMS = ['73', '72.99', '0.729'];
-// 图标的路径数据（固定的 path d）里本来就有各种数字，比例的检查跳过它
-const ICON_PATH_ATTRIBUTE = /^path d=/;
 
 describe('生活类组件：私人数据只在文本节点里', () => {
     const shown: Record<Kind, string[]> = {
-        bankToday: [String(POISON.spent)],
-        bankGoals: [POISON.goal],
         journalLatest: [POISON.diary],
         taskList: [POISON.task],
         charListening: [POISON.song],
-        roomTodo: [POISON.todo, '✓', '○'],
-        roomNote: [POISON.note],
         charGallery: [],
     };
     it.each(Object.keys(WIDGETS) as Kind[])('%s', async kind => {
@@ -260,14 +218,10 @@ describe('生活类组件：私人数据只在文本节点里', () => {
         }));
         vi.doMock('../components/launcher/widgetData/life', () => ({
             useOpenCharacterApp: () => () => {},
-            useBankToday: () => ({ currency: '¥', spent: POISON.spent, budget: POISON.budget }),
-            useBankGoals: () => ({ currency: '¥', goals: [{ id: 'g1', name: POISON.goal, icon: '🌊', currentAmount: POISON.spent, targetAmount: POISON.budget, isCompleted: false }] }),
             useLatestDiary: () => ({ date: '2026-12-01', opening: POISON.diary, replied: true }),
             usePendingTasks: () => [{ id: 't1', title: POISON.task, supervisorId: 'c1', date: '2026-11-01', overdue: true }],
             useHotNews: () => ({ fetchedAt: Date.now(), rows: [{ title: POISON.hot, source: POISON.source, hot: true }] }),
             useCharListening: () => ({ songName: POISON.song, artists: POISON.artist, vibe: POISON.vibe }),
-            useRoomTodo: () => [{ text: POISON.todo, done: true }, { text: POISON.todo, done: false }],
-            useLatestRoomNote: () => ({ content: POISON.note, type: 'gossip', timestamp: Date.now() }),
             useHourlyGalleryPhoto: () => ({ url: 'data:image/png;base64,AAAA', review: POISON.review }),
         }));
         const Widget = await loadWidget(kind);
@@ -280,14 +234,6 @@ describe('生活类组件：私人数据只在文本节点里', () => {
             const attributes = [...root.querySelectorAll('*')].flatMap(element => [...element.attributes].map(attr => `${element.tagName.toLowerCase()} ${attr.name}="${attr.value}"`));
             for (const attribute of attributes) {
                 for (const forbidden of FORBIDDEN_IN_ATTRIBUTES) expect(attribute, `${kind} ${size}`).not.toContain(forbidden);
-                if (ICON_PATH_ATTRIBUTE.test(attribute)) continue;
-                for (const forbidden of RATIO_FORMS) expect(attribute, `${kind} ${size}`).not.toContain(forbidden);
-            }
-            if (kind === 'roomTodo') {
-                // 勾了和没勾的两行，元素和属性一模一样，只有文本不同
-                const shape = (row: Element) => [row, ...row.querySelectorAll('*')].map(element => [...element.attributes].map(attr => `${attr.name}=${attr.value}`).join(' '));
-                const [done, open] = [...root.querySelectorAll('.sully-widget-row')];
-                expect(shape(done), size).toEqual(shape(open));
             }
         }
         vi.doUnmock('../components/launcher/widgetData');

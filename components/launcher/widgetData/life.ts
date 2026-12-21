@@ -17,22 +17,16 @@ import { SCHEDULE_CHANGE_EVENT } from '../../../utils/scheduleChange';
 import { resolveCharTimeZone } from '../../../utils/timezone';
 import { getHourlyGalleryImage } from '../../../utils/launcherWidgetReads/life';
 import {
-    PREVIEW_BANK_TODAY,
     PREVIEW_GALLERY_REVIEW,
-    PREVIEW_GOALS,
     PREVIEW_LISTENING,
-    dayExpense,
-    localHourNumber,
     latestDiary,
+    localHourNumber,
     pendingTasks,
-    pickGoals,
     pickHotNewsRows,
     previewDiary,
     previewHotNews,
     previewTasks,
-    type WidgetBankToday,
     type WidgetDiary,
-    type WidgetGoal,
     type WidgetHotNews,
     type WidgetTask,
 } from '../../../utils/launcherWidgetData/life';
@@ -81,29 +75,6 @@ function useWidgetRead<T>(key: string | null, read: () => Promise<T>, events: re
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [key, isDataLoaded, eventsKey]);
     return loaded && loaded.key === key ? loaded.value : undefined;
-}
-
-/**
- * 今天（设备日期）花了多少、日预算多少。今天的支出从流水自己算：存钱罐里的 todaySpent 只在打开存钱罐时按天重置，不准。
- * 流水表没有按日期的索引，只能整表读。
- */
-export function useBankToday(staticPreview: boolean): WidgetBankToday | undefined {
-    const todayKey = useLocalDateKey();
-    const value = useWidgetRead(staticPreview ? null : todayKey, async () => {
-        const [transactions, bank] = await Promise.all([DB.getAllTransactions(), DB.getBankState()]);
-        const budget = Number(bank?.config?.dailyBudget);
-        return { currency: bank?.config?.currencySymbol || '¥', spent: dayExpense(transactions, todayKey), budget: budget > 0 ? budget : 0 };
-    }, NO_EVENTS, 'Widget bank today');
-    return staticPreview ? PREVIEW_BANK_TODAY : value;
-}
-
-/** 存钱目标，最多 count 个（挑法见 pickGoals）。 */
-export function useBankGoals(staticPreview: boolean, count: number): { currency: string; goals: WidgetGoal[] } | undefined {
-    const value = useWidgetRead(staticPreview ? null : `goals|${count}`, async () => {
-        const bank = await DB.getBankState();
-        return { currency: bank?.config?.currencySymbol || '¥', goals: pickGoals(bank?.goals || [], count) };
-    }, NO_EVENTS, 'Widget bank goals');
-    return staticPreview ? { currency: '¥', goals: PREVIEW_GOALS.slice(0, count) } : value;
 }
 
 /** 某个角色交换日记的最新一篇。null = 一篇都没有。 */

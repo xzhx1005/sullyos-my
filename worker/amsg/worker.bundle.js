@@ -13822,7 +13822,7 @@ var SIDE_EFFECT_TAGS = [
     re: /\[\[XHS_SHARE:\s*(\d+)\]\]/g,
     toDirective: (m) => ({ type: "xhs_share", idx: Number(m[1]) })
   },
-  // [[LIFE:MED|布洛芬]] 生活记录代记 — 跟 chatParser.ts 的 `\[\[LIFE:[^\]]*\]\]` 同口径,
+  // [[LIFE:EXERCISE|跑步|30分钟]] 生活记录代记 — 跟 chatParser.ts 的 `\[\[LIFE:[^\]]*\]\]` 同口径,
   // 冒号后整段原样带走, 不在这里拆 verb/args (那份解析在 lifeRecords.parseLifeDirective)。
   {
     re: /\[\[LIFE:([^\]]*)\]\]/g,
@@ -16804,9 +16804,9 @@ var WORLDBOOK_SCENE_CATEGORIES = [
     subs: [
       { id: "offline.date", label: "\u89C1\u9762" },
       { id: "offline.call", label: "\u901A\u8BDD" },
-      { id: "offline.home3d", label: "3D \u5C0F\u5C4B" },
-      { id: "offline.companion", label: "\u684C\u9762\u966A\u4F34" },
-      { id: "offline.room", label: "\u5C0F\u5C0F\u7A9D" }
+      { id: "offline.home3d", label: "3D \u5C0F\u5C4B", retired: true },
+      { id: "offline.companion", label: "\u684C\u9762\u966A\u4F34", retired: true },
+      { id: "offline.room", label: "\u5C0F\u5C0F\u7A9D", retired: true }
     ]
   },
   {
@@ -16814,7 +16814,7 @@ var WORLDBOOK_SCENE_CATEGORIES = [
     label: "\u5176\u4ED6 App \u73A9\u6CD5",
     subs: [
       { id: "apps.storyTheater", label: "\u89C1\u9762\xB7\u5267\u60C5", appManaged: true },
-      { id: "apps.trpg", label: "\u8DD1\u56E2" },
+      { id: "apps.trpg", label: "\u8DD1\u56E2", retired: true },
       { id: "apps.friendFeed", label: "\u54D4\u54D4" },
       { id: "apps.checkPhone", label: "\u67E5\u624B\u673A" },
       { id: "apps.personaSim", label: "\u4EBA\u683C\u6A21\u62DF" },
@@ -16822,18 +16822,19 @@ var WORLDBOOK_SCENE_CATEGORIES = [
       { id: "apps.scheduleTheater", label: "\u65E5\u7A0B\u5C0F\u5267\u573A" },
       { id: "apps.timeContract", label: "\u65F6\u5149\u5951\u7EA6" },
       { id: "apps.journal", label: "\u4EA4\u6362\u65E5\u8BB0" },
-      { id: "apps.study", label: "\u81EA\u4E60\u5BA4" },
-      { id: "apps.songwriting", label: "\u5199\u6B4C" },
-      { id: "apps.guidebook", label: "\u653B\u7565\u672C" },
-      { id: "apps.novel", label: "\u7B14\u53CB\u4F1A" },
-      { id: "apps.lifeSim", label: "\u90FD\u5E02\u4EBA\u751F" },
-      { id: "apps.vrFreeRoam", label: "\u5F7C\u65B9\xB7\u81EA\u7531\u6D3B\u52A8" },
-      { id: "apps.vrTheater", label: "\u5F7C\u65B9\xB7\u5267\u9662" },
-      { id: "apps.vrChipNote", label: "\u5F7C\u65B9\xB7\u82AF\u7247\u968F\u7B14" },
-      { id: "apps.worldHome", label: "\u5BB6\u56ED" },
-      { id: "apps.like520", label: "\u7279\u522B\u65F6\u5149\xB7520" },
-      { id: "apps.qixi", label: "\u7279\u522B\u65F6\u5149\xB7\u4E03\u5915" },
+      { id: "apps.study", label: "\u81EA\u4E60\u5BA4", retired: true },
+      { id: "apps.songwriting", label: "\u5199\u6B4C", retired: true },
+      { id: "apps.guidebook", label: "\u653B\u7565\u672C", retired: true },
+      { id: "apps.novel", label: "\u7B14\u53CB\u4F1A", retired: true },
+      { id: "apps.lifeSim", label: "\u90FD\u5E02\u4EBA\u751F", retired: true },
+      { id: "apps.vrFreeRoam", label: "\u5F7C\u65B9\xB7\u81EA\u7531\u6D3B\u52A8", retired: true },
+      { id: "apps.vrTheater", label: "\u5F7C\u65B9\xB7\u5267\u9662", retired: true },
+      { id: "apps.vrChipNote", label: "\u5F7C\u65B9\xB7\u82AF\u7247\u968F\u7B14", retired: true },
+      { id: "apps.worldHome", label: "\u5BB6\u56ED", retired: true },
+      { id: "apps.like520", label: "\u7279\u522B\u65F6\u5149\xB7520", retired: true },
+      { id: "apps.qixi", label: "\u7279\u522B\u65F6\u5149\xB7\u4E03\u5915", retired: true },
       { id: "apps.customApps", label: "\u81EA\u5B9A\u4E49 App" },
+      { id: "apps.buyApproval", label: "\u4E70\u4E86\u5417" },
       { id: "apps.bank", label: "\u5B58\u94B1\u7F50", hidden: true },
       { id: "apps.handbook", label: "\u624B\u8D26", hidden: true }
     ]
@@ -16852,6 +16853,15 @@ var WORLDBOOK_SCENE_CATEGORIES = [
 var CATEGORIES = WORLDBOOK_SCENE_CATEGORIES;
 var CATEGORY_BY_ID = new Map(CATEGORIES.map((category) => [category.id, category]));
 var SUB_BY_ID = new Map(CATEGORIES.flatMap((category) => category.subs.map((sub) => [sub.id, { sub, category }])));
+var RETIRED_WORLDBOOK_SCENES = /* @__PURE__ */ new Set([
+  "offline.outing",
+  "apps.spark",
+  "apps.dream",
+  "apps.memoryDive",
+  "apps.valentine",
+  "apps.whiteDay",
+  ...WORLDBOOK_SCENE_CATEGORIES.flatMap((category) => category.subs.filter((sub) => sub.retired).map((sub) => sub.id))
+]);
 
 // utils/worldbook.ts
 var rollWorldbookProbability = (probability, random = Math.random) => {

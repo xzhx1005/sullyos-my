@@ -84,6 +84,7 @@ export const WORLDBOOK_SCENE_CATEGORIES = [
             { id: 'apps.like520', label: '特别时光·520', retired: true },
             { id: 'apps.qixi', label: '特别时光·七夕', retired: true },
             { id: 'apps.customApps', label: '自定义 App' },
+            { id: 'apps.buyApproval', label: '买了吗' },
             { id: 'apps.bank', label: '存钱罐', hidden: true },
             { id: 'apps.handbook', label: '手账', hidden: true },
         ],

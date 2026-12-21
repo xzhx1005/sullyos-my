@@ -27,6 +27,7 @@ import {
   Receipt,
   Camera,
   PenNib,
+  ShoppingCart,
 } from '@phosphor-icons/react';
 
 // SVG 图标库 - Phosphor Icons
@@ -56,6 +57,7 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   LifeRecord: ({ className }) => <Leaf className={className} weight="regular" />,
   ApiCallLog: ({ className }) => <Receipt className={className} weight="regular" />,
   PhotoStudio: ({ className }) => <Camera className={className} weight="regular" />,
+  BuyApproval: ({ className }) => <ShoppingCart className={className} weight="regular" />,
 };
 
 export const INSTALLED_APPS: AppConfig[] = [
@@ -85,6 +87,7 @@ export const INSTALLED_APPS: AppConfig[] = [
     { id: AppID.AppManager, name: '应用管理', icon: 'AppManager', color: 'slate' },
   ] : []),
   { id: AppID.PhotoStudio, name: '照相馆', icon: 'PhotoStudio', color: 'rose' },
+  { id: AppID.BuyApproval, name: '买了吗', icon: 'BuyApproval', color: 'amber' },
   // { id: AppID.QQBridge, name: 'QQ 桥', icon: 'QQBridge', color: 'sky' }, // Hidden temporarily
 ];
 

@@ -71,10 +71,8 @@ export const galleryPages = (app: GalleryApp): GalleryPage[] =>
 /** 推荐区优先放的几个：数据多半现成、一眼能看出是什么。 */
 const RECOMMENDED_PREFERENCE: ReadonlyArray<readonly [kind: string, size: string]> = [
     ['chatPreview', '2x2'],
-    ['bankToday', '2x2'],
     ['clock', '2x2'],
     ['anniversary', '2x2'],
-    ['bankMonth', '2x2'],
     ['charStatus', '2x2'],
 ];
 

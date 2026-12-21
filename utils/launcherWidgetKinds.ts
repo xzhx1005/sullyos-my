@@ -82,7 +82,6 @@ export const BUILTIN_WIDGET_KINDS: Readonly<Record<string, LauncherWidgetKind>> 
     { kind: 'chatShortcut', name: '聊天快捷入口', app: 'chat', description: '一点就进这个角色的聊天。', sizes: sizes('1x1', '2x1'), fields: ['character'] },
     { kind: 'chatPreview', name: '最近消息', app: 'chat', description: '和角色的最近一条消息。', sizes: sizes('2x2', '4x2'), fields: ['character'] },
     { kind: 'charStatus', name: '角色此刻', app: 'character', description: '角色现在在做什么、心情怎么样。', sizes: sizes('2x2', '4x1'), fields: ['character'] },
-    { kind: 'bankMonth', name: '本月收支', app: 'life_record', description: '这个月花了多少、进了多少。', sizes: sizes('2x2', '2x1') },
     { kind: 'anniversary', name: '纪念日', app: 'schedule', description: '查看最近或指定纪念日的倒数与累计天数。', sizes: sizes('2x2', '2x1'), fields: ['anniversary', 'image', 'anniversaryStyle'] },
     { kind: 'photo', name: '照片', app: 'gallery', description: '放一张你自己挑的图。', sizes: sizes('2x2', '1x1', '2x1', '4x2', '4x4'), fields: ['image'] },
     // —— 以下按 App 分区 ——
@@ -97,8 +96,6 @@ export const BUILTIN_WIDGET_KINDS: Readonly<Record<string, LauncherWidgetKind>> 
     { kind: 'friendFeedLatest', name: '哔哔新动态', app: 'friend_feed', description: '好友圈的最新动态和给你的新回复。', sizes: sizes('2x2', '4x2', '4x4') },
     { kind: 'dateResume', name: '继续见面', app: 'date', description: '回到上次没结束的见面。', sizes: sizes('2x2', '4x2'), fields: ['character'] },
     { kind: 'userCard', name: '我的名片', app: 'user', description: '你的头像、名字和简介。', sizes: sizes('2x1', '2x2') },
-    { kind: 'bankToday', name: '今日预算', app: 'life_record', description: '今天花了多少，日预算还剩多少。', sizes: sizes('2x1', '2x2') },
-    { kind: 'bankGoals', name: '存钱目标', app: 'life_record', description: '每个存钱目标攒到哪了。', sizes: sizes('2x2', '4x2') },
     { kind: 'journalLatest', name: '交换日记', app: 'journal', description: '最新一篇日记，TA 回信了会标出来。', sizes: sizes('2x1', '2x2'), fields: ['character'] },
     { kind: 'taskList', name: '待办清单', app: 'schedule', description: '还没完成的待办，按截止时间排。', sizes: sizes('2x2', '4x2') },
     { kind: 'askSully', name: '问 Sully', app: 'faq', description: '一点就进使用帮助的咨询台。', sizes: sizes('1x1', '2x1') },

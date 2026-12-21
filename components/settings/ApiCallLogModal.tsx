@@ -620,6 +620,11 @@ const OneShotCapturePanel: React.FC<{
                             <div className="mt-2 border-t border-emerald-100/70 pt-2 text-[9px] leading-relaxed text-slate-400">
                                 辅助计数：请求 JSON {fmt(capture.totalChars)} 字符（非 Token） · {capture.messageCount} 条消息 · {capture.sections.length} 个分区
                             </div>
+                            {capture.requestUrl && (
+                                <div className="mt-0.5 truncate text-[9px] leading-relaxed text-slate-300" title={capture.requestUrl}>
+                                    {capture.requestMethod || '—'} {capture.requestUrl}
+                                </div>
+                            )}
                         </div>
 
                         {duplicateSummary && (

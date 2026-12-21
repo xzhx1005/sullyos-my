@@ -1,5 +1,5 @@
 /**
- * 桌面信息组件（聊天快捷入口、最近消息、角色此刻、本月收支、纪念日）和模板组件共用的纯计算。
+ * 桌面信息组件（聊天快捷入口、最近消息、角色此刻、纪念日）和模板组件共用的纯计算。
  * 取数在 components/launcher/widgetData.ts，这里只放不碰数据库、不碰 React 的部分，方便单测。
  */
 import type { Anniversary, BankTransaction, CharacterBuff, CharacterProfile, ScheduleSlot } from '../types';

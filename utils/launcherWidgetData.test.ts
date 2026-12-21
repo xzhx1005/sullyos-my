@@ -183,7 +183,6 @@ describe('桌面信息组件的静态预览', () => {
             chatShortcut: [(await import('../components/launcher/widgets/ChatShortcutWidget')).default, ['1x1', '2x1'], '小明'],
             chatPreview: [(await import('../components/launcher/widgets/ChatPreviewWidget')).default, ['2x2', '4x2'], PREVIEW_MESSAGE_TEXT],
             charStatus: [(await import('../components/launcher/widgets/CharStatusWidget')).default, ['2x2', '4x1'], '在咖啡馆看书'],
-            bankMonth: [(await import('../components/launcher/widgets/BankMonthWidget')).default, ['2x2', '2x1'], '¥1286.5'],
             anniversary: [(await import('../components/launcher/widgets/AnniversaryWidget')).default, ['2x2', '2x1'], '第一次见面'],
         } as const;
         for (const [kind, [Widget, sizes, expected]] of Object.entries(widgets)) {

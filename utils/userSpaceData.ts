@@ -1,5 +1,5 @@
 import { prepareInheritedHistory } from './characterTransferHistory';
-import { DB, openSpaceDB } from './db';
+import { DB, openSpaceDB, VR_LIBRARY_RECORD } from './db';
 import type { CharacterProfile } from '../types';
 import { createLocalId } from './localId';
 import { migrateDataUrlToRef } from './blobRef';
@@ -11,9 +11,6 @@ import { beginUserSpaceTransition, cancelUserSpaceTransition } from './userSpace
 import { deleteSpaceSafetySnapshots, resetAllCharacterSafetySnapshots, scheduleCharacterSafetySnapshot } from './characterSafetySnapshots';
 
 const spaceIdFromDbName = (name: string) => name.startsWith('AetherOS_Data__') ? name.slice('AetherOS_Data__'.length) : name === 'AetherOS_Data' ? 'default' : '';
-
-/** 书库分类在 vr_settings 里的固定记录 id（旧数据兼容，随角色迁移时按它合并分类）。 */
-const VR_LIBRARY_RECORD = 'library-categories-v1';
 
 export function readSpaceStore<T = any>(db: IDBDatabase, store: string): Promise<T[]> {
     if (!db.objectStoreNames.contains(store)) return Promise.resolve([]);

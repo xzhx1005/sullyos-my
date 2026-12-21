@@ -1,39 +1,13 @@
 /**
- * 生活类桌面组件（今日预算、存钱目标、交换日记、待办清单、热点榜、TA 在听、小屋待办与纸条、TA 的相册）的纯计算和静态预览示例数据。
+ * 生活类桌面组件（交换日记、待办清单、热点榜、TA 在听、小屋待办与纸条、TA 的相册）的纯计算和静态预览示例数据。
  * 取数 Hook 在 components/launcher/widgetData/life.ts，这里不碰数据库、不碰 React，方便单测。
  */
 import type {
-    BankTransaction, CharacterProfile, CharCurrentListening, DiaryEntry, HotNewsItem, RoomNote, RoomTodo, SavingsGoal, Task,
+    CharacterProfile, CharCurrentListening, DiaryEntry, HotNewsItem, RoomNote, RoomTodo, Task,
 } from '../../types';
 import { isPersonalTodo } from '../timeContract';
-import { isExpense } from '../bankLedger';
-import { sumMoney } from '../format';
 import { addLocalDays, getLocalDateKey, getVirtualDayKey, parseLocalDateKey } from '../localDate';
 import { nowInTimeZone, resolveCharTimeZone } from '../timezone';
-
-// ---- 今日预算 ----
-
-/** 某天（设备日期 `YYYY-MM-DD`）的支出合计。没有 type 的旧流水按支出算（与本月收支同一口径）。 */
-export function dayExpense(transactions: readonly BankTransaction[], dayKey: string): number {
-    return sumMoney(transactions.filter(tx => tx.dateStr === dayKey && isExpense(tx)).map(tx => tx.amount));
-}
-
-export interface WidgetBankToday { currency: string; spent: number; /** 日预算；没设（0 或缺失）时是 0 */ budget: number }
-
-// ---- 存钱目标 ----
-
-export type WidgetGoal = Pick<SavingsGoal, 'id' | 'name' | 'icon' | 'currentAmount' | 'targetAmount' | 'isCompleted'>;
-
-/** 组件上显示哪几个目标：没攒完的排前面，其余保持存钱罐里的顺序。 */
-export function pickGoals(goals: readonly SavingsGoal[], count: number): WidgetGoal[] {
-    return [...goals.filter(goal => !goal.isCompleted), ...goals.filter(goal => goal.isCompleted)]
-        .slice(0, count)
-        .map(({ id, name, icon, currentAmount, targetAmount, isCompleted }) => ({ id, name, icon, currentAmount, targetAmount, isCompleted }));
-}
-
-/** 进度 0~1；目标金额不合法时按 0。 */
-export const goalRatio = (current: number, target: number): number =>
-    target > 0 && Number.isFinite(current) ? Math.min(1, Math.max(0, current / target)) : 0;
 
 // ---- 交换日记 ----
 
@@ -143,13 +117,6 @@ export function hourlyPickIndex(count: number, now: Date = new Date()): number {
 // ---- 静态预览的示例数据 ----
 // 美化分享的预览走 renderToStaticMarkup，不跑 effect，组件用这些同步排出像样的内容。
 
-export const PREVIEW_BANK_TODAY: WidgetBankToday = { currency: '¥', spent: 68.5, budget: 100 };
-export const PREVIEW_GOALS: WidgetGoal[] = [
-    { id: 'g1', name: '一起去看海', icon: '🌊', currentAmount: 3200, targetAmount: 5000, isCompleted: false },
-    { id: 'g2', name: '新相机', icon: '📷', currentAmount: 1500, targetAmount: 6000, isCompleted: false },
-    { id: 'g3', name: '演唱会门票', icon: '🎫', currentAmount: 880, targetAmount: 1280, isCompleted: false },
-    { id: 'g4', name: '生日礼物', icon: '🎁', currentAmount: 520, targetAmount: 520, isCompleted: true },
-];
 export const previewDiary = (todayKey: string = getLocalDateKey()): WidgetDiary =>
     ({ date: todayKey, opening: '今天下了一整天的雨，窝在窗边把那本书看完了。', replied: true });
 export function previewTasks(todayKey: string = getLocalDateKey()): WidgetTask[] {

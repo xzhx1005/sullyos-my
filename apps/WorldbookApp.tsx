@@ -2,7 +2,7 @@ import React, { useState, useMemo, useRef, useLayoutEffect } from 'react';
 import { useOS } from '../context/OSContext';
 import { AppID as ShortcutAppID, Worldbook, WorldbookDepthRole, WorldbookPosition, WorldbookSelectiveLogic } from '../types';
 import Modal from '../components/os/Modal';
-import { Books, CaretRight, Check, FolderSimplePlus, Info, ListChecks, Plus, BookOpen, DownloadSimple, Trash, UploadSimple, WarningCircle, X } from '@phosphor-icons/react';
+import { Books, CaretRight, ChartBar, Check, FolderSimplePlus, Info, ListChecks, Plus, BookOpen, DownloadSimple, Trash, UploadSimple, WarningCircle, X } from '@phosphor-icons/react';
 import {
     buildWorldbookCatalog,
     computeWorldbookGroupMembershipChanges,
@@ -24,6 +24,7 @@ import { decodeTextFile } from '../utils/decodeText';
 import { trackEvent } from '../utils/analytics';
 import { summarizeWorldbookScenes, type WorldbookScenes } from '../utils/worldbookScenes';
 import WorldbookSceneEditor from '../components/worldbook/WorldbookSceneEditor';
+import WorldbookSceneOverview from '../components/worldbook/WorldbookSceneOverview';
 import { useAppShortcut } from '../utils/appShortcutLaunch';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import Switch from '../components/os/Switch';
@@ -31,7 +32,7 @@ import './worldbookLibrary.css';
 import BackButton from '../components/os/BackButton';
 
 const WorldbookApp: React.FC = () => {
-    const { closeApp, worldbooks, addWorldbook, updateWorldbook, updateWorldbooks, deleteWorldbook, deleteWorldbooks, addToast } = useOS();
+    const { closeApp, worldbooks, addWorldbook, updateWorldbook, updateWorldbooks, deleteWorldbook, deleteWorldbooks, addToast, characters, activeCharacterId } = useOS();
     const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
 
     // View State
@@ -49,6 +50,7 @@ const WorldbookApp: React.FC = () => {
     const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
     const [collapsedOuterGroups, setCollapsedOuterGroups] = useState<Set<string>>(new Set());
     const [previewBookId, setPreviewBookId] = useState<string | null>(null);
+    const [overviewOpen, setOverviewOpen] = useState(false);
 
     useAppShortcut(ShortcutAppID.Worldbook, intent => {
         abandonDocument();
@@ -1036,11 +1038,22 @@ const WorldbookApp: React.FC = () => {
                 onClick={() => { setShowImportConfirm(true); trackEvent('打开导入世界书弹窗'); }}>
                 <UploadSimple size={18} /> 导入世界书
             </button>
+            <button type="button" className="wb-action wb-secondary" title="各场景会带进多少世界书"
+                onClick={() => { setOverviewOpen(true); trackEvent('打开世界书总览'); }}>
+                <ChartBar size={18} /> 总览
+            </button>
         </div>
     );
     return (
         <div className="wb-library h-full w-full relative overflow-hidden font-sans flex flex-col">
             {confirmDialog}
+            {overviewOpen && (
+                <WorldbookSceneOverview
+                    characters={characters}
+                    activeCharacterId={activeCharacterId}
+                    onClose={() => setOverviewOpen(false)}
+                />
+            )}
             <input ref={importRef} type="file" accept=".json,.png,.txt,.docx,application/json,image/png,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden" onChange={handleImport} />
             <header className="wb-nav" style={{ paddingTop: 'var(--chrome-top)' }}>
                 <div className="wb-width wb-nav-inner">

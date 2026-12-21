@@ -45,6 +45,7 @@ export enum AppID {
   LifeRecord = 'life_record', // 生活记录 — 独立全景日历与日常轻打卡（奶茶/运动/生理期/待办/自定义便签）
   ApiCallLog = 'api_call_log', // 调用记录 — 从「设置 → API 配置」独立出来的 API 调用日志
   PhotoStudio = 'photo_studio', // 照相馆 — 选角色 + 写需求，生成参考词后交给生图 API，图直接进角色相册
+  BuyApproval = 'buy_approval', // 买了吗 — 让一个角色审批用户想买的东西（不进聊天、不进记忆）
 }
 
 export interface SystemLogContext {
@@ -4530,6 +4531,33 @@ export interface GameSummary {
     createdAt: number;
 }
 
+/** 买了吗 App 的审批结论：通过 / 驳回。 */
+export type BuyApprovalVerdict = 'approved' | 'rejected';
+
+/** 买了吗 App 的一条审批单：用户想买的东西、买与不买的理由，以及审批角色的结论与理由。 */
+export interface BuyApprovalLog {
+    id: string;
+    /** 想买什么 */
+    item: string;
+    /** 价格（人民币元） */
+    price: number;
+    /** 买与不买的理由 */
+    reasons: string;
+    /** 有没有更便宜的替代品（选填） */
+    alternative?: string;
+    /** 随单提交的图片（data URL，最多 4 张） */
+    images: string[];
+    /** 审批角色 */
+    charId: string;
+    charName: string;
+    /** 审批结论；还没生成或生成失败时为空 */
+    verdict?: BuyApprovalVerdict;
+    /** 审批理由（角色原话） */
+    comment?: string;
+    createdAt: number;
+    updatedAt: number;
+}
+
 export interface GameSession {
     id: string;
     title: string;
@@ -4650,6 +4678,7 @@ export interface FullBackupData {
     socialPosts?: SocialPost[]; 
     courses?: StudyCourse[]; 
     games?: GameSession[];
+    buyApprovals?: BuyApprovalLog[];
     worldbooks?: Worldbook[]; 
     roomCustomAssets?: { id?: string; name: string; image: string; defaultScale: number; description?: string; visibility?: 'public' | 'character'; assignedCharIds?: string[] }[]; 
     

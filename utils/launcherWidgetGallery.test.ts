@@ -34,7 +34,7 @@ describe('组件库按 App 分组', () => {
         const order = apps.map(app => app.app);
         expect(order[0]).toBe('system');
         expect(order[order.length - 1]).toBe('custom');
-        expect(order.slice(1, -1)).toEqual(['character', 'chat', 'life_record', 'schedule']);
+        expect(order.slice(1, -1)).toEqual(['character', 'chat', 'schedule']);
         expect(apps[0].name).toBe('系统');
         expect(apps[apps.length - 1].name).toBe('自制');
     });
@@ -67,14 +67,14 @@ describe('组件库按 App 分组', () => {
 describe('推荐区', () => {
     it('优先挑偏好表里的 2x2', () => {
         const apps = galleryApps(BUILTIN_WIDGET_KINDS, 'portrait', NAMES);
-        expect(recommendedGalleryPages(apps).map(p => p.def.kind)).toEqual(['chatPreview', 'bankToday', 'clock', 'anniversary']);
+        expect(recommendedGalleryPages(apps).map(p => p.def.kind)).toEqual(['chatPreview', 'clock', 'anniversary', 'charStatus']);
         expect(recommendedGalleryPages(apps).every(p => p.size.w === 2 && p.size.h === 2)).toBe(true);
     });
 
     it('偏好的不在组件库里或没有 2x2 时跳过，用别的 2x2 补齐，不挑自制模板', () => {
         const kinds = {
             music: kind({ kind: 'music', app: 'character', inGallery: false }),
-            bankToday: kind({ kind: 'bankToday', app: 'life_record', sizes: [{ w: 4, h: 2 }] }),
+            clock: kind({ kind: 'clock', app: 'system', sizes: [{ w: 4, h: 2 }] }),
             chatPreview: kind({ kind: 'chatPreview', app: 'chat' }),
             'custom:x': kind({ kind: 'custom:x', app: 'custom' }),
             other: kind({ kind: 'other', app: 'schedule' }),
@@ -89,7 +89,7 @@ describe('搜索', () => {
     it('按组件名、App 名、说明匹配，返回整行 App', () => {
         expect(searchGalleryApps(apps, '最近消息').map(a => a.app)).toEqual(['chat']);
         expect(searchGalleryApps(apps, 'message').map(a => a.app)).toEqual(['chat']);
-        expect(searchGalleryApps(apps, '日预算').map(a => a.app)).toEqual(['life_record']);
+        expect(searchGalleryApps(apps, '时光契约月历').map(a => a.app)).toEqual(['schedule']);
         expect(searchGalleryApps(apps, 'ＭＥＳＳＡＧＥ').map(a => a.app)).toEqual(['chat']);
     });
     it('空关键词返回全部，没命中返回空', () => {
@@ -157,17 +157,17 @@ describe('组件库面板', () => {
         const onClose = vi.fn();
         const el = await mount(onAdd, onClose);
         expect(el.textContent).toContain('系统');
-        await act(async () => { button(el, '存钱罐').click(); });
-        expect(el.querySelector('h3')?.textContent).toBe('本月收支');
+        await act(async () => { button(el, '哔哔').click(); });
+        expect(el.querySelector('h3')?.textContent).toBe('哔哔新动态');
         await act(async () => { button(el, '添加组件').click(); });
-        expect(onAdd).toHaveBeenCalledWith('bankMonth', { w: 2, h: 2 });
+        expect(onAdd).toHaveBeenCalledWith('friendFeedLatest', { w: 2, h: 2 });
         expect(onClose).toHaveBeenCalled();
     });
 
     it('点推荐的预览，详情页停在那个组件；返回回到主页', async () => {
         const el = await mount(vi.fn(), vi.fn());
-        await act(async () => { button(el, '存钱罐：今日预算').click(); });
-        expect(el.querySelector('h3')?.textContent).toBe('今日预算');
+        await act(async () => { button(el, 'Message：最近消息').click(); });
+        expect(el.querySelector('h3')?.textContent).toBe('最近消息');
         await act(async () => { button(el, '返回').click(); });
         expect(el.querySelector('h3')).toBeNull();
     });
@@ -176,10 +176,10 @@ describe('组件库面板', () => {
         const el = await mount(vi.fn(), vi.fn());
         const input = el.querySelector('input')!;
         await act(async () => {
-            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '日预算');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '待办清单');
             input.dispatchEvent(new Event('input', { bubbles: true }));
         });
-        expect(el.textContent).toContain('存钱罐');
+        expect(el.textContent).toContain('时光契约');
         expect(el.textContent).not.toContain('Message');
         expect(el.textContent).not.toContain('管理自制模板');
         await act(async () => {
