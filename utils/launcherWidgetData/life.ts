@@ -1,5 +1,5 @@
 /**
- * 生活类桌面组件（交换日记、待办便签、热点榜、TA 在听、小屋待办与纸条、TA 的相册）的纯计算和静态预览示例数据。
+ * 生活类桌面组件（交换日记、待办清单、热点榜、TA 在听、小屋待办与纸条、TA 的相册）的纯计算和静态预览示例数据。
  * 取数 Hook 在 components/launcher/widgetData/life.ts，这里不碰数据库、不碰 React，方便单测。
  */
 import type {
@@ -24,7 +24,7 @@ export function latestDiary(diaries: readonly DiaryEntry[]): WidgetDiary | null 
     return { date: latest.date, opening, replied: !!latest.charPage };
 }
 
-// ---- 待办便签 ----
+// ---- 待办清单 ----
 
 export interface WidgetTask { id: string; title: string; supervisorId: string; /** 截止日 `YYYY-MM-DD`，没有或写错时为空 */ date: string; overdue: boolean }
 
@@ -54,6 +54,15 @@ export function todayTasks(tasks: readonly Task[], todayKey: string): WidgetTask
         return b.task.createdAt - a.task.createdAt;
     });
     return rows.map(({ task, date }) => ({ id: task.id, title: task.title, supervisorId: task.supervisorId, date, overdue: !!date && date < todayKey }));
+}
+
+/** 待办日期的短写法：今天、明天，其余 M/D。 */
+export function taskDateText(date: string, todayKey: string): string {
+    if (!date) return '';
+    if (date === todayKey) return '今天';
+    if (date === addLocalDays(todayKey, 1)) return '明天';
+    const [, month, day] = date.split('-');
+    return `${Number(month)}/${Number(day)}`;
 }
 
 // ---- 热点榜 ----

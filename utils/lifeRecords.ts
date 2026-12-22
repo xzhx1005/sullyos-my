@@ -341,6 +341,20 @@ export const buildYearSummary = (records: LifeRecord[], year: string, today: str
     return `${prefix}共喝奶茶${cups}杯，锻炼${mins}分钟，生理期${segs.length}次（共${days}天）。`;
 };
 
+/**
+ * 某年 12 个月的奶茶杯数（下标 0 是 1 月）。口径和年度总结一致：只算生效记录，
+ * 被否决的不算；日期写错的月份跳过，不会把记录塞到别的月份。
+ */
+export const buildYearMilkTeaMonths = (records: LifeRecord[], year: string): number[] => {
+    const months = Array.from({ length: 12 }, () => 0);
+    for (const record of effective(records)) {
+        if (record.module !== 'milkTea' || !(record.date || '').startsWith(year)) continue;
+        const month = parseInt(record.date.slice(5, 7), 10);
+        if (month >= 1 && month <= 12) months[month - 1] += 1;
+    }
+    return months;
+};
+
 /** absolute 见 buildPeriodSummary 的说明：列最近几次锻炼的日期，不写「今日 / 本周」。 */
 const buildExerciseSummary = (
     records: LifeRecord[], settings: LifeRecordSettings | null, today: string, absolute = false,

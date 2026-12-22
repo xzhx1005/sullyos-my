@@ -14,6 +14,7 @@ import {
     latestRoomNote,
     pickHotNewsRows,
     roomDayKey,
+    taskDateText,
     todayTasks,
     updatedAgoText,
 } from './launcherWidgetData/life';
@@ -84,6 +85,12 @@ describe('todayTasks', () => {
             task('plainNew', undefined, 9),
         ], '2026-12-01');
         expect(rows.map(row => row.id)).toEqual(['sameDayOld', 'sameDayNew', 'plainNew', 'plainOld']);
+    });
+    it('日期短写：今天、明天，其余 M/D', () => {
+        expect(taskDateText('2026-12-01', '2026-12-01')).toBe('今天');
+        expect(taskDateText('2026-12-02', '2026-12-01')).toBe('明天');
+        expect(taskDateText('2027-01-05', '2026-12-01')).toBe('1/5');
+        expect(taskDateText('', '2026-12-01')).toBe('');
     });
 });
 

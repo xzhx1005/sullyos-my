@@ -13,6 +13,7 @@ import { DB } from '../../utils/db';
 import {
     DEFAULT_CYCLE_LENGTH,
     buildMonthSummary,
+    buildYearMilkTeaMonths,
     buildYearSummary,
     computePeriodStatus,
     exerciseMinutesOf,
@@ -623,6 +624,10 @@ const LifeRecordPanel: React.FC<LifeRecordPanelProps> = ({
         () => (yearView ? buildYearSummary(records, yearView, today) : ''),
         [yearView, records, today],
     );
+    const yearTeaMonths = useMemo(
+        () => (yearView ? buildYearMilkTeaMonths(records, yearView) : []),
+        [yearView, records],
+    );
 
     // ─── 手环截图导入落库 ───
     const handleConfirmBandImport = async (summary: ParsedBandSummary) => {
@@ -885,6 +890,8 @@ const LifeRecordPanel: React.FC<LifeRecordPanelProps> = ({
     // 年度总结：从月总结页进入，只读一句话；年份可往前翻，今年标注「截至目前」
     if (yearView) {
         const canGoNextYear = yearView < currentYear;
+        const teaMax = Math.max(1, ...yearTeaMonths);
+        const teaTotal = yearTeaMonths.reduce((sum, cups) => sum + cups, 0);
         return (
             <div className="space-y-3.5">
                 <div className="flex items-center justify-between gap-2 px-1">
@@ -924,6 +931,25 @@ const LifeRecordPanel: React.FC<LifeRecordPanelProps> = ({
                     <p className="text-[15px] font-bold leading-relaxed text-center py-3" style={{ color: 'var(--lf-ink)' }}>
                         {yearSummaryText}
                     </p>
+                    <div>
+                        <div className="flex items-baseline justify-between gap-2 mb-2">
+                            <span className="text-[11px] font-bold" style={{ color: 'var(--lf-muted)' }}>每月奶茶</span>
+                            <span className="text-[10px] font-medium tabular-nums" style={{ color: 'var(--lf-faint)' }}>共 {teaTotal} 杯</span>
+                        </div>
+                        <div className="flex items-end gap-[3px] h-[84px]" role="group" aria-label={`${yearView} 年每月奶茶杯数`}>
+                            {yearTeaMonths.map((cups, index) => (
+                                <span key={index} className="flex-1 min-w-0 flex flex-col items-center justify-end gap-1"
+                                    aria-label={`${index + 1}月 ${cups} 杯`}>
+                                    {cups > 0 && <span className="text-[9px] leading-none font-bold tabular-nums" style={{ color: 'var(--lf-ink)' }}>{cups}</span>}
+                                    <span className="w-full rounded-t-[3px]" style={{
+                                        height: cups > 0 ? Math.max(8, Math.round((cups / teaMax) * 60)) : 2,
+                                        background: cups > 0 ? 'var(--lf-brass)' : 'color-mix(in srgb, var(--lf-ink) 10%, transparent)',
+                                    }} />
+                                    <span className="text-[9px] leading-none tabular-nums" style={{ color: 'var(--lf-muted)' }}>{index + 1}</span>
+                                </span>
+                            ))}
+                        </div>
+                    </div>
                     <p className="text-[10.5px] text-center" style={{ color: 'var(--lf-faint)' }}>
                         只统计本机记录；待办不计入，也不调用任何 API。
                     </p>

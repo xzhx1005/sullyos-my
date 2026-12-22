@@ -748,7 +748,7 @@ const WIDGET_ADD_KIND_LABELS: Readonly<Record<string, string>> = {
     dateResume: '继续见面',
     userCard: '我的名片',
     journalLatest: '交换日记',
-    taskList: '待办便签',
+    taskList: '待办清单',
     askSully: '问 Sully',
     charGallery: 'TA 的相册',
     apiUsage: 'API 用量',

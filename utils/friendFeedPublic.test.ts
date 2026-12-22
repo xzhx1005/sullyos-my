@@ -7,13 +7,14 @@ import {refreshFriendFeed, weightedFriendPick} from './friendFeedRefresh';
 import {runImmediateFriendReplies} from './friendFeedReplies';
 import {friendAccountRef, knowsFriendAccount} from './friendFeedGraph';
 import {safeFetchJson} from './safeApi';
-import {generateChatImage, persistGeneratedImage} from './chatImageGen';
+import {generateChatImage, imageValueToBlob, persistGeneratedImage} from './chatImageGen';
+import {friendFeedMentionsUser} from './friendFeedImages';
 import type {CharacterProfile, APIConfig, UserProfile} from '../types';
 import {friendCommentPool} from './friendFeedCommunity';
 import {saveFriendFeedApi, resolveFriendFeedApi} from './friendFeedApi';
 
 vi.mock('./safeApi', async original => ({...await original<typeof import('./safeApi')>(), safeFetchJson: vi.fn()}));
-vi.mock('./chatImageGen', async original => ({...await original<typeof import('./chatImageGen')>(), generateChatImage: vi.fn(), persistGeneratedImage: vi.fn()}));
+vi.mock('./chatImageGen', async original => ({...await original<typeof import('./chatImageGen')>(), generateChatImage: vi.fn(), persistGeneratedImage: vi.fn(), imageValueToBlob: vi.fn()}));
 const a = {id: 'public-a', name: '阿白', systemPrompt: '只有阿白的设定', memories: [], mountedWorldbooks: [],
     contextRangePolicyVersion: 1, contextRangeMode: 'manual', contextLimit: 20} as unknown as CharacterProfile;
 const b = {...a, id: 'public-b', name: '阿绿', systemPrompt: '只有阿绿的设定'};
@@ -24,6 +25,7 @@ beforeEach(async () => {
     vi.mocked(safeFetchJson).mockReset();
     vi.mocked(generateChatImage).mockReset();
     vi.mocked(persistGeneratedImage).mockReset();
+    vi.mocked(imageValueToBlob).mockReset();
     await DB.deleteDB(); localStorage.clear();
     await DB.saveCharacter(a); await DB.saveCharacter(b); await DB.saveUserProfile(user);
 });
@@ -78,7 +80,7 @@ it('keeps the published post and its image description when illustration fails',
     expect(post.images).toBeUndefined();
     expect(post.imageCards).toEqual([card]);
 });
-it('limits illustration to three requests per refresh and leaves later descriptions intact', async () => {
+it('limits illustration to three requests per refresh and gives each new post one first', async () => {
     await publicSettings({contentWeights: defaultFriendFeedSettings().contentWeights});
     const ownCards = ['一', '二', '三'].map(caption => ({caption, description: `本人配图${caption}`}));
     const npcCard = {caption: '四', description: '路人配图四'};
@@ -90,10 +92,45 @@ it('limits illustration to three requests per refresh and leaves later descripti
     expect(generateChatImage).toHaveBeenCalledTimes(3);
     const feed = await readFriendFeed();
     const ownPost = feed.posts.find(post => post.authorId === a.id)!;
-    expect(ownPost.imageCards).toBeUndefined();
-    expect(ownPost.images).toHaveLength(3);
-    expect(feed.posts.find(post => post.authorKind === 'npc')?.imageCards).toEqual([npcCard]);
+    const npcPost = feed.posts.find(post => post.authorKind === 'npc')!;
+    expect(ownPost.images).toHaveLength(2);
+    expect(ownPost.imageCards).toEqual([ownCards[2]]);
+    expect(npcPost.images).toHaveLength(1);
+    expect(npcPost.imageCards).toBeUndefined();
     expect(result.message).toBe('新动态已送达');
+});
+it('illustrates every new post even when the model omits imageCards', async () => {
+    await publicSettings();
+    vi.mocked(generateChatImage).mockResolvedValue(new Blob(['image'], {type: 'image/png'}));
+    vi.mocked(persistGeneratedImage).mockResolvedValue('blobref:forced-image');
+    response({kind: 'post', text: '今天的风很舒服'});
+    const result = await refreshFriendFeed(user, imageApi, undefined, undefined, () => 0);
+    expect(result.message).toBe('新动态已送达');
+    expect(generateChatImage).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(generateChatImage).mock.calls[0][0].prompt).toContain('今天的风很舒服');
+    const post = (await readFriendFeed()).posts[0];
+    expect(post.images).toEqual([{url: 'blobref:forced-image', thumbnail: 'blobref:forced-image'}]);
+    expect(post.imageCards).toBeUndefined();
+});
+it('adds the user reference image when a new post is about the user', async () => {
+    await publicSettings({contentWeights: {self: 0, related: 100, stranger: 0}});
+    const relatedUser = {...user, imageGenReference: 'data:image/png;base64,ref'} as UserProfile;
+    const userBlob = new Blob(['user'], {type: 'image/png'});
+    vi.mocked(imageValueToBlob).mockResolvedValue(userBlob);
+    vi.mocked(generateChatImage).mockResolvedValue(new Blob(['image'], {type: 'image/png'}));
+    vi.mocked(persistGeneratedImage).mockResolvedValue('blobref:user-ref');
+    response({kind: 'none', npcActions: [{kind: 'post', name: '阿花', text: '今天和小雨一起看晚霞',
+        imageCards: [{caption: '晚霞', description: '天台上的两个人影'}]}]});
+    const result = await refreshFriendFeed(relatedUser, imageApi, undefined, undefined, () => 0);
+    expect(result.message).toBe('新动态已送达');
+    expect(generateChatImage).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(generateChatImage).mock.calls[0][0].userReference).toBe(userBlob);
+});
+it('detects when a post mentions the user by name, but ignores one-character names', () => {
+    expect(friendFeedMentionsUser({text: '和小雨散步'}, ['小雨'])).toBe(true);
+    expect(friendFeedMentionsUser({text: '今天天气好', imageCards: [{caption: '', description: '小雨在窗边'}]}, ['小雨'])).toBe(true);
+    expect(friendFeedMentionsUser({text: '今天天气好'}, ['小雨', ''])).toBe(false);
+    expect(friendFeedMentionsUser({text: '雨'}, ['雨'])).toBe(false);
 });
 it.each(['immediate', 'refresh', 'recognized'] as const)('uses the observer’s account knowledge in the actual %s comment request', async mode => {
     await publicSettings({userAccounts: [{id:'private-alt', name:'岛上风', bio:'收集贝壳', purpose:'秘密用途', tags:[]}]});

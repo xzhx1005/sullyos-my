@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, afterAll } from 'vitest';
 import {
-    buildLifeRecordInjection, buildMonthSummary, buildYearSummary, computePeriodStatus, executeLifeDirectives,
+    buildLifeRecordInjection, buildMonthSummary, buildYearMilkTeaMonths, buildYearSummary, computePeriodStatus, executeLifeDirectives,
     getPeriodIntervals, lifeToday, monthLabelCN, parseExerciseMinutes, resolveLifeRecordCard, shiftMonthKey,
 } from './lifeRecords';
 import { DB } from './db';
@@ -388,6 +388,20 @@ describe('奶茶打卡与月总结（纯本地计算，不调 API）', () => {
             .toBe('2025年共喝奶茶2杯，锻炼40分钟，生理期1次（共2天）。');
         expect(buildYearSummary(rows, '2026', '2026-01-10'))
             .toBe('2026年截至目前共喝奶茶0杯，锻炼0分钟，生理期1次（共3天）。');
+    });
+
+    it('年度奶茶柱状图：按 12 个月分桶，否决记录和别年的记录不算', () => {
+        const rows = [
+            mkRec('milkTea', 'cup', '2026-01-05'),
+            mkRec('milkTea', 'cup', '2026-03-02'),
+            mkRec('milkTea', 'cup', '2026-03-18'),
+            mkRec('milkTea', 'cup', '2026-12-31'),
+            { ...mkRec('milkTea', 'cup', '2026-05-05'), reviewStatus: 'rejected' as const },
+            mkRec('milkTea', 'cup', '2025-03-03'),
+        ];
+        expect(buildYearMilkTeaMonths(rows, '2026')).toEqual([1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        expect(buildYearMilkTeaMonths(rows, '2025')).toEqual([0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        expect(buildYearMilkTeaMonths([], '2026')).toHaveLength(12);
     });
 
     it('注入：本月奶茶杯数 + 上个月一句话小结；隐藏奶茶后两处都不再出现', async () => {

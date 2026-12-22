@@ -79,7 +79,7 @@ describe('内置种类表', () => {
             'dateResume|继续见面|date|2x2,4x2||character||',
             'userCard|我的名片|user|2x1,2x2||||',
             'journalLatest|交换日记|journal|2x1,2x2||character||',
-            'taskList|待办便签|schedule|2x2,4x2||||',
+            'taskList|待办清单|schedule|2x2,4x2||||',
             'askSully|问 Sully|faq|1x1,2x1||||',
             'charGallery|TA 的相册|gallery|2x2,4x2,4x4||character||',
             'apiUsage|API 用量|settings|2x2||||',

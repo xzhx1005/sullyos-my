@@ -8,6 +8,15 @@ export const validFriendImageCards=(value:unknown):value is FriendImageCard[]=>A
     &&typeof c.caption==='string'&&c.caption.trim().length<=40&&typeof c.description==='string'&&!!c.description.trim()&&c.description.trim().length<=600);
 export const friendImageCardsText=(cards?:FriendImageCard[])=>cards?.length?'文字配图（作者描述的画面，无真实图片像素）：\n'+cards.map((c,i)=>`${i+1}. ${c.caption?c.caption+'：':''}${c.description}`).join('\n'):'';
 export const friendPostText=(post:{text:string;imageCards?:FriendImageCard[]})=>[post.text,friendImageCardsText(post.imageCards)].filter(Boolean).join('\n');
+/** 帖子正文或配图描述里有没有提到用户（名字/网名）；单字名字太容易误命中，不算。 */
+export function friendFeedMentionsUser(post: {text?: string; imageCards?: FriendImageCard[]}, names: readonly (string | undefined)[]): boolean {
+    const haystack = [post.text || '', ...(post.imageCards || []).flatMap(card => [card.caption, card.description])].join('\n').toLowerCase();
+    if (!haystack.trim()) return false;
+    return names.some(name => {
+        const needle = String(name || '').trim().toLowerCase();
+        return needle.length >= 2 && haystack.includes(needle);
+    });
+}
 export const isLocalFriendImage = (value: unknown): value is string => typeof value === 'string' && /^blobref:[a-zA-Z0-9_-]+$/.test(value);
 export const isFriendImage = (image: FriendFeedImage) => !!image &&
     ((isLocalFriendImage(image.url) && image.thumbnail === image.url) || (isWeiboImageUrl(image.url) && isWeiboImageUrl(image.thumbnail)));

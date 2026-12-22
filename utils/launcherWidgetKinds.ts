@@ -97,7 +97,7 @@ export const BUILTIN_WIDGET_KINDS: Readonly<Record<string, LauncherWidgetKind>> 
     { kind: 'dateResume', name: '继续见面', app: 'date', description: '回到上次没结束的见面。', sizes: sizes('2x2', '4x2'), fields: ['character'] },
     { kind: 'userCard', name: '我的名片', app: 'user', description: '你的头像、名字和简介。', sizes: sizes('2x1', '2x2') },
     { kind: 'journalLatest', name: '交换日记', app: 'journal', description: '最新一篇日记，TA 回信了会标出来。', sizes: sizes('2x1', '2x2'), fields: ['character'] },
-    { kind: 'taskList', name: '待办便签', app: 'schedule', description: '今天的个人待办，便签样式；没有待办就是一张空便签。', sizes: sizes('2x2', '4x2') },
+    { kind: 'taskList', name: '待办清单', app: 'schedule', description: '今天要做的个人待办，按截止日期排；没有待办就空着。', sizes: sizes('2x2', '4x2') },
     { kind: 'askSully', name: '问 Sully', app: 'faq', description: '一点就进使用帮助的咨询台。', sizes: sizes('1x1', '2x1') },
     { kind: 'charGallery', name: 'TA 的相册', app: 'gallery', description: '角色相册里的照片，每隔一阵换一张。', sizes: sizes('2x2', '4x2', '4x4'), fields: ['character'] },
     { kind: 'apiUsage', name: 'API 用量', app: 'settings', description: '今天调用了多少次、失败了几次。', sizes: sizes('2x2') },

@@ -3,7 +3,7 @@ import {readDedicatedFriendFeedResponse} from './friendFeedOutput';
 import type {APIConfig, RealtimeConfig, UserProfile} from '../types';
 import {DB} from './db';
 import {createLocalId} from './localId.js';
-import {mutateFriendFeed, readFriendFeed, friendPostsForCharacter} from './friendFeed';
+import {mutateFriendFeed, readFriendFeed, friendPostsForCharacter, type FriendPost} from './friendFeed';
 import {friendCommentPool, weightedFriendPick} from './friendFeedCommunity';
 export {weightedFriendPick} from './friendFeedCommunity';
 import {resolveFriendFeedSettings, type FriendRefreshKind} from './friendFeedSettings';
@@ -12,51 +12,86 @@ import {buildFriendFeedReplyPayload} from './friendFeedReplies';
 import {resolveFriendFeedApi} from './friendFeedApi';
 import {safeFetchJson} from './safeApi';
 import {generateChatImage, imageValueToBlob, persistGeneratedImage, pickCharacterReferenceImages, resolveImageGenEndpoint} from './chatImageGen';
+import {friendFeedMentionsUser, type FriendImageCard} from './friendFeedImages';
 
 /** 一轮刷新最多真正画几张：生图比对话贵得多，超出的新帖保留文字配图，不为配图无限扣费。 */
 const MAX_GENERATED_FRIEND_IMAGES = 3;
 
 /**
  * 角色写的 imageCards 本来是「只有文字、没有真实像素」的配图。生图 API 配好后，
- * 把这次刷新新落库的帖子的画面描述逐张画出来，存成与手动上传一致的 blobref 配图。
- * 画成功的那张才从 imageCards 里摘掉，免得提示词继续声称它没有真实像素；
+ * 把这次刷新新落库的帖子逐张画出来，存成与手动上传一致的 blobref 配图。
+ * 每条新帖至少画一张：模型漏写 imageCards 时用正文当画面描述兜底。
+ * 帖子写到用户名字/网名，或本轮是「与你有关」的路人时，再把用户档案里的参考图一起带上。
  * 没配生图、画失败或存失败都原样保留文字配图，绝不影响已经发出的动态。
  */
 async function illustrateNewFriendPosts(beforeIds: Set<string>, globalApi: APIConfig,
-    characters: Awaited<ReturnType<typeof DB.getAllCharacters>>, onStatus: (status: string) => void): Promise<string[]> {
+    characters: Awaited<ReturnType<typeof DB.getAllCharacters>>, onStatus: (status: string) => void,
+    user: UserProfile, userNames: readonly string[], relatedRound: boolean): Promise<string[]> {
     const config = globalApi.imageGenApi;
     if (!resolveImageGenEndpoint(config) || !config) return [];
-    const drafts = (await readFriendFeed()).posts.filter(post => !beforeIds.has(post.id) && !post.synced && post.imageCards?.length);
+    const drafts = (await readFriendFeed()).posts.filter(post => !beforeIds.has(post.id) && !post.synced && !post.images?.length);
     if (!drafts.length) return [];
+    const fallbackScene = (post: FriendPost): string => {
+        const text = (post.text || '').trim();
+        return text ? `为这条动态配一张生活化的画面，不添加文字。动态内容：${text}`.slice(0, 600) : '';
+    };
+    type IllustrationWork = {
+        post: FriendPost; hadCards: boolean; cards: FriendImageCard[]; next: number;
+        generated: {url: string; thumbnail: string}[]; remaining: FriendImageCard[];
+    };
+    const work: IllustrationWork[] = drafts.map(post => {
+        const hadCards = !!post.imageCards?.length;
+        const cards: FriendImageCard[] = hadCards ? [...(post.imageCards || [])] : [{caption: '', description: fallbackScene(post)}];
+        return {post, hadCards, cards: cards.filter(card => card.description.trim()), next: 0, generated: [], remaining: []};
+    }).filter(item => item.cards.length);
+    if (!work.length) return [];
     const warnings: string[] = [];
     let budget = MAX_GENERATED_FRIEND_IMAGES;
+    let userRefBlob: Blob | null | undefined;
+    const loadUserRef = async () => {
+        if (userRefBlob === undefined) {
+            try { userRefBlob = user.imageGenReference ? await imageValueToBlob(user.imageGenReference) : null; }
+            catch { userRefBlob = null; }
+        }
+        return userRefBlob;
+    };
     onStatus('正在为动态生成配图…');
-    for (const draft of drafts) {
-        if (budget <= 0) break;
-        const author = characters.find(character => character.id === draft.authorId);
+    const draw = async (item: IllustrationWork, card: FriendImageCard) => {
+        budget--;
+        const author = characters.find(character => character.id === item.post.authorId);
         const referenceValue = pickCharacterReferenceImages(author)[0];
         const reference = referenceValue ? await imageValueToBlob(referenceValue) : null;
-        const cards = draft.imageCards || [];
-        const generated: {url: string; thumbnail: string}[] = [], remaining: typeof cards = [];
-        for (let index = 0; index < cards.length; index++) {
-            if (budget <= 0) { remaining.push(...cards.slice(index)); break; }
-            budget--;
-            try {
-                const blob = await generateChatImage({config, prompt: cards[index].description, stylePrompt: config.prompt, reference});
-                const token = await persistGeneratedImage(blob);
-                generated.push({url: token, thumbnail: token});
-            } catch {
-                remaining.push(cards[index]);
-            }
+        const userReference = relatedRound || friendFeedMentionsUser(item.post, userNames) ? await loadUserRef() : null;
+        try {
+            const blob = await generateChatImage({config, prompt: card.description, stylePrompt: config.prompt, reference, ...(userReference ? {userReference} : {})});
+            const token = await persistGeneratedImage(blob);
+            item.generated.push({url: token, thumbnail: token});
+        } catch {
+            item.remaining.push(card);
         }
-        if (!generated.length) continue;
+    };
+    // 第一轮每条新帖先画一张，避免一条多图帖把额度吃光；第二轮再补多出来的图。
+    for (const item of work) {
+        if (budget <= 0) break;
+        await draw(item, item.cards[item.next++]);
+    }
+    for (const item of work) {
+        while (item.next < item.cards.length) {
+            if (budget <= 0) { item.remaining.push(...item.cards.slice(item.next)); item.next = item.cards.length; break; }
+            await draw(item, item.cards[item.next++]);
+        }
+    }
+    for (const item of work) {
+        if (!item.generated.length) continue;
         await mutateFriendFeed(feed => {
-            const post = feed.posts.find(item => item.id === draft.id);
+            const post = feed.posts.find(entry => entry.id === item.post.id);
             if (!post) return;
-            post.images = [...(post.images || []), ...generated];
-            if (remaining.length) post.imageCards = remaining; else delete post.imageCards;
+            post.images = [...(post.images || []), ...item.generated];
+            if (item.hadCards) {
+                if (item.remaining.length) post.imageCards = item.remaining; else delete post.imageCards;
+            }
         });
-        if (remaining.length) warnings.push('部分配图没画成，已保留对应文字描述');
+        if (item.hadCards && item.remaining.length) warnings.push('部分配图没画成，已保留对应文字描述');
     }
     return warnings;
 }
@@ -113,7 +148,10 @@ export async function refreshFriendFeed(user: UserProfile, globalApi: APIConfig,
         let rejection='模型返回的动作不符合本轮要求，内容未保存', landing={selfKind:'none',npcCount:0,skipped:0};
         if (!await landFriendFeedEmotionAction(charId, action, source,reason=>{rejection=reason;},result=>{landing=result;})) throw Error('内容未发布：'+rejection);
         if (!commentPostId) {
-            try { warnings.push(...await illustrateNewFriendPosts(new Set(current.posts.map(post => post.id)), globalApi, characters, onStatus)); }
+            try {
+                const userNames = [user.name, settings.userNickname || ''].filter(Boolean);
+                warnings.push(...await illustrateNewFriendPosts(new Set(current.posts.map(post => post.id)), globalApi, characters, onStatus, user, userNames, kind === 'related'));
+            }
             catch { warnings.push('配图生成未完成，已发布的动态和文字描述不受影响'); }
         }
         const skipped=landing.skipped?`（${landing.skipped} 条不符合本轮要求，已略过）`:'';
