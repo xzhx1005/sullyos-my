@@ -3401,7 +3401,7 @@ export interface CharacterProfile {
   videoCallPerformancePersona?: string;
   videoCallPerformancePersonaGeneratedAt?: number;
   description: string;
-  /** Only the chat title uses the remark; the canonical name stays unchanged. */
+  /** 聊天标题和桌面组件用备注代替角色名；角色本身的名称不变。 */
   chatShowRemark?: boolean;
   systemPrompt: string;
   worldview?: string;

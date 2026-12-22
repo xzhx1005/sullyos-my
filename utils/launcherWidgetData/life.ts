@@ -1,5 +1,5 @@
 /**
- * 生活类桌面组件（交换日记、待办清单、热点榜、TA 在听、小屋待办与纸条、TA 的相册）的纯计算和静态预览示例数据。
+ * 生活类桌面组件（交换日记、待办便签、热点榜、TA 在听、小屋待办与纸条、TA 的相册）的纯计算和静态预览示例数据。
  * 取数 Hook 在 components/launcher/widgetData/life.ts，这里不碰数据库、不碰 React，方便单测。
  */
 import type {
@@ -24,35 +24,36 @@ export function latestDiary(diaries: readonly DiaryEntry[]): WidgetDiary | null 
     return { date: latest.date, opening, replied: !!latest.charPage };
 }
 
-// ---- 待办清单 ----
+// ---- 待办便签 ----
 
 export interface WidgetTask { id: string; title: string; supervisorId: string; /** 截止日 `YYYY-MM-DD`，没有或写错时为空 */ date: string; overdue: boolean }
 
+/** 日期字段取前 10 位后仍要是个合法日期，否则当作没写日期。 */
+const taskDateKey = (value?: string): string => {
+    const date = value?.slice(0, 10) || '';
+    return date && parseLocalDateKey(date) ? date : '';
+};
+
 /**
- * 没完成的待办。日期口径同时光契约日历（deadline 取前 10 位、写错的不算日期）；
- * 有日期的按日期排在前面，没日期的按创建时间新的在前排在后面。截止日早于今天（设备日期）的标成过期。
+ * 今天要做的个人待办：还没勾掉，而且已经开始（起始日不晚于今天）或没写日期。
+ * 截止日早于今天的算过期，仍然留在便签上；日期写错的按没写日期处理。
+ * 排序照旧：有截止日的按日期在前，没日期的按创建时间新的在前；同一天按创建时间。
  */
-export function pendingTasks(tasks: readonly Task[], todayKey: string): WidgetTask[] {
-    const rows = tasks.filter(task => !task.isCompleted && isPersonalTodo(task)).map(task => {
-        const date = task.deadline?.slice(0, 10) || '';
-        const valid = !!date && !!parseLocalDateKey(date);
-        return { task, date: valid ? date : '' };
-    });
+export function todayTasks(tasks: readonly Task[], todayKey: string): WidgetTask[] {
+    const rows = tasks
+        .filter(task => !task.isCompleted && isPersonalTodo(task))
+        .map(task => {
+            const date = taskDateKey(task.deadline);
+            const start = taskDateKey(task.startDate) || date;
+            return { task, date, start };
+        })
+        .filter(({ start }) => !start || start <= todayKey);
     rows.sort((a, b) => {
         if (a.date && b.date) return a.date.localeCompare(b.date) || a.task.createdAt - b.task.createdAt;
         if (a.date || b.date) return a.date ? -1 : 1;
         return b.task.createdAt - a.task.createdAt;
     });
     return rows.map(({ task, date }) => ({ id: task.id, title: task.title, supervisorId: task.supervisorId, date, overdue: !!date && date < todayKey }));
-}
-
-/** 待办日期的短写法：今天、明天，其余 M/D。 */
-export function taskDateText(date: string, todayKey: string): string {
-    if (!date) return '';
-    if (date === todayKey) return '今天';
-    if (date === addLocalDays(todayKey, 1)) return '明天';
-    const [, month, day] = date.split('-');
-    return `${Number(month)}/${Number(day)}`;
 }
 
 // ---- 热点榜 ----
@@ -125,9 +126,8 @@ export function previewTasks(todayKey: string = getLocalDateKey()): WidgetTask[]
     return [
         row('t1', '交读书笔记', addLocalDays(todayKey, -1)),
         row('t2', '给猫咪买罐头', todayKey),
-        row('t3', '整理房间', addLocalDays(todayKey, 1)),
-        row('t4', '预约体检', addLocalDays(todayKey, 5)),
-        row('t5', '学一首新歌', ''),
+        row('t3', '整理房间', todayKey),
+        row('t4', '学一首新歌', ''),
     ];
 }
 export const previewHotNews = (now: number = Date.now()): WidgetHotNews => ({

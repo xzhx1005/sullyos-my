@@ -9,12 +9,14 @@ import type { LauncherWidgetProps } from '../widgetTypes';
 import { WidgetAppHeader, WidgetAvatar, WidgetCard, WidgetPlaceholder, useWidgetAccent } from '../WidgetCard';
 import { useWidgetCharacter } from '../widgetData';
 import { useActiveAnticipations, useOpenWidgetShortcut } from '../widgetData/social';
+import { chatCharacterDisplayName } from '../../../utils/characterRemark';
 
 const KIND = 'palaceAnticipation';
 
 const PalaceAnticipationWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing, staticPreview }) => {
     const { openApp } = useOS();
     const char = useWidgetCharacter(config);
+    const displayName = char ? chatCharacterDisplayName(char) : '';
     const openShortcut = useOpenWidgetShortcut();
     const accent = useWidgetAccent(AppID.MemoryPalace);
     const enabled = staticPreview || !!char?.memoryPalaceEnabled;
@@ -55,7 +57,7 @@ const PalaceAnticipationWidget: React.FC<LauncherWidgetProps> = ({ size, config,
         <WidgetCard kind={KIND} size={size} editing={editing}
             onClick={() => openShortcut({ appId: AppID.MemoryPalace, characterId: char.id })}
             className="flex flex-col gap-1.5 p-3.5">
-            <WidgetAppHeader app={AppID.MemoryPalace} title={`${char.name} 在期待`}
+            <WidgetAppHeader app={AppID.MemoryPalace} title={`${displayName} 在期待`}
                 right={more > 0 ? <span className="sully-widget-meta shrink-0 text-[10px] font-semibold opacity-60 tabular-nums">还有 {more} 件</span> : undefined} />
             <span className="flex-1 min-h-0 flex flex-col justify-center">{body}</span>
         </WidgetCard>

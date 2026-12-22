@@ -12,12 +12,14 @@ import { useChatDays } from '../widgetData/social';
 import { chatDaysSince } from '../../../utils/launcherWidgetData/social';
 import { getLocalDateKey } from '../../../utils/localDate';
 import { useLocalDateKey } from '../../../hooks/useLocalDateKey';
+import { chatCharacterDisplayName } from '../../../utils/characterRemark';
 
 const KIND = 'chatDays';
 
 const ChatDaysWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing, staticPreview }) => {
     const { openApp } = useOS();
     const char = useWidgetCharacter(config);
+    const displayName = char ? chatCharacterDisplayName(char) : '';
     const openChat = useOpenCharacterChat();
     const accent = useWidgetAccent(AppID.Chat);
     const todayKey = useLocalDateKey();
@@ -50,7 +52,7 @@ const ChatDaysWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing, 
             <WidgetCard kind={KIND} size={size} editing={editing} onClick={open} className="flex items-center gap-2.5 px-3.5">
                 <WidgetAvatar char={char} className="w-9 h-9 text-sm" />
                 <span className="flex-1 min-w-0 flex flex-col gap-1">
-                    <span className="sully-widget-title block text-[10.5px] font-semibold opacity-65 truncate">和 {char.name} 相识</span>
+                    <span className="sully-widget-title block text-[10.5px] font-semibold opacity-65 truncate">和 {displayName} 相识</span>
                     {never ? <WidgetPlaceholder>还没有聊过</WidgetPlaceholder> : dayValue('text-[22px]')}
                 </span>
             </WidgetCard>
@@ -60,7 +62,7 @@ const ChatDaysWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing, 
     const since = stats?.firstAt ? getLocalDateKey(new Date(stats.firstAt)).replace(/-/g, '/') : '';
     return (
         <WidgetCard kind={KIND} size={size} editing={editing} onClick={open} className="flex flex-col p-3.5">
-            <WidgetAppHeader app={AppID.Chat} title={char.name} />
+            <WidgetAppHeader app={AppID.Chat} title={displayName} />
             <span className="sully-widget-label block mt-2 text-[11px] font-semibold opacity-65">相识</span>
             {never ? <WidgetPlaceholder className="mt-1">还没有聊过，点一下打个招呼</WidgetPlaceholder> : dayValue('text-[38px]')}
             <span className="flex-1" />

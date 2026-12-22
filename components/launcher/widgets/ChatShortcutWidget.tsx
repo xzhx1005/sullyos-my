@@ -8,6 +8,7 @@ import { useOS } from '../../../context/OSContext';
 import type { LauncherWidgetProps } from '../widgetTypes';
 import { WidgetAvatar, WidgetCard, WidgetPlaceholder, useWidgetLook } from '../WidgetCard';
 import { useLastChatMessage, useOpenCharacterChat, useWidgetCharacter, useWidgetUnread } from '../widgetData';
+import { chatCharacterDisplayName } from '../../../utils/characterRemark';
 
 const KIND = 'chatShortcut';
 
@@ -23,6 +24,7 @@ const ChatShortcutWidget: React.FC<LauncherWidgetProps> = ({ size, config, editi
     const { openApp } = useOS();
     const { look } = useWidgetLook();
     const char = useWidgetCharacter(config);
+    const displayName = char ? chatCharacterDisplayName(char) : '';
     const openChat = useOpenCharacterChat();
     const unread = useWidgetUnread(char?.id, staticPreview);
     const wide = size.w >= 2;
@@ -39,7 +41,7 @@ const ChatShortcutWidget: React.FC<LauncherWidgetProps> = ({ size, config, editi
                 className="flex flex-col items-center justify-center gap-1.5">
                 <WidgetAvatar char={char} className="w-[3.5rem] h-[3.5rem] text-xl" unread={unread} />
                 <span className={`sully-widget-title block max-w-full truncate ${LABEL_CLASS[look]}`}>
-                    {char?.name || '还没有角色'}
+                    {displayName || '还没有角色'}
                 </span>
             </WidgetCard>
         );
@@ -55,7 +57,7 @@ const ChatShortcutWidget: React.FC<LauncherWidgetProps> = ({ size, config, editi
             <span className="flex-1 min-w-0 flex flex-col gap-0.5">
                 {char ? (
                     <>
-                        <span className="sully-widget-title block text-[14px] font-bold truncate">{char.name}</span>
+                        <span className="sully-widget-title block text-[14px] font-bold truncate">{displayName}</span>
                         <span className={`sully-widget-text block text-[11px] leading-snug truncate ${unread > 0 ? 'font-bold' : 'opacity-75'}`}>{summary}</span>
                     </>
                 ) : <WidgetPlaceholder>还没有角色</WidgetPlaceholder>}

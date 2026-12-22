@@ -9,12 +9,14 @@ import type { LauncherWidgetProps } from '../widgetTypes';
 import { WidgetAvatar, WidgetCard, WidgetPlaceholder } from '../WidgetCard';
 import { useLastChatMessage, useOpenCharacterChat, useWidgetCharacter, useWidgetUnread } from '../widgetData';
 import { formatWidgetMessageTime } from '../../../utils/launcherWidgetData';
+import { chatCharacterDisplayName } from '../../../utils/characterRemark';
 
 const KIND = 'chatPreview';
 
 const ChatPreviewWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing, staticPreview }) => {
     const { openApp } = useOS();
     const char = useWidgetCharacter(config);
+    const displayName = char ? chatCharacterDisplayName(char) : '';
     const openChat = useOpenCharacterChat();
     const unread = useWidgetUnread(char?.id, staticPreview);
     const last = useLastChatMessage(char?.id, staticPreview);
@@ -39,7 +41,7 @@ const ChatPreviewWidget: React.FC<LauncherWidgetProps> = ({ size, config, editin
             : null;
     const nameRow = (
         <span className="sully-widget-header flex items-center gap-1.5 min-w-0">
-            <span className="sully-widget-title flex-1 min-w-0 truncate text-[14px] font-bold">{char.name}</span>
+            <span className="sully-widget-title flex-1 min-w-0 truncate text-[14px] font-bold">{displayName}</span>
             {time && <span className="sully-widget-time shrink-0 text-[10px] font-medium opacity-60 tabular-nums">{time}</span>}
         </span>
     );

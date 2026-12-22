@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useOS } from '../../../context/OSContext';
 import TokenImg from '../../os/TokenImg';
 import { useBlobRefUrl } from '../../../utils/blobRef';
+import { chatCharacterDisplayName } from '../../../utils/characterRemark';
 import { DB } from '../../../utils/db';
 import { isChatPreviewMessage, chatPreviewText } from '../../../utils/chatMessageVisibility';
 import { resolveReducedGlassCardStyle, useReducedBlur } from '../../../utils/blurPolicy';
@@ -22,6 +23,7 @@ export const CharacterCardWidget = ({ config, editing, staticPreview }: Launcher
     const [lastMessage, setLastMessage] = useState<string>(staticPreview ? '今天也有想和你分享的小事。' : '');
     // 卡片底的虚化头像画在 CSS background-image 上，吃不到 TokenImg 的解析，这里自己解析一次。
     const avatarUrl = useBlobRefUrl(char?.avatar);
+    const displayName = char ? chatCharacterDisplayName(char) : '';
 
     useEffect(() => {
         let cancelled = false;
@@ -83,7 +85,7 @@ export const CharacterCardWidget = ({ config, editing, staticPreview }: Launcher
                         <div className="relative rounded-2xl px-3.5 py-2.5"
                             style={{ background: '#FFFBF2', border: '2px solid #ece0c8', boxShadow: '0 4px 12px -5px rgba(120,90,40,0.25)' }}>
                             <div className="flex items-center gap-1.5 mb-0.5">
-                                <span className="text-[13px] font-extrabold truncate" style={{ color: '#725d42' }}>{char?.name || '还没有角色'}</span>
+                                <span className="text-[13px] font-extrabold truncate" style={{ color: '#725d42' }}>{displayName || '还没有角色'}</span>
                                 <span className="text-[11px] leading-none">{unreadCount > 0 ? '💬' : '🍃'}</span>
                             </div>
                             {lastMessage && <div className="text-[11px] leading-snug line-clamp-2" style={{ color: '#9f8b68' }}>{lastMessage}</div>}
@@ -146,7 +148,7 @@ export const CharacterCardWidget = ({ config, editing, staticPreview }: Launcher
                     <div className="flex-1 min-w-0 flex flex-col justify-center gap-1" style={{ color: contentColor }}>
                         <div className="flex items-center gap-1.5">
                             <h3 className={`text-[15px] font-bold tracking-wide truncate ${paper ? '' : 'drop-shadow-md'}`}>
-                                {char?.name || '还没有角色'}
+                                {displayName || '还没有角色'}
                             </h3>
                             {unreadCount > 0 ? (
                                 <div className="px-1.5 py-px rounded-full text-[8px] font-bold uppercase tracking-[0.15em]"

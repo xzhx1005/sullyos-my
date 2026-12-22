@@ -12,12 +12,14 @@ import { useWidgetCharacter } from '../widgetData';
 import { useLastCall, useOpenWidgetShortcut } from '../widgetData/social';
 import { formatCallDuration } from '../../../utils/launcherWidgetData/social';
 import { formatWidgetMessageTime } from '../../../utils/launcherWidgetData';
+import { chatCharacterDisplayName } from '../../../utils/characterRemark';
 
 const KIND = 'lastCall';
 
 const LastCallWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing, staticPreview }) => {
     const { openApp } = useOS();
     const char = useWidgetCharacter(config);
+    const displayName = char ? chatCharacterDisplayName(char) : '';
     const openShortcut = useOpenWidgetShortcut();
     const accent = useWidgetAccent(AppID.Call);
     const call = useLastCall(char?.id, staticPreview);
@@ -44,7 +46,7 @@ const LastCallWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing, 
             <WidgetCard kind={KIND} size={size} editing={editing} onClick={open} className="flex items-center gap-2.5 px-3.5">
                 <WidgetAvatar char={char} className="w-9 h-9 text-sm" />
                 <span className="flex-1 min-w-0 flex flex-col gap-1">
-                    <span className="sully-widget-title block text-[10.5px] font-semibold opacity-65 truncate">{char.name}{time && <span className="sully-widget-time tabular-nums"> · {time}</span>}</span>
+                    <span className="sully-widget-title block text-[10.5px] font-semibold opacity-65 truncate">{displayName}{time && <span className="sully-widget-time tabular-nums"> · {time}</span>}</span>
                     {call === null ? <WidgetPlaceholder>还没有通过电话</WidgetPlaceholder> : duration('text-[20px]')}
                 </span>
             </WidgetCard>
@@ -53,7 +55,7 @@ const LastCallWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing, 
 
     return (
         <WidgetCard kind={KIND} size={size} editing={editing} onClick={open} className="flex flex-col gap-1.5 p-3.5">
-            <WidgetAppHeader app={AppID.Call} title={char.name}
+            <WidgetAppHeader app={AppID.Call} title={displayName}
                 right={time ? <span className="sully-widget-time shrink-0 text-[10px] font-medium opacity-60 tabular-nums">{time}</span> : undefined} />
             {call === null ? (
                 <span className="flex-1 flex flex-col items-center justify-center gap-2 text-center">

@@ -176,7 +176,7 @@ describe('组件库面板', () => {
         const el = await mount(vi.fn(), vi.fn());
         const input = el.querySelector('input')!;
         await act(async () => {
-            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '待办清单');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '待办便签');
             input.dispatchEvent(new Event('input', { bubbles: true }));
         });
         expect(el.textContent).toContain('时光契约');

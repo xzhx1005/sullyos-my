@@ -12,6 +12,7 @@ import { WidgetAppHeader, WidgetAvatar, WidgetCard, WidgetPlaceholder, useWidget
 import { useWidgetCharacter } from '../widgetData';
 import { useHourlyGalleryPhoto, useOpenCharacterApp } from '../widgetData/life';
 import { isBlobRef } from '../../../utils/blobRef';
+import { chatCharacterDisplayName } from '../../../utils/characterRemark';
 
 const KIND = 'charGallery';
 
@@ -21,6 +22,7 @@ const isLocalImage = (url: string) => isBlobRef(url) || url.startsWith('data:');
 const CharGalleryWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing, staticPreview }) => {
     const { openApp } = useOS();
     const char = useWidgetCharacter(config);
+    const displayName = char ? chatCharacterDisplayName(char) : '';
     const openCharApp = useOpenCharacterApp();
     const accent = useWidgetAccent(AppID.Gallery);
     const photo = useHourlyGalleryPhoto(char?.id, staticPreview);
@@ -41,7 +43,7 @@ const CharGalleryWidget: React.FC<LauncherWidgetProps> = ({ size, config, editin
     if (photo === null) {
         return (
             <WidgetCard kind={KIND} size={size} editing={editing} onClick={open} className="flex flex-col p-3.5">
-                <WidgetAppHeader app={AppID.Gallery} title={char.name} />
+                <WidgetAppHeader app={AppID.Gallery} title={displayName} />
                 <span className="flex-1 flex items-center">
                     <WidgetPlaceholder>TA 的相册还是空的</WidgetPlaceholder>
                 </span>
@@ -64,7 +66,7 @@ const CharGalleryWidget: React.FC<LauncherWidgetProps> = ({ size, config, editin
             {photo && (wide || !image) && (
                 <span className="absolute inset-x-0 bottom-0 flex flex-col gap-0.5 px-3.5 pb-3 pt-8 text-white"
                     style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.55), rgba(0,0,0,0))', textShadow: '0 1px 2px rgba(0,0,0,0.35)' }}>
-                    <span className="sully-widget-title block truncate text-[11px] font-bold opacity-85">{char.name}</span>
+                    <span className="sully-widget-title block truncate text-[11px] font-bold opacity-85">{displayName}</span>
                     {wide && photo.review && <span className="sully-widget-text block text-[12px] leading-snug line-clamp-2 break-words">{photo.review}</span>}
                 </span>
             )}

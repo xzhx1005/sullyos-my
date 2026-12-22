@@ -138,7 +138,9 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     }, [input, activeCharacterId]);
     const canSwitchToGenerate = sendButtonGenerates && !!onGenerate;
     const canEndEditing = canSwitchToGenerate || autoReplyEnabled;
-    const isGenerateButton = canSwitchToGenerate && !isInputFocused;
+    // 空输入时不管焦点在哪都露出「生成」：发完一条消息键盘还开着、想把话头交给角色时，
+    // 原来这颗键会停在 disabled 的发送态，iOS 上点它只会让输入框失焦收键盘，还要再点一下。
+    const isGenerateButton = canSwitchToGenerate && (!isInputFocused || !input.trim());
     const primaryButtonDisabled = isGenerateButton ? false : !input.trim();
 
     useEffect(() => {
@@ -759,7 +761,13 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                             // 保留点下时的发送模式与光标，避免 blur 先于 click 把这一下变成生成。
                             if (canEndEditing && isInputFocused && e.button === 0) e.preventDefault();
                         }}
-                        onClick={isGenerateButton ? onGenerate : onSend}
+                        onClick={() => {
+                            if (!isGenerateButton) { onSend(); return; }
+                            // 键盘开着时上面的 pointerdown 拦住了失焦，输入框不会自己收起键盘；
+                            // 这里主动 blur，让「收键盘」和「开始生成」落在同一次点击里。
+                            if (isInputFocused) textareaRef.current?.blur();
+                            onGenerate?.();
+                        }}
                         disabled={primaryButtonDisabled}
                         aria-label={isGenerateButton ? (isTyping ? '停止回复' : '生成回复') : '发送文字'}
                         title={isGenerateButton ? (isTyping ? '停止回复' : '让对方回复已发送的消息') : '发送文字'}

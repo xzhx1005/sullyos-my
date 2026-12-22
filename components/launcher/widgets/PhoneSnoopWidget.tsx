@@ -10,6 +10,7 @@ import { WidgetAppHeader, WidgetAvatar, WidgetCard, WidgetPlaceholder, useWidget
 import { useWidgetCharacter } from '../widgetData';
 import { useOpenWidgetShortcut } from '../widgetData/social';
 import { PREVIEW_PHONE_CONTACTS, PREVIEW_PHONE_RECORDS, latestPhoneRecords, phoneRecordTypeLabel } from '../../../utils/launcherWidgetData/social';
+import { chatCharacterDisplayName } from '../../../utils/characterRemark';
 import { formatWidgetMessageTime } from '../../../utils/launcherWidgetData';
 
 const KIND = 'phoneSnoop';
@@ -17,6 +18,7 @@ const KIND = 'phoneSnoop';
 const PhoneSnoopWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing, staticPreview }) => {
     const { openApp } = useOS();
     const char = useWidgetCharacter(config);
+    const displayName = char ? chatCharacterDisplayName(char) : '';
     const openShortcut = useOpenWidgetShortcut();
     const accent = useWidgetAccent(AppID.CheckPhone);
 
@@ -38,7 +40,7 @@ const PhoneSnoopWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing
         <WidgetCard kind={KIND} size={size} editing={editing}
             onClick={() => openShortcut({ appId: AppID.CheckPhone, characterId: char.id })}
             className="flex flex-col gap-1.5 p-3.5">
-            <WidgetAppHeader app={AppID.CheckPhone} title={`${char.name} 的手机`}
+            <WidgetAppHeader app={AppID.CheckPhone} title={`${displayName} 的手机`}
                 right={wide && contacts > 0 ? <span className="sully-widget-meta shrink-0 text-[10px] font-semibold opacity-60 tabular-nums">通讯录 {contacts} 人</span> : undefined} />
             {records.length ? (
                 <span className="flex-1 min-h-0 flex flex-col justify-center">

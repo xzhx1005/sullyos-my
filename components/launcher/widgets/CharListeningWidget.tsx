@@ -10,6 +10,7 @@ import type { LauncherWidgetProps } from '../widgetTypes';
 import { WidgetAppHeader, WidgetAvatar, WidgetCard, WidgetPlaceholder, useWidgetAccent } from '../WidgetCard';
 import { useWidgetCharacter } from '../widgetData';
 import { useCharListening, useOpenCharacterApp } from '../widgetData/life';
+import { chatCharacterDisplayName } from '../../../utils/characterRemark';
 
 const KIND = 'charListening';
 
@@ -23,6 +24,7 @@ const Cover = ({ accent, className }: { accent?: string; className: string }) =>
 const CharListeningWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing, staticPreview }) => {
     const { openApp } = useOS();
     const char = useWidgetCharacter(config);
+    const displayName = char ? chatCharacterDisplayName(char) : '';
     const openCharApp = useOpenCharacterApp();
     const accent = useWidgetAccent(AppID.Chat);
     const listening = useCharListening(char, staticPreview);
@@ -52,7 +54,7 @@ const CharListeningWidget: React.FC<LauncherWidgetProps> = ({ size, config, edit
             <WidgetCard kind={KIND} size={size} editing={editing} onClick={open} className="flex items-center gap-2.5 px-3">
                 <Cover accent={accent} className="w-11 h-11" />
                 <span className="flex-1 min-w-0 flex flex-col gap-0.5">
-                    <WidgetAppHeader app={AppID.Chat} title={`${char.name} 在听`} />
+                    <WidgetAppHeader app={AppID.Chat} title={`${displayName} 在听`} />
                     {song}{idle}
                 </span>
             </WidgetCard>
@@ -61,7 +63,7 @@ const CharListeningWidget: React.FC<LauncherWidgetProps> = ({ size, config, edit
 
     return (
         <WidgetCard kind={KIND} size={size} editing={editing} onClick={open} className="flex flex-col gap-2 p-3.5">
-            <WidgetAppHeader app={AppID.Chat} title={`${char.name} 在听`} />
+            <WidgetAppHeader app={AppID.Chat} title={`${displayName} 在听`} />
             <span className="flex items-center gap-2.5 min-w-0">
                 <Cover accent={accent} className="w-12 h-12" />
                 {song}{idle}

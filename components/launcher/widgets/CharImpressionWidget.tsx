@@ -11,12 +11,14 @@ import { useWidgetCharacter } from '../widgetData';
 import { useOpenWidgetShortcut } from '../widgetData/social';
 import { PREVIEW_IMPRESSION, impressionView } from '../../../utils/launcherWidgetData/social';
 import { formatWidgetMessageTime } from '../../../utils/launcherWidgetData';
+import { chatCharacterDisplayName } from '../../../utils/characterRemark';
 
 const KIND = 'charImpression';
 
 const CharImpressionWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing, staticPreview }) => {
     const { openApp } = useOS();
     const char = useWidgetCharacter(config);
+    const displayName = char ? chatCharacterDisplayName(char) : '';
     const openShortcut = useOpenWidgetShortcut();
     const accent = useWidgetAccent(AppID.Character);
 
@@ -32,7 +34,7 @@ const CharImpressionWidget: React.FC<LauncherWidgetProps> = ({ size, config, edi
 
     const view = staticPreview ? PREVIEW_IMPRESSION : impressionView(char.impression);
     const open = () => openShortcut({ appId: AppID.Character, characterId: char.id, entryId: 'impression' });
-    const header = <WidgetAppHeader app={AppID.Character} title={`${char.name} 眼中的你`} />;
+    const header = <WidgetAppHeader app={AppID.Character} title={`${displayName} 眼中的你`} />;
 
     if (!view) {
         return (

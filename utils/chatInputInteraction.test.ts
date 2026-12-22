@@ -194,7 +194,23 @@ describe('private chat input controls', () => {
         expect(props.onSend).toHaveBeenCalledTimes(1);
         expect(props.onGenerate).not.toHaveBeenCalled();
         renderInput({ input: '' });
-        expect(primary().disabled).toBe(true);
+        // 空输入时即使是聚焦状态也露出「生成」，避免第一下只用来收键盘。
+        expect(primary().getAttribute('aria-label')).toBe('生成回复');
+        expect(primary().disabled).toBe(false);
+    });
+
+    it('generates in one tap from an empty draft while the keyboard is open', () => {
+        renderInput({ sendButtonGenerates: true, input: '' });
+        act(() => textarea().focus());
+        expect(primary().getAttribute('aria-label')).toBe('生成回复');
+        expect(primary().disabled).toBe(false);
+        const button = primary();
+        const press = pointerdown(button.querySelector('svg')!);
+        expect(press.defaultPrevented).toBe(true);
+        act(() => button.click());
+        expect(props.onGenerate).toHaveBeenCalledTimes(1);
+        expect(props.onSend).not.toHaveBeenCalled();
+        expect(document.activeElement).not.toBe(textarea());
     });
 
     it('switches on an outside tap, preserves unsent text, and generates once', () => {

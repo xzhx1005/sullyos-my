@@ -15,12 +15,14 @@ import { useWidgetCharacter } from '../widgetData';
 import { useLastDateAt } from '../widgetData/social';
 import { dateSpriteFor, relativeDaysText } from '../../../utils/launcherWidgetData/social';
 import { useLocalDateKey } from '../../../hooks/useLocalDateKey';
+import { chatCharacterDisplayName } from '../../../utils/characterRemark';
 
 const KIND = 'dateResume';
 
 const DateResumeWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing, staticPreview }) => {
     const { openApp, setActiveCharacterId, suspendedDate } = useOS();
     const char = useWidgetCharacter(config);
+    const displayName = char ? chatCharacterDisplayName(char) : '';
     const accent = useWidgetAccent(AppID.Date);
     const todayKey = useLocalDateKey();
     const suspended = !staticPreview && !!char && suspendedDate?.charId === char.id ? suspendedDate : null;
@@ -59,7 +61,7 @@ const DateResumeWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing
             <WidgetCard kind={KIND} size={size} editing={editing} onClick={open} className="flex gap-3 pl-2 pr-3.5 pt-2">
                 <span className="shrink-0 w-[38%] h-full flex items-end justify-center overflow-hidden">{portrait}</span>
                 <span className="flex-1 min-w-0 flex flex-col gap-1.5 pt-1.5 pb-3.5">
-                    <WidgetAppHeader app={AppID.Date} title={char.name} />
+                    <WidgetAppHeader app={AppID.Date} title={displayName} />
                     <span className="flex-1 min-h-0 flex flex-col justify-center gap-0.5">{status}</span>
                 </span>
             </WidgetCard>
@@ -68,7 +70,7 @@ const DateResumeWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing
 
     return (
         <WidgetCard kind={KIND} size={size} editing={editing} onClick={open} className="flex flex-col">
-            <WidgetAppHeader app={AppID.Date} title={char.name} className="px-3.5 pt-3" />
+            <WidgetAppHeader app={AppID.Date} title={displayName} className="px-3.5 pt-3" />
             <span className="flex-1 min-h-0 flex items-end justify-center overflow-hidden px-3">{portrait}</span>
             <span className="block px-3.5 pb-3 pt-1">{status}</span>
         </WidgetCard>

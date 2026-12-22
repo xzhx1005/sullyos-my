@@ -16,6 +16,7 @@ import { homeEmotionEnabled } from '../../utils/homeEmotion';
 import { SCHEDULE_LANDED_EVENT } from '../../utils/scheduleGenerator';
 import { SCHEDULE_CHANGE_EVENT } from '../../utils/scheduleChange';
 import { resolveCharTimeZone } from '../../utils/timezone';
+import { chatCharacterDisplayName } from '../../utils/characterRemark';
 import { useLocalDateKey } from '../../hooks/useLocalDateKey';
 import { useBlobRefUrl } from '../../utils/blobRef';
 import {
@@ -236,7 +237,7 @@ export function useWidgetTemplateData(
     return useMemo(() => buildWidgetTemplateValues({
         now: new Date(),
         userName: userProfile?.name,
-        charName: char?.name,
+        charName: char ? chatCharacterDisplayName(char) : undefined,
         avatarUrl,
         unread: char ? unread : undefined,
         lastMessage,

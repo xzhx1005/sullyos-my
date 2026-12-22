@@ -5,6 +5,7 @@
 import type { CharacterProfile, DateState, GroupProfile, PhoneEvidence, UserImpression } from '../../types';
 import type { Anticipation } from '../memoryPalace/types';
 import { getCalendarDayDifference, getLocalDateKey } from '../localDate';
+import { chatCharacterDisplayName } from '../characterRemark';
 
 /** 印象里组件用得到的几项。没有印象，或印象里一项能显示的都没有时返回 null。 */
 export interface ImpressionView { mbti: string; summary: string; traits: string[]; updatedAt?: number }
@@ -40,14 +41,14 @@ export function relativeDaysText(timestamp: number, todayKey: string): string {
 }
 
 export interface UnreadEntry { id: string; name: string; avatar: string; count: number }
-/** 有未读的角色，条数多的在前；已经删掉的角色不列。 */
+/** 有未读的角色，条数多的在前；已经删掉的角色不列。显示名跟聊天标题一样，开了备注就用备注。 */
 export function summarizeUnread(
-    characters: readonly Pick<CharacterProfile, 'id' | 'name' | 'avatar'>[],
+    characters: readonly (Pick<CharacterProfile, 'id' | 'name' | 'avatar'> & Partial<Pick<CharacterProfile, 'description' | 'chatShowRemark'>>)[],
     unread: Readonly<Record<string, number>>,
 ): { total: number; entries: UnreadEntry[] } {
     const entries = characters
         .filter(c => (unread[c.id] || 0) > 0)
-        .map(c => ({ id: c.id, name: c.name, avatar: c.avatar || '', count: unread[c.id] }))
+        .map(c => ({ id: c.id, name: chatCharacterDisplayName(c), avatar: c.avatar || '', count: unread[c.id] }))
         .sort((a, b) => b.count - a.count);
     return { total: entries.reduce((sum, entry) => sum + entry.count, 0), entries };
 }

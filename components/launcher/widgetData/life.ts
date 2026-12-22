@@ -21,7 +21,7 @@ import {
     PREVIEW_LISTENING,
     latestDiary,
     localHourNumber,
-    pendingTasks,
+    todayTasks,
     pickHotNewsRows,
     previewDiary,
     previewHotNews,
@@ -84,13 +84,13 @@ export function useLatestDiary(charId: string | undefined, staticPreview: boolea
     return staticPreview ? preview : value;
 }
 
-/** 没完成的待办（排法见 pendingTasks）。时光契约改了数据时重读。 */
-export function usePendingTasks(staticPreview: boolean): WidgetTask[] | undefined {
+/** 今天要做的待办（排法见 todayTasks）。时光契约改了数据时重读。 */
+export function useTodayTasks(staticPreview: boolean): WidgetTask[] | undefined {
     const todayKey = useLocalDateKey();
     const tasks = useWidgetRead<Task[]>(staticPreview ? null : 'tasks', () => DB.getAllTasks(), ['time-contract-changed'], 'Widget tasks');
     return useMemo(() => {
         if (staticPreview) return previewTasks(todayKey);
-        return tasks ? pendingTasks(tasks, todayKey) : undefined;
+        return tasks ? todayTasks(tasks, todayKey) : undefined;
     }, [staticPreview, tasks, todayKey]);
 }
 

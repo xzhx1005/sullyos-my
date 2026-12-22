@@ -100,6 +100,7 @@ import {
     stripTtsMarkupForDisplay,
     synthesizeSpeechDetailed,
 } from '../utils/ttsRouter';
+import { buildTtsRewritePrompt, containsChinese, usableTtsRewrite } from '../utils/ttsRewrite';
 import { playVoiceAudio, primeVoiceAudio, stopVoiceAudio, voicePlaybackErrorMessage, shouldAutoGenerateVoice, shouldAutoPlayGeneratedVoice } from '../utils/voicePlayback';
 import { useStreamingVoice } from '../hooks/useStreamingVoice';
 import StreamingVoiceBar from '../components/voice/StreamingVoiceBar';
@@ -663,7 +664,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
     // LLM 翻译兜底（语音条中外对照用）。查 res.ok + 失败重试一次 ——
     // 以前不查状态码、失败静默吞掉，翻译一次拿不到就永远空着（「外语语音没翻译」主因）。
-    const llmTranslate = async (systemPrompt: string, text: string): Promise<string> => {
+    const llmTranslate = async (systemPrompt: string, text: string, purpose = '语音字幕翻译'): Promise<string> => {
         const attempt = async (): Promise<string> => {
             const res = await fetch(`${apiConfig.baseUrl}/chat/completions`, {
                 method: 'POST',
@@ -673,7 +674,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: text }],
                     temperature: 0.3,
                 }),
-                __sullyMeta: { appId: 'chat', appName: '消息', charId: char?.id, charName: char?.name, purpose: '语音字幕翻译' },
+                __sullyMeta: { appId: 'chat', appName: '消息', charId: char?.id, charName: char?.name, purpose },
             } as RequestInit);
             if (!res.ok) throw new Error(`translate http ${res.status}`);
             const data = await res.json();
@@ -783,6 +784,27 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             }
 
             if (!spokenText || spokenText.length < 2) return null;
+
+            // 手动转语音：先让对话模型把这句改写成更像人说话的中文口播，再交给 TTS。
+            // 自动 <语音> 标签、设了外语语种的翻译链路都不改写；改写失败或结果不合格时静默用原文。
+            if (!autoTriggered && !voiceTagContent && !voiceLang && containsChinese(spokenText)) {
+                try {
+                    const index = messages.findIndex(item => item.id === msg.id);
+                    const recent = (index >= 0 ? messages.slice(0, index) : messages).slice(-2)
+                        .filter(item => item.type === 'text' && item.content)
+                        .map(item => ({
+                            speaker: item.role === 'user' ? (userProfile?.name || '我') : char.name,
+                            text: stripTtsMarkupForDisplay(item.content, apiConfig),
+                        }));
+                    const prompt = buildTtsRewritePrompt({ text: spokenText, recent, charName: char.name });
+                    const raw = await llmTranslate(prompt.system, prompt.user, '语音口播改写');
+                    const rewritten = raw ? usableTtsRewrite(spokenText, raw) : null;
+                    if (rewritten) spokenText = rewritten;
+                    else console.warn('[voice] 口播改写未采用，使用原文', { raw });
+                } catch (error) {
+                    console.warn('[voice] 口播改写失败，使用原文', error);
+                }
+            }
 
             if (ttsProvider === 'elevenlabs' && (abort.signal.aborted || epoch !== voiceQueueEpoch.current || activeCharIdRef.current !== msg.charId)) return null;
             const streamPlayback = ttsProvider === 'elevenlabs' && shouldAutoPlayGeneratedVoice({ autoTriggered, autoPlayEnabled: char.chatVoiceAutoPlay });

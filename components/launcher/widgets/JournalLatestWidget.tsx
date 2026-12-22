@@ -9,6 +9,7 @@ import type { LauncherWidgetProps } from '../widgetTypes';
 import { WidgetAppHeader, WidgetAvatar, WidgetCard, WidgetPlaceholder, useWidgetAccent } from '../WidgetCard';
 import { useWidgetCharacter } from '../widgetData';
 import { useLatestDiary, useOpenCharacterApp } from '../widgetData/life';
+import { chatCharacterDisplayName } from '../../../utils/characterRemark';
 
 const KIND = 'journalLatest';
 
@@ -21,6 +22,7 @@ const dateText = (date: string) => {
 const JournalLatestWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing, staticPreview }) => {
     const { openApp } = useOS();
     const char = useWidgetCharacter(config);
+    const displayName = char ? chatCharacterDisplayName(char) : '';
     const openCharApp = useOpenCharacterApp();
     const accent = useWidgetAccent(AppID.Journal);
     const diary = useLatestDiary(char?.id, staticPreview);
@@ -48,7 +50,7 @@ const JournalLatestWidget: React.FC<LauncherWidgetProps> = ({ size, config, edit
     if (compact) {
         return (
             <WidgetCard kind={KIND} size={size} editing={editing} onClick={open} className="flex flex-col justify-center gap-1 px-3.5">
-                <WidgetAppHeader app={AppID.Journal} title={char.name} right={replied || (diary && <span className="sully-widget-time shrink-0 text-[10px] font-medium opacity-60 tabular-nums">{dateText(diary.date)}</span>)} />
+                <WidgetAppHeader app={AppID.Journal} title={displayName} right={replied || (diary && <span className="sully-widget-time shrink-0 text-[10px] font-medium opacity-60 tabular-nums">{dateText(diary.date)}</span>)} />
                 <span className="block text-[11.5px] leading-snug line-clamp-2 break-words">{body}</span>
             </WidgetCard>
         );
@@ -56,7 +58,7 @@ const JournalLatestWidget: React.FC<LauncherWidgetProps> = ({ size, config, edit
 
     return (
         <WidgetCard kind={KIND} size={size} editing={editing} onClick={open} className="flex flex-col gap-1.5 p-3.5">
-            <WidgetAppHeader app={AppID.Journal} title={char.name} />
+            <WidgetAppHeader app={AppID.Journal} title={displayName} />
             {diary && <span className="sully-widget-time block text-[15px] font-bold leading-tight tabular-nums">{dateText(diary.date)}</span>}
             <span className="flex-1 min-h-0 text-[12px] leading-relaxed line-clamp-3 break-words opacity-85">{body}</span>
             {replied && <span className="flex">{replied}</span>}

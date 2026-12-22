@@ -10,12 +10,14 @@ import type { LauncherWidgetProps } from '../widgetTypes';
 import { WidgetAppHeader, WidgetAvatar, WidgetCard, WidgetPlaceholder, useWidgetAccent } from '../WidgetCard';
 import { useWidgetCharacter } from '../widgetData';
 import { useMemoryNote } from '../widgetData/archive';
+import { chatCharacterDisplayName } from '../../../utils/characterRemark';
 
 const KIND = 'memoryNote';
 
 const MemoryNoteWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing, staticPreview }) => {
     const { openApp, setActiveCharacterId } = useOS();
     const char = useWidgetCharacter(config);
+    const displayName = char ? chatCharacterDisplayName(char) : '';
     const state = useMemoryNote(char, staticPreview);
     const accent = useWidgetAccent(AppID.MemoryPalace);
     const wide = size.w >= 4;
@@ -34,7 +36,7 @@ const MemoryNoteWidget: React.FC<LauncherWidgetProps> = ({ size, config, editing
     const note = state.status === 'ready' ? state.note : null;
     const tag = note ? (note.pinned ? '置顶' : '回忆') : null;
     const header = (
-        <WidgetAppHeader app={AppID.MemoryPalace} title={char.name}
+        <WidgetAppHeader app={AppID.MemoryPalace} title={displayName}
             right={tag && <span className="sully-widget-label shrink-0 text-[10px] font-bold" style={{ color: accent }}>{tag}</span>} />
     );
 
