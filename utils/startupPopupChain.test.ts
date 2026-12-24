@@ -12,12 +12,12 @@ const phoneShell = readFileSync(path.resolve(__dirname, '../components/PhoneShel
 describe('启动弹窗链', () => {
     beforeEach(() => localStorage.clear());
 
-    it('新设备确认使用说明后，版本公告记为已读，月度信留着', () => {
+    it('新设备确认使用说明后版本公告记为已读，不打赏报告不进入启动队列', () => {
         markUpdateNotificationsSeen();
         expect(localStorage.getItem(HELP_STICKERS_UPDATE_KEY)).toBe('1');
         expect(localStorage.getItem(AMSG_RECENT_UPDATE_KEY)).toBe('1');
         expect(localStorage.getItem(SULLY_SUPPORT_NOTICE_KEY)).toBeNull();
-        expect(shouldShowUpdateNotification()).toBe(true);
+        expect(shouldShowUpdateNotification()).toBe(false);
     });
 
     it('自用版不再弹首启说明：首次启动直接按已确认处理', () => {

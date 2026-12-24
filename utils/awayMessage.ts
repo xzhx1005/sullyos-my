@@ -338,6 +338,8 @@ const laterOf = (a: number | null | undefined, b: number | null | undefined): nu
 /** 按 worker 到点的同一组参数填模板，只少 worker 末尾追加的排程 / MCP / 回复范围块。 */
 const renderLocalProactivePrompt = (pack: AmsgFirePack, nowMs: number, instruction: string, opts: {
   dateLeave: boolean;
+  /** 查手机的代发反应：同 dateLeave，要拿掉「突然想起对方」那两处口吻。 */
+  phoneSelf?: boolean;
   includeClock: boolean;
   realtimeWorldBlock: string;
   userHoliday: string;
@@ -347,7 +349,9 @@ const renderLocalProactivePrompt = (pack: AmsgFirePack, nowMs: number, instructi
   lastUserMessageAt: laterOf(pack.lastAwayAnchorAt, pack.lastUserMessageAt),
   // 两种都是到点必发，云端同样拿掉【开口之前】。
   mustSpeak: true,
-  dateLeave: opts.dateLeave,
+  // 代发反应与见面离开提醒共用同一处剥离：模板里那两处是「突然想起对方」的口吻，
+  // 和「你发现手机被拿去用了」的方向冲突。
+  dateLeave: opts.dateLeave || opts.phoneSelf === true,
 }), opts.userHoliday, pack.userBioLength);
 
 /** worker 到点现取的实时世界与用户所在地节日：本地按同样的开关现取，取不到就整段不出现。 */
@@ -402,6 +406,8 @@ export const runLocalProactiveTurn = async (char: CharacterProfile, turn: LocalP
   if (!api.baseUrl) return false;
   const { userProfile, groups, realtimeConfig } = turn;
   const dateLeave = turn.meta.dateLeaveReminder === true;
+  // 查手机代发反应：口吻与「突然想起对方」冲突，渲染时同样拿掉那两处（见 renderLocalProactivePrompt）。
+  const phoneSelf = turn.meta.phoneSelfReaction === true;
   const renderAt = turn.renderAt ?? Date.now();
 
   const [range, allEmojis, allCategories] = await Promise.all([
@@ -421,7 +427,7 @@ export const runLocalProactiveTurn = async (char: CharacterProfile, turn: LocalP
   const toMessages = (instruction: string) => [{
     role: 'user',
     content: renderLocalProactivePrompt(pack, renderAt, instruction, {
-      dateLeave, includeClock: char.timeAwarenessEnabled !== false, ...timely,
+      dateLeave, phoneSelf, includeClock: char.timeAwarenessEnabled !== false, ...timely,
     }),
   }];
   const messages = toMessages(turn.hint);

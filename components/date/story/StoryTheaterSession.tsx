@@ -15,7 +15,8 @@ import {
     unpackLatestStoryArchive,
 } from '../../../utils/storyTheaterArchive';
 import { trackEvent } from '../../../utils/analytics';
-import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, CaretDown, CaretLeft, CaretRight, ChatCircleDots, Clock, Database, DownloadSimple, Eye, EyeSlash, FilmSlate, GearSix, HeartStraight, Key, ListBullets, MapPin, PaperPlaneTilt, PencilSimple, SpinnerGap, Trash, X } from '@phosphor-icons/react';
+import { canCompleteStoryTheater } from '../../../utils/storyExtras';
+import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, BookOpen, Broadcast, CaretDown, CaretLeft, CaretRight, ChatCircleDots, Clock, Database, DownloadSimple, Eye, EyeSlash, FilmSlate, GearSix, HeartStraight, Key, ListBullets, MapPin, PaperPlaneTilt, PencilSimple, SpinnerGap, Trash, X } from '@phosphor-icons/react';
 import { useOS } from '../../../context/OSContext';
 import TokenImg from '../../os/TokenImg';
 import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
@@ -114,7 +115,7 @@ const normalizeAffinityInput = (value: any, actor?: CharacterProfile): StoryAffi
     } : undefined;
 };
 
-const affinityInputsFromMessage = (message: Message | undefined, actors: CharacterProfile[]): StoryAffinityInput[] => {
+export const affinityInputsFromMessage = (message: Message | undefined, actors: CharacterProfile[]): StoryAffinityInput[] => {
     const values = message?.metadata?.theaterAffinityInputs;
     if (Array.isArray(values)) return values
         .map(value => normalizeAffinityInput(value, actors.find(actor => actor.id === value?.characterId)))
@@ -206,9 +207,9 @@ const StorySceneRelationships: React.FC<{ inputs: StoryAffinityInput[] }> = ({ i
     })}</div>
 </div>;
 
-export const StoryOutput: React.FC<{ content: string; onChoose?: (text: string) => void; affinityInputs: StoryAffinityInput[] }> = ({ content, onChoose, affinityInputs }) => {
+export const StoryOutput: React.FC<{ content: string; onChoose?: (text: string) => void; affinityInputs: StoryAffinityInput[]; forceReading?: boolean }> = ({ content, onChoose, affinityInputs, forceReading = false }) => {
     const {theme} = useOS();
-    const reading = meetingAppearance(theme.storyAppearance).id !== 'none';
+    const reading = forceReading || meetingAppearance(theme.storyAppearance).id !== 'none';
     const blocks = parseStoryDisplayBlocks(content);
     const relationshipSceneIndex = blocks.findIndex(block => block.kind === 'scene');
     const hasScene = relationshipSceneIndex >= 0;
@@ -258,7 +259,12 @@ export const StoryOutput: React.FC<{ content: string; onChoose?: (text: string) 
             if (block.kind === 'choices') {
                 const replies = lines.filter(line => line.label === '推进' && line.value).map(line => line.value);
                 const options = replies.length > 0 ? replies : lines.filter(line => line.value).map(line => line.value);
-                return <section key={index} className='py-4 border-y border-slate-300'><div className='flex items-center gap-2 text-[10px] font-bold text-slate-600'><ArrowBendDownRight size={15} />下一步可以这样写</div><div className='mt-3 divide-y divide-slate-200'>{options.map((option, optionIndex) => <button key={optionIndex} onClick={() => onChoose?.(option)} className='w-full py-3 flex items-start gap-3 text-left'><span className='w-5 h-5 shrink-0 rounded-full bg-violet-100 text-violet-700 grid place-items-center text-[9px] font-bold'>{optionIndex + 1}</span><span className='text-[12px] leading-5 text-slate-700'>{option}</span></button>)}</div></section>;
+                return <section key={index} className='py-4 border-y border-slate-300'><div className='flex items-center gap-2 text-[10px] font-bold text-slate-600'><ArrowBendDownRight size={15} />下一步可以这样写</div><div className='mt-3 divide-y divide-slate-200'>{options.map((option, optionIndex) => {
+                    const content = <><span className='w-5 h-5 shrink-0 rounded-full bg-violet-100 text-violet-700 grid place-items-center text-[9px] font-bold'>{optionIndex + 1}</span><span className='text-[12px] leading-5 text-slate-700'>{option}</span></>;
+                    return onChoose
+                        ? <button key={optionIndex} onClick={() => onChoose(option)} className='w-full py-3 flex items-start gap-3 text-left'>{content}</button>
+                        : <div key={optionIndex} className='w-full py-3 flex items-start gap-3 text-left'>{content}</div>;
+                })}</div></section>;
             }
             if (block.kind === 'affinity') {
                 const personGroups = groupDisplayLines(lines, '人物', ['角色 ID']);
@@ -976,6 +982,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     }, [canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContexts, buildMaskMemoryContext, callCompletion, effectivePreset, entry, independentRecall, input, loadMessages, mask, promptIdentityName, saveCentralAndMirrors, selectedBooks, threadId]);
 
     const archivedCount = messages.filter(message => mirrorArchived(message, entry)).length;
+    const canComplete = canCompleteStoryTheater(messages);
     const confirmReroll = useCallback(async (target: Message) => {
         if (sendLock.current) return;
         const ok = await requestConfirm({
@@ -986,6 +993,28 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         });
         if (ok) void send(target);
     }, [requestConfirm, send]);
+    const completeStory = useCallback(async () => {
+        if (sessionBusy || !canComplete) return;
+        const ok = await requestConfirm({
+            title: '完结并收入番外？',
+            message: `「${entry.title}」将从剧情列表移到番外，只能逐节阅读，不能恢复为可续写剧情。正文、事件盒和角色已有记忆都会保留。`,
+            confirmText: '完结并收入番外',
+            variant: 'warning',
+        });
+        if (!ok) return;
+        await runExclusiveMutation(async () => {
+            try {
+                const completedAt = Date.now();
+                await onEntryChange({ ...entry, completedAt, updatedAt: completedAt });
+                trackEvent('剧情收入番外', { 结果: '成功' });
+                addToast('已收入番外，可以逐节阅读完整故事', 'success');
+                onBack();
+            } catch (error: any) {
+                trackEvent('剧情收入番外', { 结果: '失败' });
+                addToast(`收入番外失败：${error?.message || error}`, 'error');
+            }
+        });
+    }, [addToast, canComplete, entry, onBack, onEntryChange, requestConfirm, runExclusiveMutation, sessionBusy]);
     const pendingRetryInput = getPendingStoryRetryInput(messages);
     const canWriteOpening = messages.length === 0 && entry.openingMode === 'assistant';
     const filledAffinityActorIds = actors.filter(actor => {
@@ -1022,6 +1051,11 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                     <div><span className='block text-[8px] font-bold text-slate-400'>采样参数</span><span className={`block mt-1 truncate ${entry.omitSamplingParams ? 'font-semibold text-amber-700' : 'text-slate-600'}`}>{entry.omitSamplingParams ? '不发送高级参数' : '完整发送预设参数'}</span></div>
                 </div>
             </details>
+            <div className='px-5 pb-3'>
+                <button type='button' disabled={sessionBusy || !canComplete} onClick={() => void completeStory()} title={!canComplete ? '完成一轮回复，且末尾没有待回复推进后才能完结' : '完结并收入番外'} className='w-full h-9 rounded-xl border border-violet-200 bg-violet-50 text-violet-700 text-[10px] font-bold flex items-center justify-center gap-2 disabled:opacity-35'>
+                    <BookOpen size={14} />完结并收入番外
+                </button>
+            </div>
         </header>
 
         <main className='meeting-reading-page story-page-scroll flex-1 overflow-y-auto px-5 py-7'>

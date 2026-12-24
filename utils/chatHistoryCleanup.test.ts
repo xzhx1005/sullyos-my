@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DB, openDB } from './db';
-import { CHAT_CLEANUP_CONFIRMATION, deleteChatHistoryCleanup, prepareChatHistoryCleanup } from './chatHistoryCleanup';
+import { deleteChatHistoryCleanup, prepareChatHistoryCleanup } from './chatHistoryCleanup';
 import { CONTENT_FAVORITES_INDEX_ASSET_ID, listContentFavorites, resolveContentFavorite, saveMessageContentFavorite } from './contentFavorites';
 
-const confirmed = { reviewed: true, text: CHAT_CLEANUP_CONFIRMATION };
+const confirmed = { reviewed: true };
 const seed = async (charId: string, count = 6) => {
     const ids: number[] = [];
     for (let n = 0; n < count; n++) ids.push(await DB.saveMessage({ charId, role: n % 2 ? 'assistant' : 'user', type: 'text', content: `正文 ${n}`, timestamp: 1700000000000 + n }));
@@ -12,13 +12,11 @@ const seed = async (charId: string, count = 6) => {
 beforeEach(() => localStorage.clear());
 
 describe('聊天记录区间永久清理', () => {
-    it('两次确认缺一不可，确认文字必须完全一致，取消/错误输入都不删记录', async () => {
+    it('两次确认缺一不可，未完成第一次确认时不删记录', async () => {
         const ids = await seed('cleanup-confirm');
         const plan = await prepareChatHistoryCleanup('cleanup-confirm', { fromId: ids[1], toId: ids[3] });
-        for (const confirmation of [{ reviewed: false, text: CHAT_CLEANUP_CONFIRMATION }, { reviewed: true, text: '' }, { reviewed: true, text: '我确定删除' }, { reviewed: true, text: CHAT_CLEANUP_CONFIRMATION + ' ' }]) {
-            await expect(deleteChatHistoryCleanup(plan, confirmation)).rejects.toThrow('两次确认');
-            expect(await DB.countMessagesByCharId(plan.charId)).toBe(6);
-        }
+        await expect(deleteChatHistoryCleanup(plan, { reviewed: false })).rejects.toThrow('两次确认');
+        expect(await DB.countMessagesByCharId(plan.charId)).toBe(6);
     });
 
     it('包含起止边界，只删除当前角色私有记录，其他角色和群聊保留', async () => {

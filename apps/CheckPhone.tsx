@@ -22,6 +22,10 @@ import { getLastInnerState } from '../utils/emotionApply';
 import { trackEvent } from '../utils/analytics';
 import { normalizePhoneEvidence, phoneFieldToText } from '../utils/phoneEvidence';
 import { normalizePhoneAiSession } from '../utils/phoneTranscript';
+import {
+    SELF_CONTACT_ID, ensureSelfContact, isSelfContact, findSelfRecord, appendSelfLine,
+    mergeSelfPending, selfSendDeliveryId,
+} from '../utils/phoneSelfChat';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
 import { getCheckPhoneApi, getRawCheckPhoneApiSlot, resolveCheckPhoneApi, setCheckPhoneApi } from '../utils/checkPhoneApi';
 import ApiSlotEditor from '../components/settings/ApiSlotEditor';
@@ -311,6 +315,9 @@ const CheckPhone: React.FC = () => {
     // 聊天气泡：长按进入多选，删选中的几条（不满这轮生成时挑掉重来）
     const [msgSelectMode, setMsgSelectMode] = useState(false);
     const [selectedMsgIdx, setSelectedMsgIdx] = useState<number[]>([]);
+    // 「用 TA 的号给自己发消息」的输入与发送态
+    const [selfInput, setSelfInput] = useState('');
+    const [selfSending, setSelfSending] = useState(false);
 
     // Custom App Creation State
     const [showCreateModal, setShowCreateModal] = useState(false);
@@ -376,6 +383,9 @@ const CheckPhone: React.FC = () => {
     const customApps = targetChar?.phoneState?.customApps || [];
     const contacts = targetChar?.phoneState?.contacts || [];
     const allowFictional = targetChar?.phoneState?.allowFictionalContacts !== false;
+    // 固定「用户自己」条目：用户在这里以机主的身份给自己发消息，不算人际关系里的联系人。
+    const selfContact = contacts.find(isSelfContact);
+    const selfRecord = findSelfRecord(records);
     // Keep the contact-chat scroll effect tied to this conversation's actual
     // content. `records` is normalized into a fresh array on every render, so
     // depending on the array itself makes unrelated renders snap the user back
@@ -472,6 +482,22 @@ const CheckPhone: React.FC = () => {
         }
     }, [selectedAiSession?.transcript, aiSending, activeAppId]);
 
+    // 固定「用户自己」联系人：进入某个机主的手机时补齐，名字/头像跟着用户档案走。
+    // 已经存在且没变化时不写库（每次进 App 都写一次角色没必要）。
+    const ensureSelfContactOnChar = (charId: string) => {
+        const name = userProfile?.name;
+        if (!name) return;
+        const avatar = userProfile?.avatar;
+        const list = characters.find(c => c.id === charId)?.phoneState?.contacts || [];
+        if (ensureSelfContact(list, { name, avatar }) === list) return;
+        updateCharacter(charId, cur => {
+            const current = cur.phoneState?.contacts || [];
+            const next = ensureSelfContact(current, { name, avatar });
+            if (next === current) return {};
+            return { phoneState: { ...cur.phoneState, records: cur.phoneState?.records || [], contacts: next } };
+        });
+    };
+
     const handleSelectChar = (c: CharacterProfile) => {
         setTargetChar(c);
         setView('phone');
@@ -479,6 +505,7 @@ const CheckPhone: React.FC = () => {
         setSelectedEvidenceRecord(null);
         setEvidenceBackAppId('home');
         setPage(0);
+        ensureSelfContactOnChar(c.id);
     };
     useAppShortcut(ShortcutAppID.CheckPhone, intent => {
         const target = characters.find(c => c.id === intent.characterId);
@@ -926,7 +953,7 @@ ${realCharRule}
             }, logPrefix);
 
             if (type === 'contacts') {
-                addToast(`已扫描 ${contactsAcc.length} 位联系人`, 'success');
+                addToast(`已扫描 ${contactsAcc.filter(c => !isSelfContact(c)).length} 位联系人`, 'success');
             } else {
                 addToast(`已刷新 ${newRecordsToAdd.length} 条数据`, 'success');
             }
@@ -1505,6 +1532,53 @@ ${olderText}
         addToast(identity ? '备注名已保存' : '已恢复显示真名', 'success');
     };
 
+    // 用 TA 的号给自己发消息：立刻以机主的身份落进私聊，并记进 TA 手机里这段对话。
+    // 不受「同步到私聊」开关控制——这是用户显式做的动作，不是查手机内容自动漏风。
+    const handleSendSelfMessage = async () => {
+        const char = targetChar;
+        const name = userProfile?.name;
+        const text = selfInput.trim();
+        if (!char || !name || !text || selfSending) return;
+        const charId = char.id;
+        const seq = (char.phoneState?.selfSend?.seq || 0) + 1;
+        const batchId = `self-${charId}-${Date.now()}`;
+        const at = Date.now();
+        setSelfSending(true);
+        try {
+            const messageId = await DB.saveMessageOnce(selfSendDeliveryId(charId, seq), {
+                charId,
+                role: 'assistant',
+                type: 'text',
+                content: text,
+                timestamp: at,
+                metadata: { phoneSelfSent: { contactId: SELF_CONTACT_ID, batchId, seq } },
+            } as any);
+            updateCharacter(charId, cur => {
+                const recs = cur.phoneState?.records || [];
+                const existing = findSelfRecord(recs);
+                const detail = appendSelfLine(existing?.detail, text);
+                const nextRecords = existing
+                    ? recs.map(r => r.id === existing.id ? { ...r, title: name, detail, timestamp: at } : r)
+                    : [...recs, { id: `rec-${at}-self`, type: 'chat', title: name, detail, timestamp: at, contactId: SELF_CONTACT_ID }];
+                return {
+                    phoneState: {
+                        ...cur.phoneState,
+                        records: nextRecords,
+                        contacts: (cur.phoneState?.contacts || []).map(c => isSelfContact(c) ? { ...c, lastInteraction: at } : c),
+                        selfSend: { ...mergeSelfPending(cur.phoneState?.selfSend, { batchId, messageId, text, at }), seq },
+                    },
+                };
+            });
+            setSelfInput('');
+            trackEvent('用角色的号给自己发消息');
+        } catch (error) {
+            console.warn('[PhoneSelf] 代发消息保存失败', error);
+            addToast('没发出去，再试一次', 'error');
+        } finally {
+            setSelfSending(false);
+        }
+    };
+
     // 彻底移除联系人：连同 TA 的聊天记录 + 私聊里的 phone_card 一起清；
     // 真人联系人（哪怕之前甄别/绑定错了）也把对方手机里的镜像联系人和记录一并删掉。
     const handleRemoveContact = async (contact: PhoneContact) => {
@@ -2023,6 +2097,7 @@ ${olderText}
                 setTargetChar(c);
                 setView('phone');
                 setActiveAppId('persona');
+                ensureSelfContactOnChar(c.id);
             }
             personaSimStore.clearDeepLink();
         }
@@ -2529,17 +2604,19 @@ ${olderText}
     // ============================================================
     const affColor = (a: number) => a >= 40 ? '#4ade80' : a >= 0 ? '#8b9cff' : a >= -40 ? '#fbbf24' : '#fb7185';
     const kindBadge = (c: PhoneContact) => {
+        if (isSelfContact(c)) return { icon: <User size={11} weight="bold" />, label: '我', color: '#7dd3fc' };
         if (c.kind === 'real') return { icon: <LinkSimple size={11} weight="bold" />, label: '真人', color: '#a78bfa' };
         return { icon: <User size={11} weight="fill" />, label: 'NPC', color: '#94a3b8' };
     };
 
     const renderContactsList = () => {
         const accent = '#f472b6';
-        // 人际关系里不出现用户自己
-        const list = contacts.filter(c => !isUserName(c.name)).sort((a, b) => (b.lastInteraction || b.createdAt) - (a.lastInteraction || a.createdAt));
+        // 人际关系里不出现用户自己（固定「我」条目单独置顶，不算进来）
+        const list = contacts.filter(c => !isSelfContact(c) && !isUserName(c.name)).sort((a, b) => (b.lastInteraction || b.createdAt) - (a.lastInteraction || a.createdAt));
+        const total = list.length + (selfContact ? 1 : 0);
         return (
             <SubAppShell>
-                <TermHeader title={contactSelectMode ? `已选 ${selectedContactIds.length}` : '联系人'} sub={contactSelectMode ? '长按进入了多选' : `${list.length} 位联系人`} accent={accent}
+                <TermHeader title={contactSelectMode ? `已选 ${selectedContactIds.length}` : '联系人'} sub={contactSelectMode ? '长按进入了多选' : `${total} 位联系人`} accent={accent}
                     onBack={() => { if (contactSelectMode) exitContactSelect(); else setActiveAppId('home'); }}
                     right={contactSelectMode
                         ? <button onClick={exitContactSelect} className="text-[12px] font-semibold text-white/80 active:scale-90 transition">取消</button>
@@ -2573,6 +2650,33 @@ ${olderText}
                     </button>
                 </div>
                 <div className="flex-1 overflow-y-auto px-4 pt-2 space-y-2.5 no-scrollbar pb-28 overscroll-contain">
+                    {/* 固定置顶的「我」：用 TA 的号给自己发消息，不算人际关系里的联系人 */}
+                    {selfContact && !contactSelectMode && (
+                        <div onClick={() => {
+                            setSelectedContact(selfContact); setIdentityDraft(''); setEditingIdentity(false);
+                            setNoteDraft(''); setEditingNote(false); setConvExpanded(false); setAffinityDraft(null);
+                            setShowProfile(false); exitMsgSelect(); setSelfInput(''); setActiveAppId('contact_detail');
+                        }}
+                            className="group relative flex items-center gap-3 rounded-2xl p-3.5 border border-sky-400/25 bg-sky-400/[0.07] active:scale-[0.99] transition cursor-pointer animate-fade-in select-none">
+                            {userProfile?.avatar ? (
+                                <TokenImg value={userProfile.avatar} alt="" className="w-12 h-12 rounded-2xl object-cover shrink-0" />
+                            ) : (
+                                <div className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 text-white font-semibold text-lg"
+                                    style={{ background: 'linear-gradient(135deg, #7dd3fc40, #7dd3fc10)', boxShadow: 'inset 0 0 18px #7dd3fc25' }}>
+                                    {userProfile?.name?.[0] || '我'}
+                                </div>
+                            )}
+                            <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2">
+                                    <span className="font-semibold text-[13.5px] text-white/95 truncate">{userProfile?.name || '我'}</span>
+                                    <span className="flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded-full shrink-0" style={{ color: '#7dd3fc', background: '#7dd3fc1f' }}>
+                                        <User size={11} weight="bold" />我
+                                    </span>
+                                </div>
+                                <div className="text-[11px] text-white/40 truncate mt-0.5">用 TA 的号给自己发消息</div>
+                            </div>
+                        </div>
+                    )}
                     {list.length === 0 && <EmptyState text="还没有联系人 · 扫描通讯录看看" />}
                     {list.map(c => {
                         const badge = kindBadge(c);
@@ -2957,9 +3061,12 @@ ${olderText}
         const c = selectedContact;
         const accent = '#f472b6';
         const badge = kindBadge(c);
-        const isReal = c.kind === 'real' && !!c.linkedCharId;
+        const isSelf = isSelfContact(c);
+        const isReal = !isSelf && c.kind === 'real' && !!c.linkedCharId;
         const av = contactAvatar(c);
-        const rec = records.find(r => r.type === 'chat' && (r.contactId === c.id || normName(r.title) === normName(c.name)));
+        const rec = isSelf
+            ? findSelfRecord(records)
+            : records.find(r => r.type === 'chat' && (r.contactId === c.id || normName(r.title) === normName(c.name)));
         const parsed = rec ? parseTranscript(rec.detail).map(t => ({ isMe: t.isMe, content: t.text })) : [];
         const CAP = 50;
         const hidden = convExpanded ? 0 : Math.max(0, parsed.length - CAP);
@@ -2980,16 +3087,18 @@ ${olderText}
                         <button onClick={() => { if (msgSelectMode) exitMsgSelect(); else setActiveAppId('contacts'); }} className="w-9 h-9 -ml-0.5 rounded-full flex items-center justify-center text-white/80 bg-white/[0.05] border border-white/[0.08] active:scale-90 transition shrink-0">
                             <CaretLeft size={18} weight="bold" />
                         </button>
-                        <button onClick={() => setShowProfile(true)} className="flex items-center gap-2.5 flex-1 min-w-0 active:opacity-70 transition">
+                        <button onClick={() => { if (!isSelf) setShowProfile(true); }} className="flex items-center gap-2.5 flex-1 min-w-0 active:opacity-70 transition">
                             {avatarNode('w-9 h-9', 'text-base')}
                             <div className="min-w-0 text-left">
                                 <div className="text-[14px] font-semibold text-white truncate leading-tight">{contactDisplayName(c)}</div>
-                                <div className="text-[9.5px] text-white/40 leading-tight">{badge.label} · 轻触头像看资料</div>
+                                <div className="text-[9.5px] text-white/40 leading-tight">{isSelf ? '用 TA 的身份发给自己' : `${badge.label} · 轻触头像看资料`}</div>
                             </div>
                         </button>
-                        <button onClick={() => setShowProfile(true)} aria-label="资料" className="w-9 h-9 rounded-full flex items-center justify-center text-white/70 bg-white/[0.05] border border-white/[0.08] active:scale-90 transition shrink-0">
-                            <DotsThree size={20} weight="bold" />
-                        </button>
+                        {!isSelf && (
+                            <button onClick={() => setShowProfile(true)} aria-label="资料" className="w-9 h-9 rounded-full flex items-center justify-center text-white/70 bg-white/[0.05] border border-white/[0.08] active:scale-90 transition shrink-0">
+                                <DotsThree size={20} weight="bold" />
+                            </button>
+                        )}
                     </div>
                 </div>
 
@@ -2998,7 +3107,7 @@ ${olderText}
                     {parsed.length === 0 && !isLoading && (
                         <div className="flex flex-col items-center justify-center h-full gap-2.5 text-white/30">
                             <ChatCircleDots size={42} weight="light" />
-                            <span className="text-[12px] tracking-wide">{isReal ? '还没聊过 · 在下面发起对话' : '还没偷看过 · 下面偷看一段'}</span>
+                            <span className="text-[12px] tracking-wide">{isSelf ? '还没用 TA 的号发过消息' : isReal ? '还没聊过 · 在下面发起对话' : '还没偷看过 · 下面偷看一段'}</span>
                         </div>
                     )}
                     {hidden > 0 && (
@@ -3012,7 +3121,7 @@ ${olderText}
                         const sel = selectedMsgIdx.includes(realIdx);
                         return (
                         <div key={realIdx}
-                            {...longPress(() => { setMsgSelectMode(true); setSelectedMsgIdx(prev => prev.includes(realIdx) ? prev : [...prev, realIdx]); })}
+                            {...(isSelf ? {} : longPress(() => { setMsgSelectMode(true); setSelectedMsgIdx(prev => prev.includes(realIdx) ? prev : [...prev, realIdx]); }))}
                             onClick={() => {
                                 if (lpFired.current) { lpFired.current = false; return; }
                                 if (msgSelectMode) setSelectedMsgIdx(prev => prev.includes(realIdx) ? prev.filter(x => x !== realIdx) : [...prev, realIdx]);
@@ -3057,6 +3166,20 @@ ${olderText}
                                 <Trash size={16} weight="bold" /> 删除选中 {selectedMsgIdx.length || ''}
                             </button>
                         </div>
+                    ) : isSelf ? (
+                        <div className="flex items-end gap-2">
+                            <input value={selfInput} onChange={e => setSelfInput(e.target.value)}
+                                onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void handleSendSelfMessage(); } }}
+                                placeholder={`以 ${targetChar.name} 的身份发给自己`}
+                                className="flex-1 min-w-0 rounded-2xl px-3.5 py-2.5 text-[13px] bg-white/[0.06] text-white/90 border border-white/[0.08] focus:outline-none" />
+                            <button onClick={handleSendSelfMessage} disabled={selfSending || !selfInput.trim()}
+                                className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 disabled:opacity-30 active:scale-90 transition"
+                                style={{ background: accent, color: '#fff' }}>
+                                {selfSending
+                                    ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                    : <PaperPlaneTilt size={17} weight="fill" />}
+                            </button>
+                        </div>
                     ) : isReal ? (
                         <button onClick={() => handleRealConversation(c)} disabled={isLoading}
                             className="w-full py-3 rounded-2xl text-[13px] font-semibold text-white active:scale-[0.99] transition flex items-center justify-center gap-2"
@@ -3072,7 +3195,7 @@ ${olderText}
                 </div>
 
                 {/* 资料抽屉：点头像/… 滑出，备注 / 了解 / 好感 / 绑定 / 关系操作都在这里 */}
-                {showProfile && (
+                {showProfile && !isSelf && (
                     <div className="absolute inset-0 z-[80] flex flex-col justify-end">
                         <div className="absolute inset-0 bg-black/55 animate-fade-in" onClick={closeProfile} />
                         <div className="relative max-h-[90%] overflow-y-auto no-scrollbar rounded-t-[28px] border-t border-white/[0.1] px-5 pt-3 pb-9 animate-slide-up space-y-3.5"

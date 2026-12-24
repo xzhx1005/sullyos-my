@@ -5,7 +5,7 @@ import {ChatPrompts} from './chatPrompts';
 import {loadCharacterContextRange} from './chatContextRange';
 import {isMessageSemanticallyRelevant, normalizeMessageContent} from './messageFormat';
 import {isVisibleChatMessage} from './chatMessageVisibility';
-import {prepareChatHistoryCleanup, deleteChatHistoryCleanup, CHAT_CLEANUP_CONFIRMATION} from './chatHistoryCleanup';
+import {prepareChatHistoryCleanup, deleteChatHistoryCleanup} from './chatHistoryCleanup';
 import {createReplyRun} from './chatReplyCancellation';
 import {applyEmotionEvalRaw} from './emotionApply';
 import type {SecretNoteOrigin} from './secretNote';
@@ -52,7 +52,7 @@ it.each(['single','batch','cleanup'] as const)('deleting one bubble with %s remo
     if(mode==='batch')await DB.deleteMessages([origin.messageIds[0]]);
     if(mode==='cleanup'){
         const plan=await prepareChatHistoryCleanup(char.id,{fromId:origin.messageIds[0],toId:origin.messageIds[0]});
-        await deleteChatHistoryCleanup(plan,{reviewed:true,text:CHAT_CLEANUP_CONFIRMATION});
+        await deleteChatHistoryCleanup(plan,{reviewed:true});
     }
     expect(await DB.getMessageById(note.id)).toBeNull();
     expect(await readHomeSecrets(char.id)).toEqual([]);
@@ -64,7 +64,7 @@ it.each(['single','batch','cleanup'] as const)('deleting one bubble with %s remo
 it('full-range cleanup containing the note validates everything before cascading',async()=>{
     const origin=await round();await saved(origin);const note=(await readSecretNotes(char.id))[0];
     const plan=await prepareChatHistoryCleanup(char.id,{fromId:origin.messageIds[0],toId:note.id});
-    expect(await deleteChatHistoryCleanup(plan,{reviewed:true,text:CHAT_CLEANUP_CONFIRMATION})).toBe(3);
+    expect(await deleteChatHistoryCleanup(plan,{reviewed:true})).toBe(3);
     expect(await DB.getRecentMessagesByCharId(char.id,10)).toEqual([]);
 });
 

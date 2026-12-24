@@ -1,0 +1,105 @@
+// @vitest-environment jsdom
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { StoryTheaterEntry } from '../types';
+import ExtrasApp from '../apps/ExtrasApp';
+import { DB } from './db';
+import { deleteStoryTheaterData } from './storyTheaterDeletion';
+import { createStoryTheaterDraft } from './storyTheater';
+
+const mocks = vi.hoisted(() => ({ addToast: vi.fn(), closeApp: vi.fn() }));
+
+vi.mock('@phosphor-icons/react', () => ({
+    ArrowLeft: () => null, BookOpen: () => null, Books: () => null, CaretLeft: () => null,
+    CaretRight: () => null, ListBullets: () => null, SpinnerGap: () => null, Trash: () => null, X: () => null,
+}));
+vi.mock('../context/OSContext', () => ({
+    useOS: () => ({
+        closeApp: mocks.closeApp,
+        characters: [{ id: 'actor', name: '测试角色', avatar: '' }],
+        userProfile: { name: '测试用户' },
+        remoteVectorConfig: { enabled: false },
+        addToast: mocks.addToast,
+        theme: { storyAppearance: undefined, dateFontSize: 17 },
+    }),
+}));
+vi.mock('../components/date/story/StoryTheaterSession', () => ({
+    StoryOutput: (props: any) => React.createElement('div', {
+        className: 'meeting-prose',
+        'data-force-reading': String(props.forceReading),
+    }, props.content),
+    affinityInputsFromMessage: () => [],
+}));
+vi.mock('./db', () => ({
+    DB: { getStoryTheaters: vi.fn(), getStoryTheaterMasks: vi.fn(), getMessagesByCharId: vi.fn() },
+}));
+vi.mock('./storyTheaterDeletion', () => ({ deleteStoryTheaterData: vi.fn() }));
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+const entry: StoryTheaterEntry = {
+    ...createStoryTheaterDraft(),
+    id: 'extras-story', title: '车站来信', premise: '', characterIds: ['actor'], mask: { type: 'user' },
+    writesToCharacterMemory: false, archives: [], completedAt: 100, createdAt: 1, updatedAt: 100,
+};
+
+let root: ReturnType<typeof createRoot>;
+let host: HTMLDivElement;
+
+const mount = async () => {
+    await act(async () => { root.render(React.createElement(ExtrasApp)); });
+};
+const dialogButton = (text: string) => Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+    .find(button => button.textContent?.trim() === text)!;
+
+beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(DB.getStoryTheaters).mockResolvedValue([entry]);
+    vi.mocked(DB.getStoryTheaterMasks).mockResolvedValue([]);
+    vi.mocked(DB.getMessagesByCharId).mockResolvedValue([
+        { id: 1, charId: 'story-theater:extras-story', role: 'user', type: 'text', content: '走进车站。', timestamp: 1, metadata: { source: 'story_theater' } },
+        { id: 2, charId: 'story-theater:extras-story', role: 'assistant', type: 'text', content: '<story_text>雨落在旧站台上。</story_text>', timestamp: 2, metadata: { source: 'story_theater' } },
+    ]);
+    vi.mocked(deleteStoryTheaterData).mockResolvedValue({ deletedMessageCount: 2, deletedVectorCount: 0, remoteVectorDeleteFailures: 0 });
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+});
+
+afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+});
+
+describe('番外列表删除', () => {
+    it('取消不删除，确认后复用整册清理并移除列表项', async () => {
+        await mount();
+        const deleteButton = host.querySelector<HTMLButtonElement>('[aria-label="删除番外 车站来信"]')!;
+        await act(async () => { deleteButton.click(); });
+        expect(document.body.textContent).toContain('删除番外「车站来信」？');
+        await act(async () => { dialogButton('取消').click(); });
+        expect(deleteStoryTheaterData).not.toHaveBeenCalled();
+        expect(host.textContent).toContain('车站来信');
+
+        await act(async () => { deleteButton.click(); });
+        await act(async () => { dialogButton('删除番外').click(); });
+        expect(deleteStoryTheaterData).toHaveBeenCalledWith(expect.objectContaining({ id: entry.id }), { enabled: false });
+        expect(host.textContent).toContain('还没有完结的故事');
+        expect(mocks.addToast).toHaveBeenCalledWith('番外「车站来信」已删除', 'success');
+    });
+});
+
+describe('番外旧书纸页阅读', () => {
+    it('强制 paper 阅读模式与 20px 字号变量，并展示相邻推进和正文', async () => {
+        await mount();
+        const openButton = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent?.includes('车站来信'))!;
+        await act(async () => { openButton.click(); });
+
+        const reader = host.querySelector<HTMLElement>('[data-reading-preset="paper"]')!;
+        expect(reader.style.getPropertyValue('--meeting-font-size')).toBe('20px');
+        expect(host.querySelector('main')?.classList.contains('meeting-reading-page')).toBe(true);
+        expect(host.querySelector('[data-force-reading="true"]')?.textContent).toContain('雨落在旧站台上。');
+        expect(host.textContent).toContain('走进车站。');
+    });
+});

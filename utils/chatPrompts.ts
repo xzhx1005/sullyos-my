@@ -38,6 +38,7 @@ import { voiceLanguagePromptLabel } from './voiceLanguage';
 import { normalizeVoiceTags } from './sanitize';
 import { buildAppLockStatus } from './appLockPrompt';
 import { getAppLockPromptContext } from './appLockPromptContext';
+import { isPendingSelfSent } from './phoneSelfChat';
 
 // 语音格式指导按当前 TTS 服务商二选一：用 MiniMax 才注入 MiniMax 那套（含 <#秒#> 停顿标记），
 // 用鱼声则注入鱼声版（去掉 MiniMax 专属标记，改用标点 / 省略号控制停顿）。
@@ -1199,6 +1200,12 @@ ${voiceActingGuide()}`;
                     content = '[' + speaker + '引用了' + whose + '「' + quoted + '」，并回复了 ↓]\n' + content;
                 }
                 
+                // 查手机「用机主的号代发」：这几条不是角色自己发的，只是号被拿去用了。
+                // 角色反应成功后落库方会给标记补上 reactedAt，之后按普通消息处理，不再反复提。
+                if (m.role === 'assistant' && typeof content === 'string' && isPendingSelfSent(m.metadata)) {
+                    content = `[这条不是你自己发的：你的手机被人拿去、用你的号发了出去]\n${content}`;
+                }
+
                 if (m.type === 'image') {
                      const visionDescription = options?.useVisionDescriptions
                          && typeof m.metadata?.visionDescription === 'string'

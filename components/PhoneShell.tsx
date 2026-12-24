@@ -35,6 +35,7 @@ const Settings = lazyApp(() => import('../apps/Settings'));
 const ApiCallLogApp = lazyApp(() => import('../apps/ApiCallLogApp'));
 const PhotoStudioApp = lazyApp(() => import('../apps/PhotoStudioApp'));
 const BuyApprovalApp = lazyApp(() => import('../apps/BuyApprovalApp'));
+const ExtrasApp = lazyApp(() => import('../apps/ExtrasApp'));
 const Character = lazyApp(() => import('../apps/Character'));
 const Chat = lazyApp(() => import('../apps/Chat'));
 const GroupChat = lazyApp(() => import('../apps/GroupChat'));
@@ -90,6 +91,7 @@ const APP_BY_ID: Partial<Record<AppID, PreloadableLazy>> = {
   [AppID.Handbook]: HandbookApp, [AppID.QQBridge]: QQBridge,
   [AppID.CustomApp]: CustomAppRunner, [AppID.AppManager]: AppManagerApp,
   [AppID.ApiCallLog]: ApiCallLogApp, [AppID.PhotoStudio]: PhotoStudioApp, [AppID.BuyApproval]: BuyApprovalApp,
+  [AppID.Extras]: ExtrasApp,
 };
 // AppIcon 的 pointerdown 只预取用户正在点的 App；失败时由 preloadableLazy 清缓存，点击可正常重试。
 setAppPayloadWarmer((id: AppID) => APP_BY_ID[id]?.preload());
@@ -943,6 +945,7 @@ const PhoneShell: React.FC = () => {
       case AppID.ApiCallLog: return <ApiCallLogApp />;
       case AppID.PhotoStudio: return <PhotoStudioApp />;
       case AppID.BuyApproval: return <BuyApprovalApp />;
+      case AppID.Extras: return <ExtrasApp />;
       case AppID.Character: return <Character />;
       case AppID.Chat: {
         // 和 Chat 内部同一条规则算出会显示的角色；被锁时 Chat 不能挂载，它一挂载就清未读、跑自动回复。

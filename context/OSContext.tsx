@@ -125,6 +125,7 @@ import { CHAT_GEN_EVENTS, setChatViewSnapshot, isEmbeddedChatVisible } from '../
 import { findAppLock, readAppLocks, readAppLockSettings, subscribeAppLocks, writeAppLockSettings } from '../utils/appLock';
 import { isViewingChatWith } from '../utils/appLockChatVisibility';
 import { runLocalAwayMessages } from '../utils/awayMessage';
+import { runPendingPhoneSelfReactions } from '../utils/phoneSelfReaction';
 import { mergePalaceFragmentsIntoMemories } from '../utils/memoryPalace/pipeline';
 import { applyLinkedArchiveDeletion, LINKED_ARCHIVE_DELETED, type LinkedArchiveDeletionDetail } from '../utils/memoryPalace/linkedArchiveDeletion';
 import {
@@ -3007,6 +3008,37 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       document.addEventListener('visibilitychange', run);
       return () => document.removeEventListener('visibilitychange', run);
   }, [isDataLoaded]);
+
+  // 查手机「用 TA 的号给自己发消息」：用户离开查手机后，让角色发现自己手机被拿去用过。
+  // 退出那一刻生成一次；页面被冻 / 生成失败时 pending 留在角色数据里，下次打开页面或回前台补发。
+  useEffect(() => {
+      if (!isDataLoaded) return;
+      const run = () => {
+          // 页面隐藏时多半马上要被冻住，不在这时起请求。
+          if (document.visibilityState !== 'visible') return;
+          // 用户还在查手机里，不该「发现」。
+          if (activeAppRef.current === AppID.CheckPhone) return;
+          void runPendingPhoneSelfReactions({
+              getCharacters: () => charactersRef.current,
+              getApiConfig: () => apiConfigRef.current,
+              getUserProfile: () => userProfileRef.current,
+              getGroups: () => groupsRef.current,
+              getRealtimeConfig: () => realtimeConfigRef.current,
+              updateCharacter,
+              isPhoneOpen: () => activeAppRef.current === AppID.CheckPhone,
+              // 正在见面 / 通话时不插话（含挂起的见面与通话）。
+              isBusyWith: (charId) => suspendedCallRef.current?.charId === charId
+                  || suspendedDateRef.current?.charId === charId
+                  || ((activeAppRef.current === AppID.Date || activeAppRef.current === AppID.Call)
+                      && activeCharIdScheduleRef.current === charId),
+          });
+      };
+      run();
+      document.addEventListener('visibilitychange', run);
+      return () => document.removeEventListener('visibilitychange', run);
+  // updateCharacter 每帧都是新函数，不放进依赖；触发时机只看「数据就绪」和「离开了哪个 App」。
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDataLoaded, activeApp]);
 
   const updateTheme = async (updates: Partial<OSTheme>) => {
     updates = decorationSelection(theme, updates, 'global');

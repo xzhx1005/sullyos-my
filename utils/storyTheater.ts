@@ -241,6 +241,7 @@ export const normalizeStoryTheater = (entry: StoryTheaterEntry): StoryTheaterEnt
         presetOverride: entry.presetOverride?.schema === 'sullyos.story-preset' && Array.isArray(entry.presetOverride.prompts) ? entry.presetOverride : undefined,
         forceUserLastMessage: entry.forceUserLastMessage === true,
         omitSamplingParams: entry.omitSamplingParams === true,
+        completedAt: typeof entry.completedAt === 'number' && Number.isFinite(entry.completedAt) && entry.completedAt > 0 ? entry.completedAt : undefined,
         createdAt: Number(entry.createdAt) || Date.now(),
         updatedAt: Number(entry.updatedAt) || Number(entry.createdAt) || Date.now(),
     };

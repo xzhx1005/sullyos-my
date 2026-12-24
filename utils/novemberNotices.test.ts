@@ -11,7 +11,6 @@ import { SULLY_HELP_DESK_ID } from './sullyIdentity';
 import * as analytics from './analytics';
 import { createSpaceStorage } from './userSpaces';
 import { handleLocalBack } from './localBackHandlers';
-import { requestSettingsFocus } from './settingsNavigation';
 import { AppID } from '../types';
 
 const { openApp } = vi.hoisted(() => ({ openApp: vi.fn() }));
@@ -35,8 +34,7 @@ const renderQueue = async (onClose = vi.fn()) => {
     return onClose;
 };
 
-it('shows both features once, opens the help desk, and respects existing support acknowledgements', async () => {
-    localStorage.setItem(SULLY_SUPPORT_NOTICE_KEY, '1');
+it('shows both features once, opens the help desk, and does not insert the support report', async () => {
     const track = vi.spyOn(analytics, 'trackEvent').mockImplementation(() => {});
     const close = await renderQueue();
     expect(host.querySelector('h2')?.textContent).toBe('Sully-11 答疑与表情包更新');
@@ -59,8 +57,7 @@ it('shows both features once, opens the help desk, and respects existing support
     expect(shouldShowUpdateNotification()).toBe(false);
 });
 
-it('keeps older announcements in order after the report has been read', async () => {
-    localStorage.setItem(SULLY_SUPPORT_NOTICE_KEY, '1');
+it('keeps older announcements in order without a support report', async () => {
     const track = vi.spyOn(analytics, 'trackEvent').mockImplementation(() => {});
     const firstClose = await renderQueue();
     act(() => button('下一页').click());
@@ -94,33 +91,23 @@ it('keeps older announcements in order after the report has been read', async ()
     act(() => { done.click(); done.click(); });
     expect(host.querySelector('dialog')).toBeNull();
     expect(close).toHaveBeenCalledOnce();
-    for (const key of [AMSG_RECENT_UPDATE_KEY, SULLY_SUPPORT_NOTICE_KEY]) {
-        expect(createSpaceStorage(localStorage, 'u_other').getItem(key)).toBe('1');
-    }
-    expect(localStorage.length).toBe(4);
+    expect(createSpaceStorage(localStorage, 'u_other').getItem(AMSG_RECENT_UPDATE_KEY)).toBe('1');
+    expect(localStorage.length).toBe(3);
 });
 
-it.each([['查看感谢名单', 'report'], ['我要打赏', 'payment']])('opens %s first on launch, leaving older notices unread', async (label, target) => {
-    const close = await renderQueue();
-    expect(host.querySelector('h2')?.textContent).toBe('11月打赏报告已出，快来看看吧！');
-    act(() => button(label).click());
-    expect(requestSettingsFocus).toHaveBeenLastCalledWith('support', target);
-    expect(openApp).toHaveBeenCalledWith(AppID.Settings);
-    expect(close).toHaveBeenCalledOnce();
-    expect(localStorage.getItem(SULLY_SUPPORT_NOTICE_KEY)).toBe('1');
-    expect(localStorage.getItem(AMSG_RECENT_UPDATE_KEY)).toBeNull();
-    expect(localStorage.getItem(HELP_STICKERS_UPDATE_KEY)).toBeNull();
-    await act(async () => root.render(null));
+it('never shows the support report on launch', async () => {
+    const track = vi.spyOn(analytics, 'trackEvent').mockImplementation(() => {});
     await renderQueue();
     expect(host.querySelector('h2')?.textContent).toBe('Sully-11 答疑与表情包更新');
+    expect(host.textContent).not.toContain('11月打赏报告已出');
+    expect(localStorage.getItem(SULLY_SUPPORT_NOTICE_KEY)).toBeNull();
+    expect(track.mock.calls.some(([name]) => name === '打赏报告提醒')).toBe(false);
 });
 
-it('does not offer either notice again after acknowledgement, or offer the retired standalone relay notice', async () => {
+it('does not offer either older notice again after acknowledgement, or offer the retired standalone relay notice', async () => {
     localStorage.setItem(HELP_STICKERS_UPDATE_KEY, '1');
     expect(shouldShowUpdateNotification()).toBe(true);
     localStorage.setItem(AMSG_RECENT_UPDATE_KEY, '1');
-    expect(shouldShowUpdateNotification()).toBe(true);
-    localStorage.setItem(SULLY_SUPPORT_NOTICE_KEY, '1');
     expect(shouldShowUpdateNotification()).toBe(false);
     await renderQueue();
     expect(host.querySelector('dialog')).toBeNull();

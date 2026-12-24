@@ -53,6 +53,7 @@
 | **真角色双向对话** | **双 LLM**：A 用 A 的 context 发、B 用 **B 自己的 context + 记忆宫殿(query=A 名) + B 的 contextLimit** 回。默认 **1 个往返 = A 发 1 次 + B 回 1 次 = 正好 2 次 LLM 调用**（`rounds` 可调）。好感变化折进各自回复末尾的 `[[Δ:+N]]`，解析后剥掉，**不再额外调用**。镜像进 B 的 `records`；**B 私聊仅当 B 自己 `sendToChat !== false`** 才写。好感 -100..100，跌破 -60 角色自动删友、升过 +60 自动加回，变动播报进机主私聊 | `utils/relationshipChat.ts:runRealConversation`、`CheckPhone.handleRealConversation` / `commitConversationSide` |
 | **虚构 NPC 对话** | 机主按人设脑补出不存在的人，单 LLM 分饰两角生成聊天脚本（不镜像、不涉及真实角色） | `utils/relationshipChat.ts:runNpcConversation`、`CheckPhone.handleNpcConversation` |
 | **用户删好友 → char 知情** | 用户在查手机里手动删好友/拉黑时，往机主私聊落一张 **`phone_card` 关系变动卡片**（`kind:'relationship'`，💔/🚫）：聊天里渲染成卡片、`content` 又带进角色上下文，让角色察觉「是用户干的」。角色自身的好感驱动增删则照常自发发生 | `CheckPhone.handleSetContactStatus`、`MessageItem.tsx` phone_card `relationship` 分支 |
+| **用 TA 的号给自己发消息** | 通讯录顶部固定一条「我」（`id:'self'`，不可删、不通有好感/真假甄别/自动删友）。用户以机主身份给自己发消息：立刻以 `assistant` 落进私聊并打 `phoneSelfSent` 标记，同时记进机主手机这段对话。用户离开查手机后，角色用一条本地主动消息「发现手机被拿去用过」。受冷却约束、一次离开只发现一次 | `utils/phoneSelfChat.ts`、`utils/phoneSelfReaction.ts`、`CheckPhone.handleSendSelfMessage` |
 | **真实时间感知** | 当前真实日期/星期/时段/时间统一在 `ContextBuilder.buildCoreContext` 注入，受 `char.timeAwarenessEnabled` 控制（**默认开**）。所有走 buildCoreContext 的路径（私聊/查手机/人际关系/通话/约会…）都有时间观念；关掉则全部不注入。同一段里还跟着一句分寸框定：时间是背景，话题聊到哪儿由对话本身决定（这句话在 `utils/timeFramingNote.ts`，即时对话在云端补时间时引的是同一份）。跟着一起收的还有另外两块会报钟点的注入：天气块的 `includeTime`、日程块的 `includeClock`，免得关掉之后钟从旁边漏出去。主动消息的排程清单不收——那是角色自己排的待办，看不见就会重复排同一件事 | `utils/context.ts` buildCoreContext「当前时间」块 |
 
 真人互聊支持在正文后单独输出 `[[备注名:新称呼]]`。双方只更新自己对对方的 `identity`，手动锁定或生成期间已改动的称呼优先。指令从正文和镜像记录中剥离，手写事实 `note` 继续保留。
@@ -96,11 +97,25 @@ A 发起 / NPC 推进的 prompt 里给了一份**具体动机清单**（好奇�
 
 生成 `chat` / `contacts` 时，把**神经链接里其他真实角色名单**注进 prompt，要求 LLM 对每个联系人输出 `kind`（real/npc）+ `linkedName`。落库时再用 `matchRealChar()` 对名字做精确/包含兜底匹配，命中即绑定 `linkedCharId` 并置 `kind:'real'`，防 LLM 漏标。
 
+## 用 TA 的号给自己发消息（代发与发现）
+
+通讯录列表最上面是一条固定的「我」，用用户自己的名字和头像，`isSelf: true`、`id` 恒为 `self`。它不是人际关系里的联系人：不参与扫描、不参与真假甄别、没有好感、不会被自动删友，资料抽屉也不对这条打开（没有备注/了解/绑定/关系操作）。生成通讯录时模型仍然跳过用户本人，所以不会多出一条同名联系人。
+
+- **发送**：`CheckPhone.handleSendSelfMessage` 把文字以机主的身份写进 `records` 里那段 `contactId: 'self'` 的脚本（`我: …`），同时用 `DB.saveMessageOnce('phone-self:<charId>:<seq>')` 以 `role:'assistant'` 落进私聊，metadata 带 `phoneSelfSent: { contactId, batchId, seq }`。不受「同步到私聊」开关控制——这是用户显式做的动作，不是查手机内容自动漏风。
+- **角色怎么读**：`chatPrompts` 把还没被发现的 `phoneSelfSent` 消息包一句「这条不是你自己发的：你的手机被人拿去、用你的号发了出去」。云端 fire_pack 走同一个 `ChatPrompts.buildMessageHistory`，行为一致。
+- **发现**：离开查手机后（`OSContext` 里 `activeApp` 变了就触发，另在回前台时补），`utils/phoneSelfReaction.ts` 用 `runLocalProactiveTurn` 本地生成一条主动私聊，指令里列出这批代发原文。这一轮与离开后消息共用模板、参数、标签二回连和情绪评估，但把模板里「突然想起对方」那两处口吻按 `dateLeave` 同一处剥离掉，避免和「你发现手机被拿去用了」冲突。不带工具，也不走云端任务。
+- **只发现一次**：`phoneState.selfSend.pending` 记着还没交代的那一批。冷却 10 分钟（`PHONE_SELF_COOLDOWN_MS`）；冷却期内的新代发合并进同一批，下次一起说。反应成功落库后清掉 pending、写 `lastReactedAt`，并给这批私聊消息的 metadata 补 `reactedAt`——之后它们在上下文里恢复成普通消息，角色不会反复提「不是我发的」。
+- **补发**：页面被冻、请求失败或用户直接锁屏时，pending 留在角色数据里（随个人备份），下次打开页面或回前台再补一条，时刻按补发当时算。
+- **中断**：生成期间用户又打开查手机，这一轮作废（`stillWanted` 比对 batchId），攒到下一次离开一起交代；正在见面/通话时也不插话。
+- **边界**：私聊气泡没有视觉标识，和正常私聊完全一样；在查手机里长按这批消息不会进入多选删除，避免只删手机侧、私聊里还留着。
+
 ## 关键文件
 
 | 文件 | 职责 |
 |---|---|
 | `utils/relationshipChat.ts` | 纯函数（`normName`/`matchRealChar`/`upsertContact`/`clampAffinity`/`parseTranscript`/`serializeTurns`/`flipTranscript`/`appendLearned`/`topicText`）+ 对话引擎（`runRealConversation` 双 LLM / `runNpcConversation` 单 LLM / `summarizeConversation` 总结归档） |
+| `utils/phoneSelfChat.ts` | 「用 TA 的号给自己发消息」纯函数：固定「我」条目、脚本追加、去重编号、待反应合并、冷却判定、反应指令 |
+| `utils/phoneSelfReaction.ts` | 离开查手机后的发现：本地主动生成一条、清 pending、把已发现的代发消息降级 |
 | `utils/relationshipChat.test.ts` | 纯函数单测 |
 | `apps/CheckPhone.tsx` | 通讯录 UI + 全部 handler + 落库/镜像 |
 | `types.ts` | `PhoneContact`（含 `note` / `learned` / `topicBox` / `archivedThru`）/ `ConvTopic` / `PhoneEvidence.contactId` / `phoneState.contacts` |

@@ -46,6 +46,7 @@ export enum AppID {
   ApiCallLog = 'api_call_log', // 调用记录 — 从「设置 → API 配置」独立出来的 API 调用日志
   PhotoStudio = 'photo_studio', // 照相馆 — 选角色 + 写需求，生成参考词后交给生图 API，图直接进角色相册
   BuyApproval = 'buy_approval', // 买了吗 — 让一个角色审批用户想买的东西（不进聊天、不进记忆）
+  Extras = 'extras', // 番外 — 已完结剧情的逐节只读阅读器
 }
 
 export interface SystemLogContext {
@@ -1227,6 +1228,12 @@ export interface PhoneContact {
     status: 'friend' | 'pending' | 'blocked' | 'deleted';
     lastInteraction?: number;
     createdAt: number;
+    /**
+     * 固定置顶的「用户自己」条目（id 恒为 'self'）。
+     * 不是通讯录里的人际关系：不可删、不参与扫描与真假甄别、没有好感/自动删友。
+     * 用户在这里以机主的身份给自己发消息。
+     */
+    isSelf?: boolean;
 }
 
 /**
@@ -2601,6 +2608,8 @@ export interface StoryTheaterEntry {
     forceUserLastMessage?: boolean;
     /** 兼容不接受酒馆高级采样参数的接口；默认关闭，完整发送预设中的 top_p 与两项 penalty。 */
     omitSamplingParams?: boolean;
+    /** 完结并收入番外的时间；缺省表示仍在剧情列表中。正文仍保留在原消息线程。 */
+    completedAt?: number;
     createdAt: number;
     updatedAt: number;
 }
@@ -3529,6 +3538,18 @@ export interface CharacterProfile {
       sendToChat?: boolean;    // 查手机生成的内容是否同步到私聊（默认 true）
       contacts?: PhoneContact[]; // 人际关系系统：机主的通讯录
       allowFictionalContacts?: boolean; // 是否允许生成虚构 NPC 联系人；false=只与神经链接里的真实角色来往（默认 true）
+      /**
+       * 「用 TA 的号给自己发消息」的进度。跟角色数据走，随个人备份；
+       * 角色卡导出会剥掉整个 phoneState，不会外流。
+       */
+      selfSend?: {
+          /** 已用过的代发序号，用作私聊消息的去重编号 */
+          seq?: number;
+          /** 用户发过、角色还没反应的那一批（冷却期内的新代发合并进来） */
+          pending?: { batchId: string; messageIds: number[]; texts: string[]; createdAt: number };
+          /** 角色上一次反应的时间，用作冷却基准 */
+          lastReactedAt?: number;
+      };
       aiAgent?: {                 // 智能体 App：偷看到的「AI 也在玩 AI」记录
           sessions: AiSession[];
           cards?: TavernCard[];  // 酒馆里建的角色卡

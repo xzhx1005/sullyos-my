@@ -3,7 +3,7 @@ import type { CharacterProfile, Message } from '../../types';
 import Modal from '../os/Modal';
 import SecretNote from './SecretNote';
 import { formatRangeTimestamp, loadRangeMessagePage } from '../../utils/memoryPalace/rangeMessagePage';
-import { CHAT_CLEANUP_CONFIRMATION, deleteChatHistoryCleanup, prepareChatHistoryCleanup, type ChatCleanupPlan } from '../../utils/chatHistoryCleanup';
+import { deleteChatHistoryCleanup, prepareChatHistoryCleanup, type ChatCleanupPlan } from '../../utils/chatHistoryCleanup';
 
 interface Props {
     character: Pick<CharacterProfile, 'id' | 'name'>;
@@ -30,7 +30,6 @@ export default function ChatHistoryCleanupModal({ character, onClose, onDeleted 
     const [plan, setPlan] = useState<ChatCleanupPlan | null>(null);
     const [preparing, setPreparing] = useState(false);
     const [reviewed, setReviewed] = useState(false);
-    const [confirmation, setConfirmation] = useState('');
     const [error, setError] = useState('');
     const prepareController = useRef<AbortController | null>(null);
     const deleting = useRef(false);
@@ -62,7 +61,7 @@ export default function ChatHistoryCleanupModal({ character, onClose, onDeleted 
 
     const close = () => { if (!deleting.current) { prepareController.current?.abort(); onClose(); } };
     const backToSelection = () => {
-        setPhase('select'); setPlan(null); setReviewed(false); setConfirmation('');
+        setPhase('select'); setPlan(null); setReviewed(false);
     };
     const selectEdge = async (edge: 'start' | 'end') => {
         setLoading(true); setError('');
@@ -79,7 +78,7 @@ export default function ChatHistoryCleanupModal({ character, onClose, onDeleted 
         if (preparing || deleting.current) return;
         const controller = new AbortController();
         prepareController.current?.abort(); prepareController.current = controller;
-        setPreparing(true); setError(''); setReviewed(false); setConfirmation(''); setPlan(null);
+        setPreparing(true); setError(''); setReviewed(false); setPlan(null);
         try {
             const selection = mode === 'keep' ? { keepRecent: Number(keep) } : { fromId: start!.id, toId: end!.id };
             const result = await prepareChatHistoryCleanup(character.id, selection, controller.signal);
@@ -90,10 +89,10 @@ export default function ChatHistoryCleanupModal({ character, onClose, onDeleted 
         finally { if (!controller.signal.aborted && mounted.current) setPreparing(false); }
     };
     const remove = async () => {
-        if (!plan || !reviewed || confirmation !== CHAT_CLEANUP_CONFIRMATION || deleting.current) return;
+        if (!plan || !reviewed || deleting.current) return;
         deleting.current = true; setPhase('deleting'); setError('');
         try {
-            await deleteChatHistoryCleanup(plan, { reviewed, text: confirmation });
+            await deleteChatHistoryCleanup(plan, { reviewed });
         } catch (reason: any) {
             if (mounted.current) { backToSelection(); setError(reason?.message || '删除未完成，记录已保留'); }
             deleting.current = false;
@@ -160,15 +159,15 @@ export default function ChatHistoryCleanupModal({ character, onClose, onDeleted 
         </Modal>
 
         <Modal isOpen={phase === 'review'} title='第一次确认：检查删除范围' onClose={backToSelection} footer={<>
-            {cancelButton}<button type='button' onClick={() => { setReviewed(true); setConfirmation(''); setPhase('confirm'); }} className='flex-1 rounded-2xl bg-red-100 p-3 text-sm font-bold text-red-700'>继续第二次确认</button>
+            {cancelButton}<button type='button' onClick={() => { setReviewed(true); setPhase('confirm'); }} className='flex-1 rounded-2xl bg-red-100 p-3 text-sm font-bold text-red-700'>继续第二次确认</button>
         </>}>
-            <div className='space-y-4'>{summary}<p className='text-sm font-bold text-red-700'>这是永久删除，无法撤销。请先确认已备份需要保留的内容。</p><p className='text-xs text-slate-500'>此步不会删除任何记录，下一步还需输入指定文字。</p></div>
+            <div className='space-y-4'>{summary}<p className='text-sm font-bold text-red-700'>这是永久删除，无法撤销。请先确认已备份需要保留的内容。</p><p className='text-xs text-slate-500'>此步不会删除任何记录，下一步点击「永久删除」才会执行。</p></div>
         </Modal>
 
         <Modal isOpen={phase === 'confirm' || phase === 'deleting'} title='第二次确认：永久删除' onClose={() => { if (!deleting.current) backToSelection(); }} footer={<>
-            {!deleting.current && cancelButton}<button type='button' disabled={phase === 'deleting' || !reviewed || confirmation !== CHAT_CLEANUP_CONFIRMATION} onClick={() => void remove()} className='flex-1 rounded-2xl bg-red-600 p-3 text-sm font-bold text-white disabled:bg-slate-200 disabled:text-slate-400'>{phase === 'deleting' ? '正在永久删除…' : `永久删除 ${plan?.ids.length.toLocaleString() || 0} 条`}</button>
+            {!deleting.current && cancelButton}<button type='button' disabled={phase === 'deleting' || !reviewed} onClick={() => void remove()} className='flex-1 rounded-2xl bg-red-600 p-3 text-sm font-bold text-white disabled:bg-slate-200 disabled:text-slate-400'>{phase === 'deleting' ? '正在永久删除…' : `永久删除 ${plan?.ids.length.toLocaleString() || 0} 条`}</button>
         </>}>
-            <div className='space-y-4'>{summary}<p className='text-sm font-bold text-red-700'>删除后无法恢复。请完整输入以下文字：</p><p className='select-text rounded-xl bg-slate-100 p-3 text-sm font-bold text-slate-800'>{CHAT_CLEANUP_CONFIRMATION}</p><input aria-label='永久删除确认文字' autoComplete='off' value={confirmation} disabled={phase === 'deleting'} onChange={event => setConfirmation(event.target.value)} placeholder='在这里输入确认文字' className='w-full rounded-xl border border-red-200 p-3 text-sm' /></div>
+            <div className='space-y-4'>{summary}<p className='text-sm font-bold text-red-700'>删除后无法恢复。点击「永久删除」即完成第二次确认。</p></div>
         </Modal>
 
         <Modal isOpen={phase === 'done'} title='清理完成' onClose={close}><p className='text-sm text-slate-700'>已永久删除 {plan?.ids.length.toLocaleString()} 条选中记录，其余记录保留。</p></Modal>

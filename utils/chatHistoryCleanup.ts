@@ -5,7 +5,6 @@ import { getMemoryPalaceHighWaterMarkForContext } from './chatContextRange';
 import { preserveContentFavoritesBeforeMessageDeletion } from './contentFavorites';
 import {deleteLinkedSecretNotes, announceSecretNotesChanged} from './secretNote';
 
-export const CHAT_CLEANUP_CONFIRMATION = '我确定永久删除我选中的内容';
 export type ChatCleanupSelection = { fromId: number; toId: number } | { keepRecent: number };
 export interface ChatCleanupPlan {
     charId: string;
@@ -79,8 +78,8 @@ export async function prepareChatHistoryCleanup(charId: string, selection: ChatC
 }
 
 /** 两次确认后原子删除；任何选中正文发生变化都回滚，重新预览再确认。 */
-export async function deleteChatHistoryCleanup(plan: ChatCleanupPlan, confirmation: { reviewed: boolean; text: string }): Promise<number> {
-    if (!confirmation.reviewed || confirmation.text !== CHAT_CLEANUP_CONFIRMATION) throw new Error('请完成两次确认并输入完整确认文字');
+export async function deleteChatHistoryCleanup(plan: ChatCleanupPlan, confirmation: { reviewed: boolean }): Promise<number> {
+    if (!confirmation.reviewed) throw new Error('请按顺序完成两次确认');
     if (!plan.charId || !plan.ids.length || plan.ids.length !== plan.fingerprints.length || plan.ids.some((id, index) => !validId(id) || (index > 0 && id <= plan.ids[index - 1]))) throw new Error('删除范围无效，请重新选择');
     const expected = new Map(plan.ids.map((id, index) => [id, plan.fingerprints[index]]));
     await preserveContentFavoritesBeforeMessageDeletion({ ids: plan.ids });

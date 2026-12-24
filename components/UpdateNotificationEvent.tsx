@@ -4,11 +4,10 @@ import { AppID } from '../types';
 import { requestSettingsFocus } from '../utils/settingsNavigation';
 import { appShortcutLaunch } from '../utils/appShortcutLaunch';
 import { SULLY_HELP_DESK_ID } from '../utils/sullyIdentity';
-import { AMSG_RECENT_UPDATE_KEY, SULLY_SUPPORT_NOTICE_KEY, HELP_STICKERS_UPDATE_KEY } from '../utils/novemberNotices';
-import { AmsgRecentUpdatePopup, SullySupportNotice, HelpStickersUpdatePopup } from './os/NovemberUpdatePopups';
+import { AMSG_RECENT_UPDATE_KEY, HELP_STICKERS_UPDATE_KEY } from '../utils/novemberNotices';
+import { AmsgRecentUpdatePopup, HelpStickersUpdatePopup } from './os/NovemberUpdatePopups';
 import { GameNightUpdatePopup, GAME_NIGHT_UPDATE_KEY } from './os/GameNightUpdatePopup';
 import { trackEvent } from '../utils/analytics';
-import { packageHas } from '../utils/iosPackage';
 
 // 历史 key —— 保留给备份兼容与旧版本日志使用。
 export const UPDATE_NOTIFICATION_KEY = 'sullyos_update_2026_04_seen';
@@ -86,19 +85,8 @@ const GameNightAnnouncement: React.FC<UpdatePopupProps> = ({ onDone, onExit }) =
     return <GameNightUpdatePopup onDone={onDone} onVisit={() => { openApp(AppID.GroupChat); onExit(); }} />;
 };
 
-const SullySupportAnnouncement: React.FC<UpdatePopupProps> = ({ onExit }) => {
-    const { openApp } = useOS();
-    return <SullySupportNotice onDone={onExit} onDonate={() => {
-        requestSettingsFocus('support', 'payment'); openApp(AppID.Settings); onExit();
-    }} onVisit={() => {
-        requestSettingsFocus('support', 'report'); openApp(AppID.Settings); onExit();
-    }} />;
-};
-
 // Only current announcements are eligible, even on a fresh installation.
 const UPDATE_QUEUE = [
-    // 本月感谢信在本轮启动公告里先送达，收件后其余公告留到下次。
-    ...(packageHas('tipping') ? [{ key: SULLY_SUPPORT_NOTICE_KEY, render: (props: UpdatePopupProps) => <SullySupportAnnouncement {...props} /> }] : []),
     { key: GAME_NIGHT_UPDATE_KEY, render: (props: UpdatePopupProps) => <GameNightAnnouncement {...props} /> },
     { key: HELP_STICKERS_UPDATE_KEY, render: (props: UpdatePopupProps) => <HelpStickersAnnouncement {...props} /> },
     { key: AMSG_RECENT_UPDATE_KEY, render: (props: UpdatePopupProps) => <AmsgRecentUpdateAnnouncement {...props} /> },
@@ -108,13 +96,9 @@ const isPending = (entry: (typeof UPDATE_QUEUE)[number]): boolean => !isUpdateSe
 
 export const shouldShowUpdateNotification = (): boolean => UPDATE_QUEUE.some(isPending);
 
-/**
- * 新装设备首次确认使用说明时调用：版本公告是给老用户看的更新说明，新用户不弹。
- * 月度信（打赏报告与感谢名单）不是更新说明，新用户也照常收到，所以不记已读。
- */
+/** 新装设备首次确认使用说明时调用：版本公告是给老用户看的更新说明，新用户不弹。 */
 export const markUpdateNotificationsSeen = (): void => {
     for (const { key } of UPDATE_QUEUE) {
-        if (key === SULLY_SUPPORT_NOTICE_KEY) continue;
         try { localStorage.setItem(key, '1'); } catch { /* 写不进去最多多弹一次 */ }
     }
 };
