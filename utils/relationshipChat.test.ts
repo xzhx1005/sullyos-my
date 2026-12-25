@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { ContextBuilder } from './context';
-import { runRealConversation, parseRealConversationReply, normName, matchRealChar, clampAffinity, upsertContact, flipTranscript, parseTranscript, serializeTurns, appendLearned, topicText, relationKeyOf, matchPhoneContact } from './relationshipChat';
+import { runRealConversation, parseRealConversationReply, normName, matchRealChar, clampAffinity, upsertContact, flipTranscript, parseTranscript, serializeTurns, appendLearned, topicText, relationKeyOf, matchPhoneContact, appendChatBreak, remapChatBreaksAfterDelete, formatChatBreakTime, applyRealConversationToPhoneState } from './relationshipChat';
 import type { PhoneContact } from '../types';
 
 describe('relationshipChat · 纯函数', () => {
@@ -106,6 +106,36 @@ describe('relationshipChat · 纯函数', () => {
 
     it('flipTranscript 多行消息也整体翻转、补全前缀', () => {
         expect(flipTranscript('我: a\nb\n对方: c')).toBe('对方: a\n对方: b\n我: c');
+    });
+
+    it('appendChatBreak 只在已有消息后追加分段点，同位置覆盖并按位置排序', () => {
+        expect(appendChatBreak(undefined, 0, 100)).toBeUndefined();
+        expect(appendChatBreak(undefined, 4, 100)).toEqual([{ at: 4, ts: 100 }]);
+        expect(appendChatBreak([{ at: 4, ts: 100 }], 7, 200)).toEqual([{ at: 4, ts: 100 }, { at: 7, ts: 200 }]);
+        expect(appendChatBreak([{ at: 4, ts: 100 }], 4, 200)).toEqual([{ at: 4, ts: 200 }]);
+    });
+
+    it('remapChatBreaksAfterDelete 按保留消息重算下标，去掉落到首尾或重复的', () => {
+        const breaks = [{ at: 2, ts: 10 }, { at: 4, ts: 20 }];
+        expect(remapChatBreaksAfterDelete(breaks, new Set([0]), 6)).toEqual([{ at: 1, ts: 10 }, { at: 3, ts: 20 }]);
+        expect(remapChatBreaksAfterDelete(breaks, new Set([0, 1]), 6)).toEqual([{ at: 2, ts: 20 }]);
+        expect(remapChatBreaksAfterDelete([{ at: 4, ts: 20 }], new Set([4, 5]), 6)).toEqual([]);
+    });
+
+    it('formatChatBreakTime 按微信习惯显示今天/昨天/日期', () => {
+        const now = new Date(2026, 11, 25, 20, 0).getTime();
+        expect(formatChatBreakTime(new Date(2026, 11, 25, 18, 5).getTime(), now)).toBe('18:05');
+        expect(formatChatBreakTime(new Date(2026, 11, 24, 9, 30).getTime(), now)).toBe('昨天 09:30');
+        expect(formatChatBreakTime(new Date(2026, 11, 20, 9, 30).getTime(), now)).toBe('12月20日 09:30');
+        expect(formatChatBreakTime(new Date(2025, 11, 20, 9, 30).getTime(), now)).toBe('2025年12月20日 09:30');
+    });
+
+    it('真实对话落库保留分段点', () => {
+        const phoneState = applyRealConversationToPhoneState(undefined, {
+            partnerName: '甲', partnerCharId: 'c1', detail: '我: 嗨', delta: 0, timestamp: 1, recordId: 'r1',
+            chatBreaks: [{ at: 2, ts: 99 }],
+        }).phoneState;
+        expect(phoneState.records?.[0].chatBreaks).toEqual([{ at: 2, ts: 99 }]);
     });
 
     it('appendLearned 累积/去重/限长', () => {

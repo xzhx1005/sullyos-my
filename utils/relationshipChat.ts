@@ -3,7 +3,7 @@ import { loadCharacterContextMessages } from './chatContextRange';
 // 查手机「人际关系」模块的纯逻辑 + LLM 链路：真假甄别、好感、双 LLM 私下对话（A 发 B 回）、AI 玩 AI。
 // UI 层（CheckPhone.tsx）负责把这里的结果落库 / 镜像到对方角色，本文件只产数据，不碰 React。
 
-import { CharacterProfile, PhoneContact, UserProfile, ConvTopic, PhoneEvidence } from '../types';
+import { CharacterProfile, PhoneContact, UserProfile, ConvTopic, PhoneEvidence, PhoneChatBreak } from '../types';
 import { ContextBuilder, type CharacterContextInput, type ContextMessage } from './context';
 import { injectMemoryPalace } from './memoryPalace/pipeline';
 import { DB } from './db';
@@ -200,6 +200,7 @@ export function applyRealConversationToPhoneState(
         partnerName: string; partnerCharId: string; detail: string; delta: number;
         partnerNote?: string; learnedNew?: string; previousIdentity?: string; newIdentity?: string;
         timestamp: number; recordId: string; systemMessageId?: number;
+        chatBreaks?: PhoneChatBreak[];
     },
 ): { phoneState: NonNullable<CharacterProfile['phoneState']>; broadcast: string } {
     const matchesPartner = (c: PhoneContact) => c.linkedCharId === result.partnerCharId
@@ -234,6 +235,7 @@ export function applyRealConversationToPhoneState(
         ...(existing || { id: result.recordId, type: 'chat', title: result.partnerName }),
         detail: result.detail, timestamp: result.timestamp, contactId,
         systemMessageId: result.systemMessageId ?? existing?.systemMessageId,
+        ...(result.chatBreaks !== undefined ? { chatBreaks: result.chatBreaks } : {}),
     };
     return {
         phoneState: { ...current, contacts, records: existing
@@ -273,6 +275,43 @@ export function parseTranscript(detail: unknown, firstUnprefixedIsMe = false): {
 /** 把结构化气泡序列化回「我:/对方:」脚本，每行都带前缀（保证后续解析无损） */
 export function serializeTurns(turns: { isMe: boolean; text: string }[]): string {
     return turns.map(t => `${t.isMe ? '我' : '对方'}: ${t.text}`).join('\n');
+}
+
+/** 给通讯录对话追加一个「新一次生成」的分段点；前面没有消息时不加。 */
+export function appendChatBreak(breaks: PhoneChatBreak[] | undefined, at: number, ts: number): PhoneChatBreak[] | undefined {
+    if (at <= 0) return breaks;
+    return [...(breaks || []).filter(b => b.at !== at), { at, ts }].sort((a, b) => a.at - b.at);
+}
+
+/** 删掉若干条消息后，把分段点映射到新下标；落到开头/结尾或挤到同一处的去掉。 */
+export function remapChatBreaksAfterDelete(
+    breaks: PhoneChatBreak[] | undefined,
+    deleted: Set<number>,
+    totalTurns: number,
+): PhoneChatBreak[] {
+    if (!breaks?.length) return [];
+    const remaining = totalTurns - deleted.size;
+    const byAt = new Map<number, PhoneChatBreak>();
+    for (const b of [...breaks].sort((a, b) => a.at - b.at)) {
+        let nextAt = 0;
+        for (let i = 0; i < b.at; i++) if (!deleted.has(i)) nextAt++;
+        if (nextAt <= 0 || nextAt >= remaining) continue;
+        byAt.set(nextAt, { ...b, at: nextAt });
+    }
+    return [...byAt.values()].sort((a, b) => a.at - b.at);
+}
+
+/** 分隔点的小字时间，按微信习惯显示：今天只显示时分，昨天带「昨天」，更早显示日期。 */
+export function formatChatBreakTime(ts: number, now = Date.now()): string {
+    const d = new Date(ts);
+    const n = new Date(now);
+    const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const dayStart = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const dayDiff = Math.round((dayStart(n) - dayStart(d)) / 86400000);
+    if (dayDiff === 0) return hm;
+    if (dayDiff === 1) return `昨天 ${hm}`;
+    if (d.getFullYear() === n.getFullYear()) return `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
+    return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
 }
 
 /**

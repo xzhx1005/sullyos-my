@@ -151,9 +151,9 @@ describe('交出去', () => {
   });
 
   it('完成通知开着时把文案交给 Worker', async () => {
-    await trySubmitCloudGeneration(input({ purpose: 'dream', notifyCopy: { title: '小明', body: '梦做好了' } }));
-    expect(h.schedule.mock.calls[0][0].jobInput.notify).toEqual({ title: '小明', body: '梦做好了' });
-    expect(h.schedule.mock.calls[0][0].credRow.credId).toBe('char:c1/gen-dream');
+    await trySubmitCloudGeneration(input({ purpose: 'persona-sim', notifyCopy: { title: '小明', body: '人格模拟做好了' } }));
+    expect(h.schedule.mock.calls[0][0].jobInput.notify).toEqual({ title: '小明', body: '人格模拟做好了' });
+    expect(h.schedule.mock.calls[0][0].credRow.credId).toBe('char:c1/gen-persona-sim');
   });
 
   it('服务端明确拒了 → 撤掉登记、调用记录标已顶替、转本机', async () => {
@@ -207,7 +207,7 @@ describe('埋点只报写死的枚举', () => {
     expect(buildCloudGenAnalytics('schedule', 'local', 'amsg2-off')).toBeNull();
     expect(buildCloudGenAnalytics('schedule', 'local', 'feature-off')).toBeNull();
     expect(buildCloudGenAnalytics('schedule', 'local', 'no-credentials')).toBeNull();
-    expect(buildCloudGenAnalytics('dream', 'local', 'kick-failed')).toEqual({ 功能: '梦境', 结果: '转本机', 原因: '没能开跑' });
+    expect(buildCloudGenAnalytics('schedule', 'local', 'kick-failed')).toEqual({ 功能: '日程', 结果: '转本机', 原因: '没能开跑' });
     expect(buildCloudGenAnalytics('persona-sim', 'landed')).toEqual({ 功能: '人格模拟', 结果: '已落地', 云端用时: '未知' });
   });
 
@@ -221,10 +221,10 @@ describe('埋点只报写死的枚举', () => {
   it('收尾带用时和期间离开过；查不到登记时不报离开过', () => {
     expect(buildCloudGenAnalytics('schedule', 'landed', { elapsedMs: 90_000, leftPage: false }))
       .toEqual({ 功能: '日程', 结果: '已落地', 云端用时: '1-3分钟', 期间离开过: '否' });
-    expect(buildCloudGenAnalytics('dream', 'discarded', { leftPage: true, discardReason: 'stale' }))
-      .toEqual({ 功能: '梦境', 结果: '已丢弃', 云端用时: '未知', 期间离开过: '是', 原因: '现场变了' });
-    expect(buildCloudGenAnalytics('dream', 'discarded', { discardReason: 'unregistered' }))
-      .toEqual({ 功能: '梦境', 结果: '已丢弃', 云端用时: '未知', 原因: '查不到登记' });
+    expect(buildCloudGenAnalytics('persona-sim', 'discarded', { leftPage: true, discardReason: 'stale' }))
+      .toEqual({ 功能: '人格模拟', 结果: '已丢弃', 云端用时: '未知', 期间离开过: '是', 原因: '现场变了' });
+    expect(buildCloudGenAnalytics('persona-sim', 'discarded', { discardReason: 'unregistered' }))
+      .toEqual({ 功能: '人格模拟', 结果: '已丢弃', 云端用时: '未知', 原因: '查不到登记' });
   });
 
   it('失败原因按白名单从错误码映射；单次调用撞 5 分钟上限靠超时字样认出来', () => {
@@ -262,15 +262,15 @@ describe('埋点只报写死的枚举', () => {
       const data = buildCloudGenAnalytics('persona-sim', 'failed', { error, discardReason: poison as any, leftPage: false });
       expect(data).toEqual({ 功能: '人格模拟', 结果: '失败', 云端用时: '未知', 期间离开过: '否', 原因: '其他' });
     }
-    expect(buildCloudGenAnalytics('dream', 'discarded', { discardReason: poison as any })).toEqual({ 功能: '梦境', 结果: '已丢弃', 云端用时: '未知' });
+    expect(buildCloudGenAnalytics('persona-sim', 'discarded', { discardReason: poison as any })).toEqual({ 功能: '人格模拟', 结果: '已丢弃', 云端用时: '未知' });
   });
 
   it('切换云端生成：改了哪个开关报哪个，认不出的功能不报', () => {
-    trackCloudGenSwitch('dream', { enabled: false });
+    trackCloudGenSwitch('persona-sim', { enabled: false });
     trackCloudGenSwitch('schedule', { notify: true });
     trackCloudGenSwitch('POISON' as any, { enabled: true });
     expect(h.trackEvent.mock.calls).toEqual([
-      ['切换云端生成', { 功能: '梦境', 开关: '云端生成', 动作: '关' }],
+      ['切换云端生成', { 功能: '人格模拟', 开关: '云端生成', 动作: '关' }],
       ['切换云端生成', { 功能: '日程', 开关: '完成时通知', 动作: '开' }],
     ]);
   });

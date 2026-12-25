@@ -152,7 +152,7 @@ describe('点名兜底', () => {
   it('跑太久的去问云端：行没了标失败，还在排队的留着', async () => {
     const old = Date.now() - CLOUD_GEN_STALE_MS - 1000;
     putCloudGenJob(record({ jobId: 'gone', uuid: 'u-gone', submittedAt: old }));
-    putCloudGenJob(record({ jobId: 'queued', uuid: 'u-queued', purpose: 'dream', submittedAt: old }));
+    putCloudGenJob(record({ jobId: 'queued', uuid: 'u-queued', purpose: 'schedule', submittedAt: old }));
     h.getRemoteTaskStatus.mockImplementation(async (uuid: string) => ({ state: uuid === 'u-gone' ? 'gone' : 'pending' }));
     await sweepStaleCloudGenJobs();
     expect(getCloudGenJobById('gone')).toMatchObject({ status: 'failed', error: { code: 'lost' } });

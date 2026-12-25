@@ -28,6 +28,18 @@ it('novel view renders both speakers as prose without avatars and preserves text
     expect(host.querySelector('img[src="/private-avatar.png"]')).toBeNull();
 });
 
+it('fresh session opens in reading mode by default', () => {
+    const markup = renderToStaticMarkup(React.createElement(DateSession, {
+        char: { id: 'c', name: '角色', avatar: '' }, userProfile: { name: '用户' },
+        messages: [{ id: 1, charId: 'c', role: 'assistant', type: 'text', timestamp: 1, content: '[normal] 你好。', metadata: { source: 'date', dateEncounterId: 'e' } }],
+        encounterId: 'e', peekStatus: '',
+        onSendMessage: async () => '', onReroll: async () => '', onExit: () => {}, onEditMessage: () => {}, onDeleteMessage: () => {}, onDeleteMessages: async () => {}, onSettings: () => {},
+    } as any));
+    const host = document.createElement('div'); host.innerHTML = markup;
+    expect(host.querySelector('.meeting-reading-page')).toBeTruthy();
+    expect(host.textContent).toContain('你好。');
+});
+
 it('story novel mode keeps prose outside a collapsed supplement; none keeps the original layout', () => {
     const content='<scene_header>地点｜书店</scene_header><story_text>灯光落在书页上。</story_text>';
     const render=()=>renderToStaticMarkup(React.createElement(StoryOutput,{content,affinityInputs:[]}));

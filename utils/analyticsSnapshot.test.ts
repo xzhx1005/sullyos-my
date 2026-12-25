@@ -343,14 +343,14 @@ describe('当前功能启用 · 三态不能塌成两态', () => {
         expect(triState(false, true)).toBe('没配');
     });
 
-    it('云端生成一格按固定顺序写三个功能，每项只有 开 / 通 / 关', () => {
+    it('云端生成一格按固定顺序写两个功能，每项只有 开 / 通 / 关', () => {
         const connected = { workerUrl: 'https://w.example', initializedAt: 1 };
-        // 什么都没点过：缺省云端生成都开，完成时通知日程关、另两个开。
+        // 什么都没点过：缺省云端生成都开，完成时通知日程关、人格模拟开。
         expect(collectFeatureFlags(poisonedSources({ amsg2Global: connected })).云端生成)
-            .toBe('日程开 人格通 梦境通');
+            .toBe('日程开 人格通');
         expect(collectFeatureFlags(poisonedSources({
-            amsg2Global: { ...connected, cloudGen: { schedule: { notify: true }, 'persona-sim': { enabled: false }, dream: { notify: false } } },
-        })).云端生成).toBe('日程通 人格关 梦境开');
+            amsg2Global: { ...connected, cloudGen: { schedule: { notify: true }, 'persona-sim': { enabled: false } } },
+        })).云端生成).toBe('日程通 人格关');
         // 没连上过、总开关暂停：实际不走云端，整格是关。
         expect(collectFeatureFlags(poisonedSources({ amsg2Global: { workerUrl: 'https://w.example' } })).云端生成).toBe('关');
         expect(collectFeatureFlags(poisonedSources({ amsg2Global: { ...connected, enabled: false } })).云端生成).toBe('关');
@@ -360,7 +360,7 @@ describe('当前功能启用 · 三态不能塌成两态', () => {
         const flags = collectFeatureFlags(poisonedSources({
             amsg2Global: {
                 workerUrl: 'https://w.example', initializedAt: 1, instantChatEnabled: true,
-                cloudGen: { schedule: { enabled: false }, 'persona-sim': { enabled: false }, dream: { enabled: false } },
+                cloudGen: { schedule: { enabled: false }, 'persona-sim': { enabled: false } },
             },
         }));
         expect(flags.即时对话).toBe('开');

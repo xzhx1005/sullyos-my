@@ -60,3 +60,20 @@ it('同步期间防连点，已有卡片给出提示，失败后仍可再试', a
     await act(async () => sync.click());
     expect(mocks.toast).toHaveBeenLastCalledWith('私聊中已有这条记录，无需重复同步', 'info');
 });
+
+it('通讯录对话在两次生成之间显示小字时间分隔', async () => {
+    const now = Date.now();
+    mocks.characters = [{ id: 'c', name: '机主', avatar: '', phoneState: { sendToChat: false,
+        contacts: [{ id: 'ct', name: '阿哲', kind: 'npc', affinity: 0, status: 'friend' }],
+        records: [{ id: 'r', type: 'chat', title: '阿哲', detail: '我: 早\n对方: 早\n我: 吃了吗\n对方: 吃了', timestamp: now, contactId: 'ct', chatBreaks: [{ at: 2, ts: now }] }],
+    } }];
+    await act(async () => root.render(React.createElement(CheckPhone)));
+    await act(async () => mocks.shortcut({ characterId: 'c', entryId: 'contacts' }));
+    const contact = [...host.querySelectorAll('div')].find(node => node.className.includes('cursor-pointer') && node.textContent?.includes('阿哲'))!;
+    await act(async () => contact.click());
+    const divider = host.querySelector('[data-chat-break]')!;
+    expect(divider).not.toBeNull();
+    expect(divider.textContent).toMatch(/^\d{2}:\d{2}$/);
+    const later = [...host.querySelectorAll('div')].find(node => node.textContent === '吃了吗')!;
+    expect(divider.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

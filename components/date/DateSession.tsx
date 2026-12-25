@@ -213,7 +213,8 @@ const DateSession: React.FC<DateSessionProps> = ({
     const decoratedReading = readingStyle.id !== 'none';
     const lightReading = decoratedReading ? readingStyle.id !== 'night' : char.dateLightReading;
     // Core VN State
-    const [isNovelMode, setIsNovelMode] = useState(decoratedReading);
+    // 默认进入阅读模式；立绘模式由用户在菜单里手动切换。
+    const [isNovelMode, setIsNovelMode] = useState(true);
     useEffect(() => { if (decoratedReading) setIsNovelMode(true); }, [readingStyle.id]);
     const [bgImage, setBgImage] = useState<string>(char.dateBackground || '');
     // bgImage state 里存的一直是原始字段值（令牌 / data: / 外链），只在渲染这一刻解析成能喂 CSS 的 url

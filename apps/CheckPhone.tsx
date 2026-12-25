@@ -2,7 +2,7 @@ import { loadCharacterContextMessages } from '../utils/chatContextRange';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
-import { CharacterProfile, PhoneEvidence, PhoneCustomApp, PhoneContact, PhoneSimLog, ConvTopic, AiSession, AiServiceKind, TavernCard, APIConfig, DialogueApiConfig } from '../types';
+import { CharacterProfile, PhoneEvidence, PhoneCustomApp, PhoneContact, PhoneSimLog, ConvTopic, AiSession, AiServiceKind, TavernCard, APIConfig, DialogueApiConfig, PhoneChatBreak } from '../types';
 import { ContextBuilder } from '../utils/context';
 import Modal from '../components/os/Modal';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
@@ -14,6 +14,7 @@ import {
     runRealConversation, runNpcConversation, upsertContact, matchRealChar, matchPhoneContact, relationKeyOf,
     clampAffinity, normName, flipTranscript, parseTranscript, serializeTurns, appendLearned,
     topicText, summarizeConversation, applyRealConversationToPhoneState,
+    appendChatBreak, remapChatBreaksAfterDelete, formatChatBreakTime,
 } from '../utils/relationshipChat';
 import PersonaSim, { LifeLog, generatePersonaScript } from './PersonaSim';
 import { usePersonaSim, usePersonaSimDeepLink, personaSimStore } from '../utils/personaSimStore';
@@ -656,8 +657,8 @@ const CheckPhone: React.FC = () => {
                 const recs = cur.phoneState?.records || [];
                 const existing = recs.find(r => r.type === 'chat' && (r.contactId === cid || normName(r.title) === normName(targetChar.name)));
                 const nextRecs = existing
-                    ? recs.map(r => r.id === existing.id ? { ...r, detail: flipped, timestamp: now, contactId: cid } : r)
-                    : [...recs, { id: `rec-${now}-${Math.random()}`, type: 'chat', title: targetChar.name, detail: flipped, timestamp: now, contactId: cid }];
+                    ? recs.map(r => r.id === existing.id ? { ...r, detail: flipped, timestamp: now, contactId: cid, chatBreaks: record.chatBreaks } : r)
+                    : [...recs, { id: `rec-${now}-${Math.random()}`, type: 'chat', title: targetChar.name, detail: flipped, timestamp: now, contactId: cid, chatBreaks: record.chatBreaks }];
                 return { phoneState: { ...cur.phoneState, contacts: cs, records: nextRecs } };
             });
             addToast(`已绑定到联系人 · 已与 ${linkedChar.name} 双向同步`, 'success');
@@ -1800,8 +1801,8 @@ ${olderText}
                     const recs = cur.phoneState?.records || [];
                     const ex = recs.find(r => r.type === 'chat' && (r.contactId === cid || normName(r.title) === normName(targetChar.name)));
                     const next = ex
-                        ? recs.map(r => r.id === ex.id ? { ...r, detail: flipped, timestamp: now, contactId: cid } : r)
-                        : [...recs, { id: `rec-${now}-${Math.random()}`, type: 'chat' as const, title: targetChar.name, detail: flipped, timestamp: now, contactId: cid }];
+                        ? recs.map(r => r.id === ex.id ? { ...r, detail: flipped, timestamp: now, contactId: cid, chatBreaks: myRec.chatBreaks } : r)
+                        : [...recs, { id: `rec-${now}-${Math.random()}`, type: 'chat' as const, title: targetChar.name, detail: flipped, timestamp: now, contactId: cid, chatBreaks: myRec.chatBreaks }];
                     return { phoneState: { ...cur.phoneState, contacts: cs, records: next } };
                 });
             }
@@ -1864,15 +1865,17 @@ ${olderText}
     const commitConversationSide = async (
         owner: CharacterProfile, partnerName: string, partnerCharId: string,
         detail: string, delta: number, partnerNote?: string, learnedNew?: string, previousIdentity?: string, newIdentity?: string,
+        breakAt = 0,
     ) => {
         const timestamp = Date.now();
-        const result = {
-            partnerName, partnerCharId, detail, delta, partnerNote, learnedNew, previousIdentity, newIdentity,
-            timestamp, recordId: `rec-${timestamp}-${Math.random()}`,
-        };
         const contact = owner.phoneState?.contacts?.find(c => c.linkedCharId === partnerCharId || normName(c.name) === normName(partnerName));
         const existing = owner.phoneState?.records?.find(r => r.type === 'chat'
             && ((contact && r.contactId === contact.id) || (!r.contactId && normName(r.title) === normName(partnerName))));
+        const result = {
+            partnerName, partnerCharId, detail, delta, partnerNote, learnedNew, previousIdentity, newIdentity,
+            timestamp, recordId: `rec-${timestamp}-${Math.random()}`,
+            chatBreaks: breakAt > 0 ? appendChatBreak(existing?.chatBreaks, breakAt, timestamp) : existing?.chatBreaks,
+        };
         const ownerSendToChat = owner.phoneState?.sendToChat !== false;
         let msgId: number | undefined;
         if (ownerSendToChat) {
@@ -1964,10 +1967,13 @@ ${olderText}
             // 把归档段拼回去，存「完整原文」给用户看（上下文用的是压缩版，互不影响）
             const aFull = serializeTurns([...archivedALines, ...parseTranscript(result.aDetail)]);
             const bFull = flipTranscript(aFull);
+            // 已有内容且这次确实续写了新消息 → 在两次生成之间留下时间分隔点
+            const breakAt = aAllLines.length > 0 && parseTranscript(result.aDetail).length > aAllLines.length - aArchived
+                ? aAllLines.length : 0;
             // A 学到的写进 A 对 B 的了解；B 学到的写进 B 对 A 的了解。
             // 两位机主各自决定对方的备注名。
-            await commitConversationSide(targetChar, contact.name, b.id, aFull, result.aDelta, contact.note, result.aLearnedNew, contact.identity, result.aNewIdentity);
-            await commitConversationSide(b, targetChar.name, targetChar.id, bFull, result.bDelta, bToA?.note, result.bLearnedNew, bToA?.identity, result.bNewIdentity);
+            await commitConversationSide(targetChar, contact.name, b.id, aFull, result.aDelta, contact.note, result.aLearnedNew, contact.identity, result.aNewIdentity, breakAt);
+            await commitConversationSide(b, targetChar.name, targetChar.id, bFull, result.bDelta, bToA?.note, result.bLearnedNew, bToA?.identity, result.bNewIdentity, breakAt);
             // 聊满 100 条 → 各自第一人称总结归档进话题盒
             await maybeArchiveConversation(contact, b, aFull);
             addToast(`${targetChar.name} 和 ${b.name} 聊了一会儿`, 'success');
@@ -1996,6 +2002,8 @@ ${olderText}
             });
             if (!detail.trim()) { addToast('对方没有回应', 'error'); return; }
             const now = Date.now();
+            const prevTurns = parseTranscript(existing?.detail || '').length;
+            const breakAt = existing && parseTranscript(detail).length > prevTurns ? prevTurns : 0;
             // 同步到私聊：和真人对话一致，落一张 phone_card（受 sendToChat 控制）。
             // 续写时先删掉上一张卡片再发新的，避免同一段对话越堆越多。
             const pushToChat = targetChar.phoneState?.sendToChat !== false;
@@ -2011,7 +2019,11 @@ ${olderText}
             updateCharacter(targetChar.id, (cur) => {
                 const recs = cur.phoneState?.records || [];
                 const next = existing
-                    ? recs.map(r => r.id === existing.id ? { ...r, detail, timestamp: now, systemMessageId: msgId ?? r.systemMessageId } : r)
+                    ? recs.map(r => {
+                        if (r.id !== existing.id) return r;
+                        const chatBreaks = breakAt > 0 ? appendChatBreak(r.chatBreaks, breakAt, now) : r.chatBreaks;
+                        return { ...r, detail, timestamp: now, systemMessageId: msgId ?? r.systemMessageId, ...(chatBreaks ? { chatBreaks } : {}) };
+                    })
                     : [...recs, { id: `rec-${now}-${Math.random()}`, type: 'chat', title: contact.name, detail, timestamp: now, contactId: contact.id, systemMessageId: msgId }];
                 // 把这次脑补出来的新设定累积进该 NPC 的「了解」，保持下次一致
                 const contactsNext = learnedNew
@@ -2065,11 +2077,12 @@ ${olderText}
     };
 
     // 把「编辑后的 A 视角脚本」落库：刷新机主侧记录/卡片 + 真人镜像 + 同步 archivedThru；全删空则移除记录。
-    const saveEditedConversation = async (c: PhoneContact, newDetail: string, newArchived: number) => {
+    const saveEditedConversation = async (c: PhoneContact, newDetail: string, newArchived: number, newChatBreaks?: PhoneChatBreak[]) => {
         if (!targetChar) return;
         const isChatWith = (r: PhoneEvidence, cId: string | undefined, nm: string) =>
             r.type === 'chat' && (r.contactId === cId || normName(r.title) === normName(nm));
         const has = !!newDetail.trim();
+        const breakPatch = newChatBreaks !== undefined ? { chatBreaks: newChatBreaks.length ? newChatBreaks : undefined } : {};
         // 机主侧卡片刷新
         const ownerRec = (targetChar.phoneState?.records || []).find(r => isChatWith(r, c.id, c.name));
         if (ownerRec?.systemMessageId) await DB.deleteMessage(ownerRec.systemMessageId);
@@ -2085,7 +2098,7 @@ ${olderText}
             phoneState: {
                 ...cur.phoneState,
                 records: has
-                    ? (cur.phoneState?.records || []).map(r => isChatWith(r, c.id, c.name) ? { ...r, detail: newDetail, timestamp: Date.now(), systemMessageId: msgId } : r)
+                    ? (cur.phoneState?.records || []).map(r => isChatWith(r, c.id, c.name) ? { ...r, detail: newDetail, timestamp: Date.now(), systemMessageId: msgId, ...breakPatch } : r)
                     : (cur.phoneState?.records || []).filter(r => !isChatWith(r, c.id, c.name)),
                 contacts: (cur.phoneState?.contacts || []).map(x => x.id === c.id ? { ...x, archivedThru: newArchived } : x),
             },
@@ -2111,7 +2124,7 @@ ${olderText}
                     phoneState: {
                         ...cur.phoneState,
                         records: bHas
-                            ? (cur.phoneState?.records || []).map(r => isChatWith(r, bContact?.id, targetChar.name) ? { ...r, detail: bDetail, timestamp: Date.now(), systemMessageId: bMsgId } : r)
+                            ? (cur.phoneState?.records || []).map(r => isChatWith(r, bContact?.id, targetChar.name) ? { ...r, detail: bDetail, timestamp: Date.now(), systemMessageId: bMsgId, ...breakPatch } : r)
                             : (cur.phoneState?.records || []).filter(r => !isChatWith(r, bContact?.id, targetChar.name)),
                         contacts: (cur.phoneState?.contacts || []).map(x => (bContact && x.id === bContact.id) ? { ...x, archivedThru: newArchived } : x),
                     },
@@ -2133,7 +2146,8 @@ ${olderText}
         const keep = turns.filter((_, i) => !sel.has(i));
         const newDetail = serializeTurns(keep);
         const newArchived = Math.max(0, (c.archivedThru ?? 0) - deletedInArchived);
-        await saveEditedConversation(c, newDetail, newArchived);
+        const newChatBreaks = remapChatBreaksAfterDelete(rec.chatBreaks, sel, turns.length);
+        await saveEditedConversation(c, newDetail, newArchived, newChatBreaks);
         addToast(`已删除 ${sel.size} 条`, 'success');
         exitMsgSelect();
     };
@@ -3183,6 +3197,10 @@ ${olderText}
             ? findSelfRecord(records)
             : records.find(r => r.type === 'chat' && (r.contactId === c.id || normName(r.title) === normName(c.name)));
         const parsed = rec ? parseTranscript(rec.detail).map(t => ({ isMe: t.isMe, content: t.text })) : [];
+        const breakTsByIndex = new Map<number, number>();
+        for (const b of rec?.chatBreaks || []) {
+            if (b.at > 0 && b.at < parsed.length) breakTsByIndex.set(b.at, b.ts);
+        }
         const CAP = 50;
         const hidden = convExpanded ? 0 : Math.max(0, parsed.length - CAP);
         const shown = hidden > 0 ? parsed.slice(-CAP) : parsed;
@@ -3234,8 +3252,15 @@ ${olderText}
                     {shown.map((m, i) => {
                         const realIdx = hidden + i; // 映射回完整脚本下标
                         const sel = selectedMsgIdx.includes(realIdx);
+                        const breakTs = breakTsByIndex.get(realIdx);
                         return (
-                        <div key={realIdx}
+                        <React.Fragment key={realIdx}>
+                        {breakTs != null && (
+                            <div className="flex justify-center" data-chat-break={breakTs}>
+                                <span className="text-[10px] text-white/30 tabular-nums tracking-wide">{formatChatBreakTime(breakTs)}</span>
+                            </div>
+                        )}
+                        <div
                             {...(isSelf ? {} : longPress(() => { setMsgSelectMode(true); setSelectedMsgIdx(prev => prev.includes(realIdx) ? prev : [...prev, realIdx]); }))}
                             onClick={() => {
                                 if (lpFired.current) { lpFired.current = false; return; }
@@ -3252,6 +3277,7 @@ ${olderText}
                                 style={m.isMe ? { background: `linear-gradient(135deg, ${accent}, ${accent}bb)` } : undefined}>{m.content}</div>
                             {m.isMe && <TokenImg value={targetChar.avatar} alt="" className="w-7 h-7 rounded-xl object-cover shrink-0" />}
                         </div>
+                        </React.Fragment>
                     );})}
                     {isLoading && (
                         <div className="flex justify-center py-3">

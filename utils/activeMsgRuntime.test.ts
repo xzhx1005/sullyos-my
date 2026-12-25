@@ -3094,7 +3094,7 @@ describe('上线补收不看有没有在等回复（走真库）', () => {
   describe('云端生成在等结果时的前台补收', () => {
     const cloudGenJob = (submittedAt: number): CloudGenJobRecord => ({
       jobId: `job-${submittedAt}`,
-      purpose: 'dream',
+      purpose: 'persona-sim',
       charId: 'char-cloud-gen-poll',
       charName: '小明',
       uuid: `uuid-${submittedAt}`,

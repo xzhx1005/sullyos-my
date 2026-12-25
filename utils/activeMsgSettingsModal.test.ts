@@ -733,7 +733,7 @@ describe('主动消息 2.0 引导与面板', () => {
   });
 
   // 回归守卫：saveGlobalConfig 只做浅合并，改一个功能的开关时必须把整份 cloudGen 写回，
-  // 只写 { cloudGen: { dream } } 会把日程、人格模拟已经关掉的开关冲回默认值。
+  // 只写其中一项会把另一个功能已经改过的开关冲回默认值。
   it('云端生成按功能的开关：改一项时整份 cloudGen 写回，别的功能原样保留', async () => {
     client.getGlobalConfig.mockResolvedValue({ ...connected, cloudGen: { schedule: { enabled: false }, 'persona-sim': { notify: false } } });
     await render();
@@ -742,21 +742,21 @@ describe('主动消息 2.0 引导与面板', () => {
     expect(button('日程云端生成')?.getAttribute('aria-checked')).toBe('false');
     // 功能关着时「完成时通知」置灰，原值保留。
     expect((button('日程完成时通知') as HTMLButtonElement).disabled).toBe(true);
-    expect(button('梦境完成时通知')?.getAttribute('aria-checked')).toBe('true');
+    expect(button('人格模拟完成时通知')?.getAttribute('aria-checked')).toBe('false');
     vi.mocked(ActiveMsgStore.saveGlobalConfig).mockClear();
-    await click('梦境完成时通知');
+    await click('人格模拟完成时通知');
     expect(ActiveMsgStore.saveGlobalConfig).toHaveBeenCalledWith({
-      cloudGen: { schedule: { enabled: false }, 'persona-sim': { notify: false }, dream: { notify: false } },
+      cloudGen: { schedule: { enabled: false }, 'persona-sim': { notify: true } },
     });
-    expect(button('梦境完成时通知')?.getAttribute('aria-checked')).toBe('false');
+    expect(button('人格模拟完成时通知')?.getAttribute('aria-checked')).toBe('true');
     await click('日程云端生成');
     expect(ActiveMsgStore.saveGlobalConfig).toHaveBeenLastCalledWith({
-      cloudGen: { schedule: { enabled: true }, 'persona-sim': { notify: false }, dream: { notify: false } },
+      cloudGen: { schedule: { enabled: true }, 'persona-sim': { notify: true } },
     });
   });
 
   it('选过「本功能不再提醒」的功能下面才有「恢复云端生成提醒」，点了只恢复那一项', async () => {
-    localStorage.setItem('amsg2_cloud_gen_hint_off_v1', JSON.stringify(['dream', 'schedule']));
+    localStorage.setItem('amsg2_cloud_gen_hint_off_v1', JSON.stringify(['persona-sim', 'schedule']));
     client.getGlobalConfig.mockResolvedValue(connected);
     await render();
     await click('云端生成');
@@ -774,7 +774,7 @@ describe('主动消息 2.0 引导与面板', () => {
     expect(host.querySelector('[aria-label="即时对话总开关"]')).toBeNull();
     expect(button('私聊云端生成')?.getAttribute('aria-checked')).toBe('false');
     expect(button('人格模拟云端生成')?.getAttribute('aria-checked')).toBe('true');
-    expect(host.textContent).toContain('云端生成（日程 / 人格模拟 / 梦境）');
+    expect(host.textContent).toContain('云端生成（日程 / 人格模拟）');
     expect(host.textContent).not.toContain('即时对话总开关');
   });
 });

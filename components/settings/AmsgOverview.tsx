@@ -27,7 +27,7 @@ type Props = {
   worker: AmsgCapabilityInput['worker'];
   push: AmsgCapabilityInput['push'];
   instantCapabilityBlocked: string;
-  /** 日程 / 人格模拟 / 梦境的云端生成开关（ActiveMsg2GlobalConfig.cloudGen） */
+  /** 日程 / 人格模拟的云端生成开关（ActiveMsg2GlobalConfig.cloudGen） */
   cloudGen: ActiveMsg2GlobalConfig['cloudGen'];
   onChangeCloudGen: (purpose: CloudGenPurpose, patch: Partial<CloudGenFeatureSwitches>) => void;
   characters: CharacterProfile[];
@@ -109,7 +109,7 @@ export default function AmsgOverview({ connected, active, enabled, cronEnabled, 
       {cronEnabled !== null && <p id={`${prefix}-cron-description`}>后台任务：到点送出主动消息、离开后消息和见面提醒。</p>}
     </div>
     </div>
-    <details className="amsg-overview-explainer"><summary>云端生成和主动消息有什么区别？<AmsgIcon name="chevron" /></summary><div><p>主动消息是 TA 定时来找你；云端生成是把私聊回复、日程、人格模拟、梦境这些原本在页面里写的内容，交给你的后台去写。它不是秒回，模型等待时间与 API 费用照常。</p><p>云端生成属于 2.0，关闭 2.0 总开关会一起暂停，回到本机生成。私聊的角色默认跟随这里的开关，可单独关闭；角色的主动消息开关独立设置。「完成时通知」决定日程、人格模拟、梦境写好时弹不弹通知，不开也能回到应用后看到。</p><p>只想要云端生成、不想被主动找时，可以关掉后台任务。暂停期间到点的消息不发；重新打开后只补发晚到一小时以内的，更早的作废，不会一下子收到一串。</p><p>全局暂停会保留连接和角色选择，恢复后继续沿用。</p></div></details>
+    <details className="amsg-overview-explainer"><summary>云端生成和主动消息有什么区别？<AmsgIcon name="chevron" /></summary><div><p>主动消息是 TA 定时来找你；云端生成是把私聊回复、日程、人格模拟这些原本在页面里写的内容，交给你的后台去写。它不是秒回，模型等待时间与 API 费用照常。</p><p>云端生成属于 2.0，关闭 2.0 总开关会一起暂停，回到本机生成。私聊的角色默认跟随这里的开关，可单独关闭；角色的主动消息开关独立设置。「完成时通知」决定日程、人格模拟写好时弹不弹通知，不开也能回到应用后看到。</p><p>只想要云端生成、不想被主动找时，可以关掉后台任务。暂停期间到点的消息不发；重新打开后只补发晚到一小时以内的，更早的作废，不会一下子收到一串。</p><p>全局暂停会保留连接和角色选择，恢复后继续沿用。</p></div></details>
     <AmsgCapabilityTable rows={capabilityRows} onSelect={selectCapability} />
     <div ref={characterList}><AmsgCharacterList characters={characters} groups={characterGroups} active={active && connected} onConfigure={onConfigureCharacter} /></div>
   </div>;

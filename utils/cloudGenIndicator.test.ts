@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // 回归守卫：「云端生成」小条和说明页。
 //   1. 只认 Worker 确认收下（acceptedAt）的任务：上传那几秒里切走照样会断，不能叫人放心离开。
-//   2. 「本功能不再提醒」之后在飞的不再提示；人格模拟、梦境有自己的胶囊，这里不重复显示。
+//   2. 「本功能不再提醒」之后在飞的不再提示；人格模拟有自己的胶囊，这里不重复显示。
 //   3. 同一功能几位角色合成一颗胶囊；落地后点「进入」交给落地函数打开，再收走记录；失败的直接收走。
 //   4. 说明页只有「这次会发通知」且「这台设备收得到」时才说会弹通知。
 //   5. 埋点：点开说明、不再提醒、进入各报一次「云端生成提示」；页面进后台时在飞的记上「离开过」。
@@ -36,21 +36,20 @@ describe('pickCloudGenPill', () => {
     expect(pickCloudGenPill([job({ jobId: 'a', acceptedAt: 1 })], noneOff)?.label).toBe('云端生成 · 日程');
   });
 
-  it('选了不再提醒的功能不显示；人格模拟、梦境写好后用各自原来的胶囊', () => {
+  it('选了不再提醒的功能不显示；人格模拟写好后用原来的胶囊', () => {
     expect(pickCloudGenPill([job({ jobId: 'a', acceptedAt: 1 })], (p) => p === 'schedule')).toBeNull();
     expect(pickCloudGenPill([job({ jobId: 'b', status: 'landed', settledAt: 5 })], (p) => p === 'schedule')).toBeNull();
     expect(pickCloudGenPill([
-      job({ jobId: 'd', purpose: 'dream', acceptedAt: 1, status: 'landed', settledAt: 2 }),
       job({ jobId: 'p', purpose: 'persona-sim', acceptedAt: 1, status: 'landed', settledAt: 3 }),
     ], noneOff)).toBeNull();
   });
 
-  it('在飞的提示三个功能共用一颗，几个功能同时在跑就并列写出来', () => {
+  it('在飞的提示两个功能共用一颗，几个功能同时在跑就并列写出来', () => {
     expect(pickCloudGenPill([job({ jobId: 'p', purpose: 'persona-sim', acceptedAt: 1 })], noneOff)?.label).toBe('云端生成 · 人格模拟');
     expect(pickCloudGenPill([
       job({ jobId: 's', acceptedAt: 1 }),
-      job({ jobId: 'd', purpose: 'dream', charId: 'x', acceptedAt: 1 }),
-    ], noneOff)).toMatchObject({ label: '云端生成 · 日程、梦境', jobIds: ['s', 'd'] });
+      job({ jobId: 'p', purpose: 'persona-sim', charId: 'x', acceptedAt: 1 }),
+    ], noneOff)).toMatchObject({ label: '云端生成 · 日程、人格模拟', jobIds: ['s', 'p'] });
   });
 
   it('几位角色同时在跑合成一颗；有一份不发通知就不承诺通知', () => {
@@ -171,7 +170,7 @@ describe('CloudGenSheet', () => {
   ])('%s：最后一句改成回到应用就能看到', async (_, notify, status) => {
     push.getPushStatus.mockResolvedValue(status);
     await render(React.createElement(CloudGenSheet));
-    await act(async () => { openCloudGenSheet({ purpose: 'dream', notify }); });
+    await act(async () => { openCloudGenSheet({ purpose: 'persona-sim', notify }); });
     await flush();
     expect(host.textContent).toContain('生成完毕后，回到应用就能看到。');
     expect(host.textContent).not.toContain('会弹出消息通知');
@@ -189,9 +188,9 @@ describe('CloudGenSheet', () => {
   it('「本功能不再提醒」只关这一项', async () => {
     setCloudGenHintOff('schedule', false);
     await render(React.createElement(CloudGenSheet));
-    await act(async () => { openCloudGenSheet({ purpose: 'dream', notify: false }); });
+    await act(async () => { openCloudGenSheet({ purpose: 'persona-sim', notify: false }); });
     await act(async () => { buttonByText('本功能不再提醒')!.click(); });
-    expect(isCloudGenHintOff('dream')).toBe(true);
+    expect(isCloudGenHintOff('persona-sim')).toBe(true);
     expect(isCloudGenHintOff('schedule')).toBe(false);
     expect(host.textContent).toBe('');
   });

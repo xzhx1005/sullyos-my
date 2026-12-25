@@ -608,7 +608,7 @@ export interface ActiveMsg2GlobalConfig {
   instantChatEnabled?: boolean;
   /**
    * 云端生成（本机拼、云端代跑）按功能的两个开关。缺省时：「云端生成」都开；
-   * 「完成时通知」人格模拟和梦境开、日程关。取值统一走 utils/cloudGen/settings.ts。
+   * 「完成时通知」人格模拟开、日程关。取值统一走 utils/cloudGen/settings.ts。
    */
   cloudGen?: Partial<Record<import('./utils/amsgCloudGenJob').CloudGenPurpose, { enabled?: boolean; notify?: boolean }>>;
   /**
@@ -1168,6 +1168,12 @@ export interface PhoneCustomApp {
     layout?: 'generic' | 'shop' | 'feed' | 'forum' | 'novel'; // 参考样板 UI 风格，默认 generic
 }
 
+/** 通讯录对话的分段标记：at = 这次生成开始前已有多少条消息，ts = 生成时间 */
+export interface PhoneChatBreak {
+    at: number;
+    ts: number;
+}
+
 export interface PhoneEvidence {
     id: string;
     /** 记录类型；delivery 为旧版「外卖」，现在由 browser（浏览器历史）取代，仅保留兼容旧数据 */
@@ -1179,6 +1185,8 @@ export interface PhoneEvidence {
     value?: string;
     /** 人际关系系统：本条记录归属的联系人（phoneState.contacts 里的 id） */
     contactId?: string;
+    /** 通讯录对话：每次继续生成时留下的分段点，用于在两次生成之间显示时间分隔 */
+    chatBreaks?: PhoneChatBreak[];
 }
 
 /**

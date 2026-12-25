@@ -34,6 +34,7 @@
   - `fixed?: boolean`：**固定联系人**——父母、家人这类长期关系。扫描时当作既定事实沿用，名字/关系/备注不被覆盖，也不会再生成同关系的第二个人。见下。
 - `ConvTopic`：话题盒一条记忆（`text` 第一人称总结 / `createdAt` / `span` 浓缩了多少条原文）。
 - `PhoneEvidence.contactId?`：聊天记录归属的联系人。
+- `PhoneEvidence.chatBreaks?`：通讯录对话每次继续生成时的分段点（`at` = 这次生成前已有多少条消息，`ts` = 生成时间），详情页据此在两次生成之间显示小字时间分隔；删除消息时按保留消息重算下标。
 - `CharacterProfile.phoneState.contacts?: PhoneContact[]`：机主通讯录。
 - `CharacterProfile.phoneState.allowFictionalContacts?: boolean`：是否允许虚构 NPC（默认 true）。**关掉 = TA 只与神经链接里的真实角色来往**，生成时丢弃所有非真实联系人。
 
