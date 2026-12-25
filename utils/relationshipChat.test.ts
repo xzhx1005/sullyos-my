@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { ContextBuilder } from './context';
-import { runRealConversation, parseRealConversationReply, normName, matchRealChar, clampAffinity, upsertContact, flipTranscript, parseTranscript, serializeTurns, appendLearned, topicText } from './relationshipChat';
+import { runRealConversation, parseRealConversationReply, normName, matchRealChar, clampAffinity, upsertContact, flipTranscript, parseTranscript, serializeTurns, appendLearned, topicText, relationKeyOf, matchPhoneContact } from './relationshipChat';
 import type { PhoneContact } from '../types';
 
 describe('relationshipChat · 纯函数', () => {
@@ -165,6 +165,42 @@ describe('relationshipChat · 纯函数', () => {
         const afterCleared = upsertContact(cleared, { name: '阿哲', identity: '同事' });
         expect(afterCleared[0].identity).toBeUndefined();
         expect(afterCleared[0].identityManual).toBe(true);
+    });
+
+    it('固定联系人只放行好感/了解，名字、关系、备注沿用原值', () => {
+        const base = upsertContact([], { name: '妈妈', identity: '母亲', note: '每周日打电话', fixed: true, affinity: 60 });
+        const merged = upsertContact(base, { name: '妈妈', identity: '老妈', note: '搬去外地了', affinity: 20, learned: '最近在学插花' });
+        expect(merged).toHaveLength(1);
+        expect(merged[0]).toMatchObject({ name: '妈妈', identity: '母亲', note: '每周日打电话', affinity: 20, learned: '最近在学插花', fixed: true });
+    });
+
+    it('relationKeyOf 归一亲属关系，并排除学长/师姐这类同辈称呼', () => {
+        expect(relationKeyOf('母亲')).toBe('mother');
+        expect(relationKeyOf('我妈')).toBe('mother');
+        expect(relationKeyOf('老爸')).toBe('father');
+        expect(relationKeyOf('干妈')).toBe('godmother');
+        expect(relationKeyOf('外婆')).toBe('grandmother');
+        expect(relationKeyOf('弟弟')).toBe('brother');
+        expect(relationKeyOf('学姐')).toBeUndefined();
+        expect(relationKeyOf('师姐')).toBeUndefined();
+        expect(relationKeyOf('同事')).toBeUndefined();
+    });
+
+    it('matchPhoneContact 按名字/关系把通话对象绑回同一个人', () => {
+        const contacts = upsertContact(upsertContact([], { name: '林秀', identity: '妈妈', fixed: true }), { name: '阿哲', identity: '学长' });
+        expect(matchPhoneContact('林秀', contacts)?.name).toBe('林秀');
+        expect(matchPhoneContact('妈妈', contacts)?.name).toBe('林秀');
+        expect(matchPhoneContact('妈', contacts)?.name).toBe('林秀'); // 固定联系人的亲属槽位兜底
+        expect(matchPhoneContact('学长', contacts)?.name).toBe('阿哲');
+        expect(matchPhoneContact('陌生来电', contacts)).toBeUndefined();
+    });
+
+    it('matchPhoneContact 不匹配自己与已删除的联系人', () => {
+        const base = upsertContact([], { name: '妈妈', identity: '母亲', fixed: true });
+        const deleted = [{ ...base[0], status: 'deleted' as const }];
+        expect(matchPhoneContact('妈妈', deleted)).toBeUndefined();
+        const self = [{ ...base[0], name: '我', identity: '我自己', isSelf: true }];
+        expect(matchPhoneContact('我自己', self)).toBeUndefined();
     });
 });
 

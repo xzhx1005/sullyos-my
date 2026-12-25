@@ -11,7 +11,7 @@ import TokenImg from '../components/os/TokenImg';
 import { safeResponseJson, extractContent, extractJson } from '../utils/safeApi';
 import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
 import {
-    runRealConversation, runNpcConversation, upsertContact, matchRealChar,
+    runRealConversation, runNpcConversation, upsertContact, matchRealChar, matchPhoneContact, relationKeyOf,
     clampAffinity, normName, flipTranscript, parseTranscript, serializeTurns, appendLearned,
     topicText, summarizeConversation, applyRealConversationToPhoneState,
 } from '../utils/relationshipChat';
@@ -35,7 +35,7 @@ import {
     Plus, SignOut, CaretLeft, CaretRight, Cloud, ImagesSquare, LockSimple, Package,
     Storefront, Heart, ArrowsClockwise, Tray, DotsThree, ClockCounterClockwise, Sparkle,
     UsersThree, UserPlus, Prohibit, LinkSimple, PaperPlaneTilt, PencilSimple, Trash,
-    Robot, Brain, MaskHappy, Question, PaintBrush
+    Robot, Brain, MaskHappy, Question, PaintBrush, Globe
 } from '@phosphor-icons/react';
 
 type LayoutId = NonNullable<PhoneCustomApp['layout']>;
@@ -299,6 +299,7 @@ const CheckPhone: React.FC = () => {
     const [ncName, setNcName] = useState('');
     const [ncKind, setNcKind] = useState<'real' | 'npc'>('npc');
     const [ncLinkedId, setNcLinkedId] = useState('');
+    const [ncFixed, setNcFixed] = useState(false);
     // 改绑定弹窗（把联系人改绑到正确的真实角色 / 转为虚构）
     const [showRebindModal, setShowRebindModal] = useState(false);
     // 「允许虚构 NPC」开关的说明展开态
@@ -318,6 +319,8 @@ const CheckPhone: React.FC = () => {
     // 「用 TA 的号给自己发消息」的输入与发送态
     const [selfInput, setSelfInput] = useState('');
     const [selfSending, setSelfSending] = useState(false);
+    // NPC 偷看对话的「指定话题」输入：留空＝自由发挥（原逻辑）
+    const [npcTopic, setNpcTopic] = useState('');
 
     // Custom App Creation State
     const [showCreateModal, setShowCreateModal] = useState(false);
@@ -437,6 +440,11 @@ const CheckPhone: React.FC = () => {
             }
         }
     }, [characters]);
+
+    useEffect(() => {
+        // 换联系人时清掉上一次的「指定话题」
+        setNpcTopic('');
+    }, [selectedContact?.id]);
 
     useEffect(() => {
         const sync = () => {
@@ -730,7 +738,7 @@ const CheckPhone: React.FC = () => {
         setIsLoading(true);
         // 只上报内置 App 的固定类型；自定义 App 的 id 是用户造的，一律归成 custom
         trackEvent('刷新生成手机 App 数据', {
-            appType: ['call', 'order', 'delivery', 'social', 'contacts'].includes(type) ? type : 'custom',
+            appType: ['call', 'order', 'browser', 'social', 'contacts'].includes(type) ? type : 'custom',
         });
 
         try {
@@ -753,6 +761,17 @@ const CheckPhone: React.FC = () => {
             const roster = rosterChars.map(c => ({ id: c.id, name: c.name }));
             // 给每个真实角色附一段「扫一眼设定」+ 机主与 TA 的已知关系，让关系判定有据可依、别瞎编
             const myContacts = targetChar.phoneState?.contacts || [];
+            // 已有通讯录（不含固定的「我」条目）：注入 prompt，让模型复用同一个人，而不是每次重新编一遍
+            const knownContacts = myContacts.filter(c => !isSelfContact(c) && !isUserName(c.name) && c.status !== 'deleted');
+            const fixedContacts = knownContacts.filter(c => c.fixed);
+            const looseContacts = knownContacts.filter(c => !c.fixed);
+            const contactLine = (c: PhoneContact) => `- ${c.name}${c.identity ? `（${c.identity}）` : ''}${c.note ? `：${c.note}` : ''}`;
+            const contactLedger = [
+                fixedContacts.length ? `**固定联系人（长期关系，必须沿用；禁止另编同一个人或同关系的第二个人）**：\n${fixedContacts.map(contactLine).join('\n')}` : '',
+                looseContacts.length ? `**通讯录里已有的人（可直接复用，别再编同名或同关系的第二个人）**：\n${looseContacts.map(c => `- ${c.name}${c.identity ? `（${c.identity}）` : ''}`).join('\n')}` : '',
+            ].filter(Boolean).join('\n\n');
+            // 首次扫描（还没固定过任何家人）时，让模型先把直系亲属立住，之后一直沿用
+            const seedFamily = type === 'contacts' && fixedContacts.length === 0;
             const briefOf = (ch: CharacterProfile) => (ch.socialProfile?.bio || ch.description || ch.systemPrompt || '')
                 .replace(/\s+/g, ' ').trim().slice(0, 90);
             const rosterInfo = rosterChars.length
@@ -800,7 +819,7 @@ ${layoutHint[layout || 'generic']}`;
                     promptInstruction = `生成 3 个**你（${targetChar.name}）自己**手机聊天软件(Message/Line)里的**对话片段**（你和你自己联系人的对话，第一人称视角，不是用户的社交）。
 
 ${realCharRule}
-
+${contactLedger ? `\n${contactLedger}\n以上是 TA 通讯录里已有的人：优先和他们对话，不要给同一个人换第二个名字，也不要重复已有关系。\n` : ''}
 要求：
 1. **联系人**: 真实角色按上面的设定与关系来；其余可按人设虚构合理的人（学生→辅导员/社团学长；杀手→中间人）。不要用“User”。
 2. **对话感**: 有来有回的对话脚本（3-4句），体现真实的关系。
@@ -809,25 +828,39 @@ ${realCharRule}
 格式JSON数组: [{ "title": "真实角色填原名/虚构填名字", "kind": "real|npc", "linkedName": "若 real 填真实角色原名否则留空", "identity": "机主对 TA 的称呼/关系备注", "affinity": 30, "detail": "对方: 最近怎么样？\\n我: 还活着。\\n对方: 那就好。" }, ...]`;
                     logPrefix = "聊天软件";
                 } else if (type === 'contacts') {
-                    promptInstruction = `扫描并生成**你（${targetChar.name}）自己**手机通讯录里的 4-6 个**联系人**（你自己的社交圈，第一人称，不是用户的人脉；不要对话，只要联系人本身）。
-
+                    const countRule = knownContacts.length >= 6
+                        ? `通讯录已经够满了：已有的必须原样保留，最多再补 1 位新的。`
+                        : `通讯录总共保持 4-6 位：已有的必须原样保留，再补 ${Math.max(1, 4 - knownContacts.length)}-${Math.max(1, 6 - knownContacts.length)} 位新的。`;
+                    const familyRule = seedFamily
+                        ? `\n**首次扫描 · 先把家人立住**：如果你有直系亲属（父母、兄弟姐妹、祖父母等长期家人），优先列 2-3 位，并在条目里加 "family": true；名字要具体（别只写「妈妈」），identity 写清关系（如「母亲」「父亲」「弟弟」）。人设明确没有家人（孤儿、非人、家人已故等）就不要编。\n`
+                        : '';
+                    promptInstruction = `扫描并生成**你（${targetChar.name}）自己**手机通讯录里的**联系人**（你自己的社交圈，第一人称，不是用户的人脉；不要对话，只要联系人本身）。
+${countRule}
+${contactLedger ? `\n${contactLedger}\n` : ''}${familyRule}
 ${realCharRule}
 
 每个联系人给出：姓名、关系备注(identity)、机主对 TA 的好感度(-100~100)、一句机主视角的备注(detail)。真实角色要符合上面的设定与已知关系，别瞎安。
-格式JSON数组: [{ "title": "真实角色填原名/虚构填名字", "kind": "real|npc", "linkedName": "若 real 填真实角色原名否则留空", "identity": "机主对 TA 的称呼/关系，如 学长/前任/彼方网友", "affinity": 20, "detail": "一句备注，比如：在彼方认识的，聊得来；或：欠我一顿饭，最近老已读不回。" }, ...]`;
+格式JSON数组: [{ "title": "真实角色填原名/虚构填名字", "kind": "real|npc", "linkedName": "若 real 填真实角色原名否则留空", "identity": "机主对 TA 的称呼/关系，如 学长/前任/彼方网友", "affinity": 20, "family": false, "detail": "一句备注，比如：在彼方认识的，聊得来；或：欠我一顿饭，最近老已读不回。" }, ...]`;
                     logPrefix = "通讯录";
                 } else if (type === 'call') {
+                    const realNames = rosterChars.map(c => c.name).join('、');
                     promptInstruction = `生成 3 条该角色的近期**通话记录**。
+通话对象要从 TA 的通讯录里挑（名单见下），固定联系人可以正常出现；确有必要才出现名单外的人。
+${contactLedger || '（通讯录为空：按人设合理虚构通话对象）'}
+${realNames ? `神经链接里的真实角色也可以出现：${realNames}` : ''}
+${allowFictional ? '' : '\n**硬约束**：禁止出现通讯录之外的人，名单为空就直接返回 []。'}
     格式JSON数组: [{ "title": "联系人名称", "value": "呼入 (5分钟) / 未接 / 呼出 (30秒)", "detail": "关于下周聚会的事..." }, ...]`;
                     logPrefix = "通话记录";
                 } else if (type === 'order') {
                     promptInstruction = `生成 3 条该角色最近的购物订单。注意 value 字段请填写商品价格(如 ¥129.00)。
     格式JSON数组: [{ "title": "商品名", "detail": "规格/状态/物流", "value": "¥129.00" }, ...]`;
                     logPrefix = "购物APP";
-                } else if (type === 'delivery') {
-                    promptInstruction = `生成 3 条该角色最近的外卖记录。value 字段请填写实付金额(如 ¥38.50)。
-    格式JSON数组: [{ "title": "店名", "detail": "菜品明细", "value": "¥38.50" }, ...]`;
-                    logPrefix = "外卖APP";
+                } else if (type === 'browser') {
+                    promptInstruction = `生成 3-4 条该角色最近的**浏览器历史记录**（TA 手机浏览器里留下的网页和搜索痕迹）。
+title=网页标题或搜过的词，detail=网址、搜索词或这页的内容摘要，value=停留时长(如 12分钟)。
+内容要贴合人设和近况：可能查资料、看教程、刷视频、逛论坛看小说、搜自己的烦心事、偷偷搜某个人的名字……别都写成正经事。
+    格式JSON数组: [{ "title": "网页标题/搜索词", "detail": "网址或内容摘要", "value": "12分钟" }, ...]`;
+                    logPrefix = "浏览器";
                 } else if (type === 'social') {
                     promptInstruction = `生成 2 条该角色的朋友圈/社交媒体动态。
     格式JSON数组: [{ "title": "时间/状态", "detail": "正文内容" }, ...]`;
@@ -851,7 +884,7 @@ ${realCharRule}
                     contacts: '扫描通讯录联系人',
                     call: '生成通话记录',
                     order: '生成购物订单',
-                    delivery: '生成外卖记录',
+                    browser: '生成浏览器历史',
                     social: '生成朋友圈动态',
                 } as Record<string, string>)[type] || '生成手机应用数据';
 
@@ -884,6 +917,13 @@ ${realCharRule}
             // 人际关系：累积本轮甄别出的联系人（chat / contacts 两种生成都会喂这里）
             let contactsAcc: PhoneContact[] = [...(targetChar.phoneState?.contacts || [])];
             const isContactBearing = type === 'chat' || type === 'contacts';
+            let contactsDirty = isContactBearing;
+            // 已固定的家人关系（爸/妈/兄弟姐妹…）：生成结果若又想造一个「妈」，直接丢掉，不建第二个人
+            const fixedRelationKeys = new Set(
+                contactsAcc.filter(c => c.fixed && !isSelfContact(c))
+                    .map(c => relationKeyOf(c.identity || c.name))
+                    .filter((k): k is string => !!k),
+            );
 
             if (Array.isArray(json)) {
                 for (const item of json) {
@@ -913,17 +953,65 @@ ${realCharRule}
                         const realChar = linkedId ? characters.find(c => c.id === linkedId) : undefined;
                         const existingByLink = linkedId ? contactsAcc.find(c => c.linkedCharId === linkedId) : undefined;
                         const contactName = existingByLink?.name || realChar?.name || pureName;
-                        contactsAcc = upsertContact(contactsAcc, {
-                            name: contactName,
-                            identity: item.identity,
-                            kind,
-                            linkedCharId: linkedId,
-                            avatar: linkedId ? realChar?.avatar : undefined,
-                            affinity: typeof item.affinity === 'number' ? item.affinity : undefined,
-                            note: type === 'contacts' ? recordDetail : undefined,
-                            lastInteraction: Date.now(),
-                        });
-                        contactId = contactsAcc.find(c => (linkedId && c.linkedCharId === linkedId) || normName(c.name) === normName(contactName))?.id;
+                        // 同关系去重：通讯录里已有固定的「妈」，就不再收第二个「妈」
+                        const incomingRelation = relationKeyOf(item.identity) || relationKeyOf(pureName);
+                        const sameName = contactsAcc.some(c => normName(c.name) === normName(contactName));
+                        if (incomingRelation && fixedRelationKeys.has(incomingRelation) && !sameName) {
+                            await new Promise(r => setTimeout(r, 10));
+                            continue;
+                        }
+                        // 首次扫描：通讯录里已有同关系的普通联系人（老数据）→ 直接把那位固定下来，不再新造一个
+                        const legacySameRelation = seedFamily && incomingRelation && !sameName
+                            ? contactsAcc.find(c => !c.fixed && !isSelfContact(c) && c.status !== 'deleted' && relationKeyOf(c.identity || c.name) === incomingRelation)
+                            : undefined;
+                        if (legacySameRelation) {
+                            contactsAcc = upsertContact(contactsAcc, { name: legacySameRelation.name, fixed: true, lastInteraction: Date.now() });
+                            fixedRelationKeys.add(incomingRelation!);
+                            contactId = legacySameRelation.id;
+                        } else {
+                            // 首次扫描按人设立住的家人 → 自动固定，之后一直沿用
+                            const autoFix = seedFamily && (item.family === true || !!incomingRelation);
+                            contactsAcc = upsertContact(contactsAcc, {
+                                name: contactName,
+                                identity: item.identity,
+                                kind,
+                                linkedCharId: linkedId,
+                                avatar: linkedId ? realChar?.avatar : undefined,
+                                affinity: typeof item.affinity === 'number' ? item.affinity : undefined,
+                                note: type === 'contacts' ? recordDetail : undefined,
+                                lastInteraction: Date.now(),
+                                fixed: autoFix || undefined,
+                            });
+                            if (autoFix && incomingRelation) fixedRelationKeys.add(incomingRelation);
+                            contactId = contactsAcc.find(c => (linkedId && c.linkedCharId === linkedId) || normName(c.name) === normName(contactName))?.id;
+                        }
+                    }
+
+                    // 通话记录：把通话对象绑回通讯录里的同一个人；名单外的人按虚构规则补进通讯录，保持三边一套人
+                    if (type === 'call') {
+                        const callName = recordTitle.replace(/[（(].*?[）)]/g, '').trim() || recordTitle;
+                        const found = matchPhoneContact(callName, contactsAcc);
+                        if (found) {
+                            contactId = found.id;
+                        } else {
+                            // 不在通讯录里：先看是不是神经链接里的真实角色，再按虚构开关决定要不要收
+                            const realLinkedId = matchRealChar(callName, roster);
+                            const realChar = realLinkedId ? characters.find(c => c.id === realLinkedId) : undefined;
+                            if (realLinkedId) {
+                                contactsAcc = upsertContact(contactsAcc, {
+                                    name: realChar?.name || callName, kind: 'real', linkedCharId: realLinkedId,
+                                    avatar: realChar?.avatar, affinity: 0, status: 'friend', lastInteraction: Date.now(),
+                                });
+                            } else if (allowFictional) {
+                                contactsAcc = upsertContact(contactsAcc, { name: callName, kind: 'npc', affinity: 0, status: 'friend', lastInteraction: Date.now() });
+                            } else {
+                                await new Promise(r => setTimeout(r, 10));
+                                continue;
+                            }
+                            const createdName = realChar?.name || callName;
+                            contactId = contactsAcc.find(c => (realLinkedId && c.linkedCharId === realLinkedId) || normName(c.name) === normName(createdName))?.id;
+                            contactsDirty = true;
+                        }
                     }
 
                     // contacts 模式只建联系人，不落聊天卡片/记录
@@ -949,7 +1037,7 @@ ${realCharRule}
             // Phone records and their chat cards commit together, even after this page unmounts.
             await DB.savePhoneGeneration(targetChar.id, {
                 records: newRecordsToAdd,
-                ...(isContactBearing ? { contacts: contactsAcc, baseContacts: targetChar.phoneState?.contacts || [] } : {}),
+                ...(contactsDirty ? { contacts: contactsAcc, baseContacts: targetChar.phoneState?.contacts || [] } : {}),
             }, logPrefix);
 
             if (type === 'contacts') {
@@ -1482,7 +1570,9 @@ ${olderText}
     };
 
     const handleSetContactStatus = (contact: PhoneContact, status: PhoneContact['status']) => {
-        mutateContacts(cs => cs.map(c => c.id === contact.id ? { ...c, status } : c));
+        // 删好友/拉黑会顺带取消固定：关系都断了，就别再当成长期关系沿用
+        const dropFixed = status !== 'friend';
+        mutateContacts(cs => cs.map(c => c.id === contact.id ? { ...c, status, ...(dropFixed ? { fixed: undefined } : {}) } : c));
         // 用户手动删/拉黑 → 落一张可解析的「关系变动」卡片：聊天里渲染成卡片，
         // content 又带进角色上下文，让 TA 察觉是用户干的。
         if (targetChar && (status === 'deleted' || status === 'blocked')) {
@@ -1530,6 +1620,15 @@ ${olderText}
         } : c));
         setEditingIdentity(false);
         addToast(identity ? '备注名已保存' : '已恢复显示真名', 'success');
+    };
+
+    // 固定联系人：父母、家人这类长期关系。固定后扫描不再改写名字/关系/备注，也不会再造一个同关系的人。
+    const handleToggleFixed = (contact: PhoneContact) => {
+        const next = !contact.fixed;
+        mutateContacts(cs => cs.map(c => c.id === contact.id ? { ...c, fixed: next || undefined } : c));
+        setSelectedContact(prev => (prev && prev.id === contact.id ? { ...prev, fixed: next || undefined } : prev));
+        addToast(next ? '已固定 · 扫描不会再改动 TA' : '已取消固定', 'success');
+        trackEvent('固定联系人', { action: next ? 'pin' : 'unpin' });
     };
 
     // 用 TA 的号给自己发消息：立刻以机主的身份落进私聊，并记进 TA 手机里这段对话。
@@ -1754,11 +1853,11 @@ ${olderText}
         } else if (!name) {
             addToast('请填写联系人名字', 'error'); return;
         }
-        mutateContacts(cs => upsertContact(cs, { name, kind: ncKind, linkedCharId, affinity: 0, status: 'friend' }));
+        mutateContacts(cs => upsertContact(cs, { name, kind: ncKind, linkedCharId, affinity: 0, status: 'friend', fixed: ncFixed || undefined }));
         setShowContactModal(false);
-        setNcName(''); setNcKind('npc'); setNcLinkedId('');
+        setNcName(''); setNcKind('npc'); setNcLinkedId(''); setNcFixed(false);
         addToast('已添加联系人', 'success');
-        trackEvent('手动添加一位联系人', { contactKind: ncKind });
+        trackEvent('手动添加一位联系人', { contactKind: ncKind, fixed: ncFixed ? 'yes' : 'no' });
     };
 
     // 给某个机主侧落一段真实对话：更新好感/状态 + 写 chat 记录 + （机主开了同步才）镜像进私聊 + 自动加删友播报
@@ -1881,16 +1980,19 @@ ${olderText}
     };
 
     // 与虚构 NPC 的对话（机主脑补，单 LLM，纯虚构、不镜像）
-    const handleNpcConversation = async (contact: PhoneContact) => {
+    // topic 留空＝自由发挥（原逻辑）；填了话题就让这段对话围绕话题展开
+    const handleNpcConversation = async (contact: PhoneContact, topic?: string) => {
         if (!targetChar || !effectiveApiConfig.apiKey) { addToast('请先配置 API', 'error'); return; }
+        const topicText = (topic || '').trim().slice(0, 200);
         setIsLoading(true);
-        trackEvent('生成一段与联系人的对话', { contactKind: 'npc' });
+        trackEvent('生成一段与联系人的对话', { contactKind: 'npc', topic: topicText ? 'custom' : 'free' });
         try {
             const existing = (targetChar.phoneState?.records || []).find(r => r.type === 'chat' && (r.contactId === contact.id || normName(r.title) === normName(contact.name)));
             const { detail, learnedNew } = await runNpcConversation({
                 host: targetChar, user: userProfile, api: effectiveApiConfig as any,
                 npcName: contact.name, identity: contact.identity, note: contact.note,
                 learned: contact.learned, rounds: 4, existingDetail: existing?.detail,
+                topic: topicText || undefined,
             });
             if (!detail.trim()) { addToast('对方没有回应', 'error'); return; }
             const now = Date.now();
@@ -1918,6 +2020,7 @@ ${olderText}
                 return { phoneState: { ...cur.phoneState, records: next, ...(contactsNext ? { contacts: contactsNext } : {}) } };
             });
             addToast(pushToChat ? '偷看到一段对话 · 已同步私聊' : '偷看到一段对话', 'success');
+            setNpcTopic('');
         } catch (e) {
             console.error(e);
             addToast('对话生成失败', 'error');
@@ -2110,7 +2213,7 @@ ${olderText}
     const allSorted = [...records].sort((a, b) => b.timestamp - a.timestamp);
     const chatRecords = records.filter(r => r.type === 'chat');
     const orderRecords = records.filter(r => r.type === 'order');
-    const deliveryRecords = records.filter(r => r.type === 'delivery');
+    const browserRecords = records.filter(r => r.type === 'browser');
     const socialRecords = records.filter(r => r.type === 'social');
     const simLogCount = targetChar?.phoneState?.simLogs?.length || 0;
     const sendToChat = targetChar?.phoneState?.sendToChat !== false; // 默认开
@@ -2122,6 +2225,7 @@ ${olderText}
             case 'chat': return '聊天';
             case 'order': return '淘宝';
             case 'delivery': return '外卖';
+            case 'browser': return '浏览器';
             case 'social': return '朋友圈';
             case 'call': return '通话';
             default: return customApps.find(a => a.id === type)?.name || 'App';
@@ -2160,13 +2264,13 @@ ${olderText}
         return '刚刚在线';
     })();
 
-    const foodSub = deliveryRecords.length
+    const browserSub = browserRecords.length
         ? (() => {
-            const t = Math.max(...deliveryRecords.map(r => r.timestamp));
+            const t = Math.max(...browserRecords.map(r => r.timestamp));
             const days = Math.floor((Date.now() - t) / 86400000);
-            return days <= 0 ? '今天下过单' : `${days} 天前下过单`;
+            return days <= 0 ? '今天刷过网页' : `${days} 天前刷过网页`;
         })()
-        : '还没有外卖订单';
+        : '还没有浏览记录';
 
     const momentsSub = socialRecords.length ? `${socialRecords.length} 条动态` : '还没有动态';
     const taobaoSub = orderRecords.length ? `${orderRecords.length} 笔订单` : '还没有订单';
@@ -2175,20 +2279,9 @@ ${olderText}
     const contactsSub = contactCount ? `${contactCount} 位联系人` : '轻触扫描通讯录';
     const aiSub = aiSessions.length ? `${aiSessions.length} 段对话 · TA 的小手机` : '轻触偷看';
 
-    // pseudo screen-time + weather (decorative, deterministic per char)
+    // pseudo weather (decorative, deterministic per char)
     const seed = charName.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
     const temp = 16 + (seed % 14);
-    const screenMin = 64 + records.length * 11 + (seed % 40);
-    const stH = Math.floor(screenMin / 60);
-    const stM = screenMin % 60;
-    const ringP = Math.min(0.94, screenMin / 360);
-    const RING_C = 2 * Math.PI * 42;
-
-    const activity = (() => {
-        const items = allSorted.slice(0, 4).reverse().map(r => ({ t: r.timestamp, label: `打开${appLabel(r.type)}` }));
-        if (lastTs) items.push({ t: Date.now(), label: '锁屏' });
-        return items;
-    })();
 
     const now = new Date();
     const clockNow = now.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -2199,9 +2292,15 @@ ${olderText}
     // ============================================================
     //  SUB-APPS
     // ============================================================
-    // 找出某条聊天记录对应的联系人（用于复用真人头像）
-    const contactOfRecord = (r: PhoneEvidence): PhoneContact | undefined =>
-        contacts.find(c => (r.contactId && c.id === r.contactId) || normName(c.name) === normName(r.title));
+    // 找出某条记录对应的联系人（复用真人头像）：有 contactId 直接用；
+    // 老记录（通话/聊天只存了人名）按名字、关系备注、固定联系人的亲属槽位只读匹配，不写库。
+    const contactOfRecord = (r: PhoneEvidence): PhoneContact | undefined => {
+        if (r.contactId) {
+            const byId = contacts.find(c => c.id === r.contactId);
+            if (byId) return byId;
+        }
+        return matchPhoneContact(r.title, contacts);
+    };
 
     const renderChatList = () => {
         const accent = '#8b9cff';
@@ -2335,16 +2434,19 @@ ${olderText}
         const customApp = customApps.find(app => app.id === r.type);
         const layout = customApp?.layout || 'generic';
         const isCall = r.type === 'call';
+        const isBrowser = r.type === 'browser';
         const isCommerce = r.type === 'order' || r.type === 'delivery' || layout === 'shop';
         const isSocial = r.type === 'social' || layout === 'feed';
         const isNovel = layout === 'novel';
-        const accent = customApp?.color || (isCall ? '#4ade80' : r.type === 'order' ? '#ff7a45' : r.type === 'delivery' ? '#fbbf24' : isSocial ? '#c084fc' : '#8b9cff');
+        const accent = customApp?.color || (isCall ? '#4ade80' : r.type === 'order' ? '#ff7a45' : r.type === 'delivery' ? '#fbbf24' : isBrowser ? '#60a5fa' : isSocial ? '#c084fc' : '#8b9cff');
         const title = customApp?.name || appLabel(r.type);
         const dateText = new Date(r.timestamp).toLocaleString('zh-CN', {
             year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit',
         });
         const isMissed = isCall && (r.value?.includes('未接') || r.value?.includes('Missed'));
         const isOutgoing = isCall && (r.value?.includes('呼出') || r.value?.includes('Outgoing'));
+        const callPerson = isCall ? contactOfRecord(r) : undefined;
+        const callAvatar = callPerson ? contactAvatar(callPerson) : undefined;
         const callDirection = isMissed ? '未接来电' : isOutgoing ? '呼出' : '呼入';
         const callDuration = r.value?.match(/\((.*?)\)/)?.[1] || (isMissed ? '—' : '未记录');
         const detailIcon = customApp
@@ -2352,7 +2454,8 @@ ${olderText}
             : isCall ? <Phone size={20} weight="fill" />
                 : r.type === 'order' ? <ShoppingBag size={20} weight="fill" />
                     : r.type === 'delivery' ? <Hamburger size={20} weight="fill" />
-                        : <ImagesSquare size={20} weight="fill" />;
+                        : isBrowser ? <Globe size={20} weight="fill" />
+                            : <ImagesSquare size={20} weight="fill" />;
 
         return (
             <SubAppShell>
@@ -2382,20 +2485,24 @@ ${olderText}
                     ) : (
                         <article>
                             <div className="flex items-start gap-4 pb-6 border-b border-white/[0.07]">
-                                <div className="w-16 h-16 rounded-2xl flex items-center justify-center shrink-0 text-2xl"
-                                    style={{ color: accent, background: 'linear-gradient(135deg, ' + accent + '33, ' + accent + '0d)' }}>
-                                    {customApp ? customApp.icon : isCall ? <Phone size={27} weight="fill" /> : <Package size={28} weight="light" />}
-                                </div>
+                                {callAvatar ? (
+                                    <TokenImg value={callAvatar} alt="" className="w-16 h-16 rounded-2xl object-cover shrink-0" />
+                                ) : (
+                                    <div className="w-16 h-16 rounded-2xl flex items-center justify-center shrink-0 text-2xl"
+                                        style={{ color: accent, background: 'linear-gradient(135deg, ' + accent + '33, ' + accent + '0d)' }}>
+                                        {customApp ? customApp.icon : isCall ? <Phone size={27} weight="fill" /> : isBrowser ? <Globe size={27} weight="fill" /> : <Package size={28} weight="light" />}
+                                    </div>
+                                )}
                                 <div className="min-w-0 flex-1 pt-0.5">
-                                    <div className="text-[18px] leading-7 font-semibold text-white/95 break-words" style={isNovel ? { fontFamily: "'Shippori Mincho','Noto Sans SC',serif" } : undefined}>{r.title}</div>
-                                    <div className="text-[11px] text-white/35 mt-1.5">{isCall ? callDirection : isCommerce ? '订单记录' : isNovel ? '阅读记录' : '内容记录'}</div>
+                                    <div className="text-[18px] leading-7 font-semibold text-white/95 break-words" style={isNovel ? { fontFamily: "'Shippori Mincho','Noto Sans SC',serif" } : undefined}>{callPerson ? contactDisplayName(callPerson) : r.title}</div>
+                                    <div className="text-[11px] text-white/35 mt-1.5">{isCall ? callDirection : isBrowser ? '浏览记录' : isCommerce ? '订单记录' : isNovel ? '阅读记录' : '内容记录'}</div>
                                     {r.value && <div className="text-[18px] font-bold mt-2" style={{ color: accent }}>{r.value}</div>}
                                 </div>
                             </div>
 
                             <section className="py-6 border-b border-white/[0.07]">
                                 <div className="text-[10px] tracking-[0.22em] uppercase mb-3" style={{ color: accent }}>
-                                    {isCall ? '通话备注' : isCommerce ? '完整订单信息' : isNovel ? '完整正文' : '完整内容'}
+                                    {isCall ? '通话备注' : isBrowser ? '网页摘要' : isCommerce ? '完整订单信息' : isNovel ? '完整正文' : '完整内容'}
                                 </div>
                                 <div className="text-[14px] leading-7 text-white/75 whitespace-pre-wrap break-words" style={isNovel ? { fontFamily: "'Shippori Mincho','Noto Sans SC',serif" } : undefined}>
                                     {r.detail || '没有留下更多内容。'}
@@ -2458,15 +2565,21 @@ ${olderText}
                         const isMissed = r.value?.includes('未接') || r.value?.includes('Missed');
                         const isOutgoing = r.value?.includes('呼出') || r.value?.includes('Outgoing');
                         const c = isMissed ? '#fb7185' : accent;
+                        const person = contactOfRecord(r);
+                        const personAvatar = person ? contactAvatar(person) : undefined;
                         return (
                             <div key={r.id} {...evidenceEntryProps(r, 'call')}
                                 className="group relative flex items-center gap-3.5 rounded-2xl p-3.5 pr-8 bg-white/[0.035] border border-white/[0.06] animate-fade-in cursor-pointer active:scale-[0.99] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60">
-                                <div className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
-                                    style={{ background: `${c}1f`, color: c }}>
-                                    <Phone size={19} weight="fill" />
-                                </div>
+                                {personAvatar ? (
+                                    <TokenImg value={personAvatar} alt="" className="w-11 h-11 rounded-2xl object-cover shrink-0" />
+                                ) : (
+                                    <div className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+                                        style={{ background: `${c}1f`, color: c }}>
+                                        <Phone size={19} weight="fill" />
+                                    </div>
+                                )}
                                 <div className="flex-1 min-w-0">
-                                    <div className="font-semibold text-[13.5px] truncate" style={{ color: isMissed ? '#fb7185' : 'rgba(255,255,255,0.95)' }}>{r.title}</div>
+                                    <div className="font-semibold text-[13.5px] truncate" style={{ color: isMissed ? '#fb7185' : 'rgba(255,255,255,0.95)' }}>{person ? contactDisplayName(person) : r.title}</div>
                                     <div className="text-[10.5px] text-white/40 flex items-center gap-1.5 mt-0.5">
                                         <span>{isMissed ? '未接来电' : (isOutgoing ? '呼出' : '呼入')}</span>
                                         {r.value && !isMissed && <span>· {r.value.replace(/.*?\((.*?)\).*/, '$1')}</span>}
@@ -2528,37 +2641,38 @@ ${olderText}
         );
     };
 
-    const renderFood = () => {
-        const accent = '#fbbf24';
-        const list = records.filter(r => r.type === 'delivery').sort((a, b) => b.timestamp - a.timestamp);
+    const renderBrowser = () => {
+        const accent = '#60a5fa';
+        const list = records.filter(r => r.type === 'browser').sort((a, b) => b.timestamp - a.timestamp);
         return (
             <SubAppShell>
-                <TermHeader title="外卖" sub="最近订单" accent={accent} onBack={() => setActiveAppId('home')}
-                    right={<Hamburger size={20} weight="fill" style={{ color: accent }} />} />
+                <TermHeader title="浏览器" sub="浏览记录" accent={accent} onBack={() => setActiveAppId('home')}
+                    right={<Globe size={20} weight="fill" style={{ color: accent }} />} />
                 <div className="flex-1 overflow-y-auto px-4 pt-2 no-scrollbar pb-28 overscroll-contain space-y-3">
-                    {list.length === 0 && <EmptyState text="还没有外卖记录" />}
+                    {list.length === 0 && <EmptyState text="还没有浏览记录" />}
                     {list.map(r => (
-                        <div key={r.id} {...evidenceEntryProps(r, 'waimai')}
-                            className="group relative rounded-2xl p-3.5 pr-8 bg-white/[0.035] border border-white/[0.06] animate-slide-up cursor-pointer active:scale-[0.99] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60">
+                        <div key={r.id} {...evidenceEntryProps(r, 'browser')}
+                            className="group relative rounded-2xl p-3.5 pr-8 bg-white/[0.035] border border-white/[0.06] animate-slide-up cursor-pointer active:scale-[0.99] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60">
                             <div className="flex items-center gap-3">
                                 <div className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
                                     style={{ background: `linear-gradient(135deg, ${accent}33, ${accent}0d)` }}>
-                                    <Storefront size={20} weight="fill" style={{ color: accent }} />
+                                    <Globe size={20} weight="fill" style={{ color: accent }} />
                                 </div>
                                 <div className="flex-1 min-w-0">
                                     <div className="text-[13.5px] font-semibold text-white/95 truncate">{r.title}</div>
-                                    <div className="text-[10px] text-white/35 mt-0.5">{fmtClock(r.timestamp)} · 已送达</div>
+                                    <div className="text-[10px] text-white/35 mt-0.5 truncate">
+                                        {fmtClock(r.timestamp)}{r.value ? ` · 停留 ${r.value}` : ''}
+                                    </div>
                                 </div>
-                                {r.value && <span className="text-[14px] font-bold shrink-0" style={{ color: accent }}>{r.value}</span>}
                             </div>
-                            <div className="text-[11.5px] text-white/50 mt-2.5 leading-relaxed pl-1 border-l-2" style={{ borderColor: `${accent}55` }}>
+                            <div className="text-[11.5px] text-white/50 mt-2.5 leading-relaxed pl-1 border-l-2 break-all" style={{ borderColor: `${accent}55` }}>
                                 <span className="pl-2">{r.detail}</span>
                             </div>
                             <DelBtn onDelete={() => confirmDeleteRecord(r)} />
                         </div>
                     ))}
                 </div>
-                <RefreshFab onClick={() => handleGenerate('delivery')} label="刷新外卖" accent={accent} loading={isLoading} />
+                <RefreshFab onClick={() => handleGenerate('browser')} label="刷新记录" accent={accent} loading={isLoading} />
             </SubAppShell>
         );
     };
@@ -2708,6 +2822,7 @@ ${olderText}
                                     <div className="flex items-center gap-2">
                                         <span className="font-semibold text-[13.5px] text-white/95 truncate">{contactDisplayName(c)}</span>
                                         <span className="flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded-full shrink-0" style={{ color: badge.color, background: `${badge.color}1f` }}>{badge.icon}{badge.label}</span>
+                                        {c.fixed && <span className="text-[9px] px-1.5 py-0.5 rounded-full shrink-0" style={{ color: '#fbbf24', background: '#fbbf241f' }}>固定</span>}
                                         {c.status === 'deleted' && <span className="text-[9px] text-rose-300/80 shrink-0">已删</span>}
                                         {c.status === 'blocked' && <span className="text-[9px] text-rose-300/80 shrink-0">已拉黑</span>}
                                     </div>
@@ -3107,7 +3222,7 @@ ${olderText}
                     {parsed.length === 0 && !isLoading && (
                         <div className="flex flex-col items-center justify-center h-full gap-2.5 text-white/30">
                             <ChatCircleDots size={42} weight="light" />
-                            <span className="text-[12px] tracking-wide">{isSelf ? '还没用 TA 的号发过消息' : isReal ? '还没聊过 · 在下面发起对话' : '还没偷看过 · 下面偷看一段'}</span>
+                            <span className="text-[12px] tracking-wide">{isSelf ? '还没用 TA 的号发过消息' : isReal ? '还没聊过 · 在下面发起对话' : '还没偷看过 · 输入话题或直接生成'}</span>
                         </div>
                     )}
                     {hidden > 0 && (
@@ -3187,10 +3302,19 @@ ${olderText}
                             <PaperPlaneTilt size={16} weight="fill" /> {rec ? '继续真实对话（双方同步）' : '发起真实对话（A 发 B 回）'}
                         </button>
                     ) : (
-                        <button onClick={() => handleNpcConversation(c)} disabled={isLoading}
-                            className="w-full py-3 rounded-2xl text-[13px] font-semibold text-white/90 bg-white/[0.06] border border-white/[0.08] active:scale-[0.99] transition flex items-center justify-center gap-2">
-                            <ChatCircleDots size={16} weight="fill" /> {rec ? '偷看后续对话' : '偷看对话'}
-                        </button>
+                        <div className="flex items-end gap-2">
+                            <input value={npcTopic} onChange={e => setNpcTopic(e.target.value)}
+                                onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void handleNpcConversation(c, npcTopic); } }}
+                                placeholder={rec ? '想让他们接着聊什么？（留空自由发挥）' : '想让他们聊什么？（留空自由发挥）'}
+                                className="flex-1 min-w-0 rounded-2xl px-3.5 py-2.5 text-[13px] bg-white/[0.06] text-white/90 border border-white/[0.08] focus:outline-none" />
+                            <button onClick={() => handleNpcConversation(c, npcTopic)} disabled={isLoading} aria-label={rec ? '生成后续对话' : '生成对话'}
+                                className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 disabled:opacity-30 active:scale-90 transition"
+                                style={{ background: accent, color: '#fff' }}>
+                                {isLoading
+                                    ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                    : <Sparkle size={17} weight="fill" />}
+                            </button>
+                        </div>
                     )}
                 </div>
 
@@ -3222,6 +3346,18 @@ ${olderText}
                                         aria-label="好感度" className="flex-1 h-2 cursor-pointer bg-transparent" style={{ accentColor: affColor(aff) }} />
                                     <span className="text-[12px] font-bold tabular-nums shrink-0 w-9 text-right" style={{ color: affColor(aff) }}>{aff > 0 ? '+' : ''}{aff}</span>
                                 </div>
+                            </div>
+
+                            {/* 固定联系人：父母/家人这类长期关系，扫描不再改写 */}
+                            <div className="rounded-2xl p-4 bg-white/[0.04] border border-white/[0.06]">
+                                <div className="flex items-center gap-2.5">
+                                    <span className="text-[11px] text-white/55 flex-1">{c.fixed ? '固定联系人 · 长期关系' : '设为固定联系人'}</span>
+                                    <button onClick={() => handleToggleFixed(c)} aria-label="切换固定联系人"
+                                        className="relative w-9 h-5 rounded-full transition shrink-0" style={{ background: c.fixed ? accent : 'rgba(255,255,255,0.15)' }}>
+                                        <span className="absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all" style={{ left: c.fixed ? '18px' : '2px' }} />
+                                    </button>
+                                </div>
+                                <p className="text-[9.5px] text-white/30 leading-relaxed mt-1.5">固定后名字、关系、备注不再被扫描覆盖，也不会再生成同关系的第二个人。删好友/拉黑会自动取消固定。</p>
                             </div>
 
                             {/* 真人联系人列表里显示的备注名 / 关系（可人工锁定，后续扫描不覆盖） */}
@@ -3325,13 +3461,13 @@ ${olderText}
                                 )}
                                 {c.status === 'friend' && (
                                     <button onClick={() => { closeProfile(); askConfirm({
-                                        title: `删除好友「${c.name}」？`, desc: `${targetChar.name} 会察觉是你在偷看 TA 手机时删的。`,
+                                        title: `删除好友「${c.name}」？`, desc: `${targetChar.name} 会察觉是你在偷看 TA 手机时删的。${c.fixed ? '这是固定联系人，删除后会自动取消固定。' : ''}`,
                                         confirmLabel: '删好友', danger: true, onConfirm: () => handleSetContactStatus(c, 'deleted'),
                                     }); }} className="flex-1 py-2.5 rounded-xl text-[12px] font-semibold text-rose-200 bg-rose-400/15 border border-rose-400/20 active:scale-[0.99] transition flex items-center justify-center gap-1.5"><Trash size={14} weight="bold" /> 删好友</button>
                                 )}
                                 {c.status !== 'blocked' && (
                                     <button onClick={() => { closeProfile(); askConfirm({
-                                        title: `拉黑「${c.name}」？`, desc: `${targetChar.name} 会察觉是你在偷看 TA 手机时拉黑的。`,
+                                        title: `拉黑「${c.name}」？`, desc: `${targetChar.name} 会察觉是你在偷看 TA 手机时拉黑的。${c.fixed ? '这是固定联系人，拉黑后会自动取消固定。' : ''}`,
                                         confirmLabel: '拉黑', danger: true, onConfirm: () => handleSetContactStatus(c, 'blocked'),
                                     }); }} className="flex-1 py-2.5 rounded-xl text-[12px] font-semibold text-white/60 bg-white/[0.05] border border-white/[0.08] active:scale-[0.99] transition flex items-center justify-center gap-1.5"><Prohibit size={14} weight="bold" /> 拉黑</button>
                                 )}
@@ -3523,8 +3659,8 @@ ${olderText}
                     onClick={() => { setActiveAppId('contacts'); trackEvent('打开查手机子应用', { subApp: 'contacts' }); }} />
                 <HomeCard icon={<ImagesSquare size={24} weight="light" />} label="朋友圈" sub={momentsSub} accent="#c084fc"
                     onClick={() => { setActiveAppId('social'); trackEvent('打开查手机子应用', { subApp: 'social' }); }} />
-                <HomeCard icon={<Hamburger size={24} weight="light" />} label="外卖" sub={foodSub} accent="#fbbf24"
-                    onClick={() => { setActiveAppId('waimai'); trackEvent('打开查手机子应用', { subApp: 'waimai' }); }} />
+                <HomeCard icon={<Globe size={24} weight="light" />} label="浏览器" sub={browserSub} accent="#60a5fa"
+                    onClick={() => { setActiveAppId('browser'); trackEvent('打开查手机子应用', { subApp: 'browser' }); }} />
                 <HomeCard icon={<ShoppingBag size={24} weight="light" />} label="淘宝" sub={taobaoSub} accent="#ff7a45"
                     onClick={() => { setActiveAppId('taobao'); trackEvent('打开查手机子应用', { subApp: 'taobao' }); }} />
             </div>
@@ -3560,43 +3696,6 @@ ${olderText}
                         <span className="text-[11px] tracking-[0.25em] uppercase text-white/50">我的 App · {customApps.length}</span>
                     </button>
                 )}
-            </div>
-
-            {/* Today's activity */}
-            <div className="rounded-[22px] p-4 border border-white/[0.07] bg-white/[0.025] backdrop-blur-xl mb-6">
-                <div className="flex items-center justify-between mb-3.5">
-                    <span className="text-[10px] tracking-[0.25em] uppercase text-white/45">今日活动</span>
-                    <span className="text-[10px] text-white/35 flex items-center gap-0.5">更多 <CaretRight size={10} weight="bold" /></span>
-                </div>
-                <div className="flex gap-4">
-                    <div className="flex-1 min-w-0 space-y-2.5">
-                        {activity.length === 0 && <div className="text-[11px] text-white/30">尚无活动记录</div>}
-                        {activity.map((a, i) => (
-                            <div key={i} className="flex items-center gap-3">
-                                <div className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: i === activity.length - 1 ? '#c084fc' : 'rgba(255,255,255,0.3)' }} />
-                                <span className="text-[11px] text-white/45 tabular-nums w-[58px] shrink-0">{fmtClock(a.t)}</span>
-                                <span className="text-[12px] text-white/75 truncate">{a.label}</span>
-                            </div>
-                        ))}
-                    </div>
-                    <div className="relative w-24 h-24 shrink-0 flex items-center justify-center">
-                        <svg viewBox="0 0 100 100" className="w-24 h-24 -rotate-90">
-                            <circle cx="50" cy="50" r="42" stroke="rgba(255,255,255,0.08)" strokeWidth="3" fill="none" />
-                            <circle cx="50" cy="50" r="42" stroke="url(#stRing)" strokeWidth="3" fill="none" strokeLinecap="round"
-                                strokeDasharray={RING_C} strokeDashoffset={RING_C * (1 - ringP)} />
-                            <defs>
-                                <linearGradient id="stRing" x1="0" y1="0" x2="1" y2="1">
-                                    <stop offset="0%" stopColor="#c084fc" />
-                                    <stop offset="100%" stopColor="#8b9cff" />
-                                </linearGradient>
-                            </defs>
-                        </svg>
-                        <div className="absolute inset-0 flex flex-col items-center justify-center">
-                            <span className="text-[8px] tracking-[0.15em] uppercase text-white/40">屏幕时间</span>
-                            <span className="text-[14px] font-light text-white tabular-nums">{stH}h {stM}m</span>
-                        </div>
-                    </div>
-                </div>
             </div>
 
             {/* Last seen */}
@@ -3830,7 +3929,7 @@ ${olderText}
                     {activeAppId === 'contact_detail' && renderContactDetail()}
                     {activeAppId === 'call' && renderCallList()}
                     {activeAppId === 'taobao' && renderShop()}
-                    {activeAppId === 'waimai' && renderFood()}
+                    {activeAppId === 'browser' && renderBrowser()}
                     {activeAppId === 'social' && renderMoments()}
                     {activeAppId === 'aiagent' && renderAiAgent()}
                     {activeAppId === 'ai_session' && renderAiSession()}
@@ -4123,6 +4222,11 @@ ${olderText}
                         ) : (
                             <input value={ncName} onChange={e => setNcName(e.target.value)} placeholder="联系人名字（虚构）" className="w-full px-3 py-2 bg-white/[0.05] border border-white/10 rounded-lg text-sm text-white placeholder:text-white/30 focus:outline-none focus:border-pink-400/60" />
                         )}
+                        <button type="button" onClick={() => setNcFixed(v => !v)}
+                            className="w-full flex items-center gap-2 rounded-xl px-3 py-2.5 border border-white/10 bg-white/[0.03] active:scale-[0.99] transition">
+                            <span className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 text-[10px] font-bold transition ${ncFixed ? 'bg-pink-500 border-pink-500 text-white' : 'border-white/30 text-transparent'}`}>✓</span>
+                            <span className="text-[11.5px] text-white/65">固定联系人（家人等长期关系）</span>
+                        </button>
                         <div className="flex gap-2.5 pt-1">
                             <button onClick={() => setShowContactModal(false)} className="flex-1 py-3 rounded-2xl bg-white/[0.06] border border-white/10 text-white/70 font-semibold active:scale-95 transition-transform">取消</button>
                             <button onClick={handleCreateContact} className="flex-1 py-3 rounded-2xl bg-pink-500 text-white font-bold active:scale-95 transition-transform">添加</button>

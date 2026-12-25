@@ -75,3 +75,12 @@ it('preserves concurrent contact edits, topic boxes and unrelated contacts', () 
     expect(result.contacts).toEqual(liveContacts);
     expect(result.records).toHaveLength(1);
 });
+
+it('keeps a fixed contact name/identity/note when a scan tries to overwrite them', () => {
+    const baseContacts = upsertContact([], { name: '妈妈', identity: '母亲', note: '每周日打电话', fixed: true, affinity: 60 });
+    const contacts = baseContacts.map(contact => ({ ...contact, identity: '老妈', note: '搬走了', affinity: 10 }));
+    const result = mergePhoneGeneration({ records: [], contacts: baseContacts }, { records: [], contacts, baseContacts });
+    expect(result.contacts![0]).toMatchObject({
+        name: '妈妈', identity: '母亲', note: '每周日打电话', affinity: 10, fixed: true,
+    });
+});

@@ -1170,7 +1170,8 @@ export interface PhoneCustomApp {
 
 export interface PhoneEvidence {
     id: string;
-    type: 'chat' | 'order' | 'social' | 'delivery' | string;
+    /** 记录类型；delivery 为旧版「外卖」，现在由 browser（浏览器历史）取代，仅保留兼容旧数据 */
+    type: 'chat' | 'order' | 'social' | 'delivery' | 'browser' | string;
     title: string;
     detail: string;
     timestamp: number;
@@ -1234,6 +1235,12 @@ export interface PhoneContact {
      * 用户在这里以机主的身份给自己发消息。
      */
     isSelf?: boolean;
+    /**
+     * 固定联系人：父母、家人这类长期不变的关系。
+     * 扫描/生成时当作既定事实沿用——名字、关系、备注不被覆盖，也不会再编出同关系的第二个人。
+     * 删好友/拉黑时自动取消固定。
+     */
+    fixed?: boolean;
 }
 
 /**

@@ -34,6 +34,14 @@ export function mergePhoneGeneration(current: CharacterProfile['phoneState'], ge
         // A handwritten note is never replaced by generated text.
         if (latest.note) merged.note = latest.note;
         if (latest.identityManual) merged.identity = latest.identity;
+        // 固定联系人（父母/家人）的名字、关系、备注一律以当前数据为准，生成结果只能更新好感等。
+        if (latest.fixed) {
+            merged.name = latest.name;
+            merged.identity = latest.identity;
+            merged.identityManual = latest.identityManual;
+            merged.note = latest.note;
+            merged.fixed = true;
+        }
         contacts[index] = merged;
     }
     const ids = new Set((current?.records || []).map(record => record.id));

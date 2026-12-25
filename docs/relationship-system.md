@@ -10,7 +10,7 @@
 
 ## 生成保存
 
-外卖、购物、自定义 App 等单次生成，以及联系人扫描，统一使用 `DB.savePhoneGeneration`。基于数据库中的最新角色合并本次增量，将手机记录和对应私聊卡片放在同一事务中提交；提交成功后通过 `phone-generation-committed` 同步 OS 内存，再提示成功。离开查手机页面不取消保存，结果始终归属于发起生成的角色。角色已删除时拒绝保存；失败全部回滚，避免聊天已有新卡片但手机仍是旧记录。`sendToChat` 以提交时的设置为准；联系人备注、话题盒和生成期间新增的记录不能被旧快照覆盖。回归见 `utils/phoneGeneration.test.ts`。
+浏览器历史、购物、自定义 App 等单次生成，以及联系人扫描，统一使用 `DB.savePhoneGeneration`。基于数据库中的最新角色合并本次增量，将手机记录和对应私聊卡片放在同一事务中提交；提交成功后通过 `phone-generation-committed` 同步 OS 内存，再提示成功。离开查手机页面不取消保存，结果始终归属于发起生成的角色。角色已删除时拒绝保存；失败全部回滚，避免聊天已有新卡片但手机仍是旧记录。`sendToChat` 以提交时的设置为准；联系人备注、话题盒和生成期间新增的记录不能被旧快照覆盖。回归见 `utils/phoneGeneration.test.ts`。
 
 ## 删除私聊卡片后的补同步
 
@@ -31,10 +31,32 @@
   - `learned`：**机主相处中「逐渐了解到」的认识**——由对话里 `[[了解:…]]` 累积而来。**和 note 分开**：这是「印象/判断」，来源是对方在聊天里自己说的，**未必属实**（对方可能在编）。
   - `topicBox?: ConvTopic[]`：**聊天话题盒**——这一侧第一人称、带主观色彩的「聊天记忆」，每聊满 100 条浓缩出一条；用作上下文（替代被归档的原文）。可长按改/删。
   - `archivedThru?: number`：**已归档原文条数水位线**——`record.detail` 里这之前的内容不再进上下文（只由话题盒代表），但原文仍保留供用户查看。
+  - `fixed?: boolean`：**固定联系人**——父母、家人这类长期关系。扫描时当作既定事实沿用，名字/关系/备注不被覆盖，也不会再生成同关系的第二个人。见下。
 - `ConvTopic`：话题盒一条记忆（`text` 第一人称总结 / `createdAt` / `span` 浓缩了多少条原文）。
 - `PhoneEvidence.contactId?`：聊天记录归属的联系人。
 - `CharacterProfile.phoneState.contacts?: PhoneContact[]`：机主通讯录。
 - `CharacterProfile.phoneState.allowFictionalContacts?: boolean`：是否允许虚构 NPC（默认 true）。**关掉 = TA 只与神经链接里的真实角色来往**，生成时丢弃所有非真实联系人。
+
+## 固定联系人（父母 / 家人）
+
+以前每次扫描通讯录都会从零编一批 NPC，家人每次都换一套名字。现在通讯录里的人会被当成**既定事实**注入生成：
+
+- **首次扫描自动固定家人**：通讯录里还没有固定联系人时，`contacts` 生成要求模型先列 2-3 位直系亲属并带 `"family": true`；落库时 `family` 标记或 `identity` 命中亲属关系（`relationKeyOf`）就自动置 `fixed`。人设明确没有家人（孤儿/非人/已故）则不编。
+- **生成时注入完整通讯录**：`chat` / `contacts` / `call` 的 prompt 都会带上固定联系人（强调必须沿用、禁止另编同一个人或同关系第二个人）与普通联系人名单；`contacts` 的数量规则从「生成 4-6 个」改成「总数保持 4-6 位，已有的保留、只补新的」。
+- **同关系去重**：新生成的人若命中固定联系人的亲属关系槽位（妈/爸/兄弟姐妹…），且不是同一个人，直接丢弃，不再往通讯录里塞第二个「妈妈」。`relationKeyOf` 会先排除学长/学姐、师兄/师姐这类同辈称呼。
+- **只放行可变字段**：`upsertContact` 与 `mergePhoneGeneration` 两处都保护固定条目的 `name / identity / note`，只允许 `affinity` / `learned` / `lastInteraction` 等随对话更新。
+- **删除即解绑**：删好友/拉黑时自动清掉 `fixed`，之后扫描不会把它当成长期关系补回来；彻底移除自然一并消失。
+- **虚构开关**：`allowFictionalContacts` 关掉后固定 NPC 仍然保留（已确立的事实），只是不再生成新的虚构联系人。
+- **手动**：联系人资料抽屉里有「固定联系人」开关；手动添加联系人时也能勾选；列表上固定条目带「固定」标记。
+
+## 通话记录与通讯录互通
+
+通话记录以前只存人名，生成时也不看通讯录，于是通话里的「妈妈」和通讯录里的妈妈经常对不上。现在：
+
+- **生成注入名单**：`call` 的 prompt 带同一份通讯录，要求通话对象从名单里挑，固定联系人可以正常出现。
+- **落库绑定 `contactId`**：`matchPhoneContact` 按「名字精确 → 关系备注精确 → 包含兜底 → 固定联系人亲属槽位」匹配，命中就回填 `contactId`；通话列表与详情优先显示联系人的备注名和头像。
+- **名单外的人**：`allowFictionalContacts` 开着时自动补一条 NPC 联系人并绑定，保证通讯录/聊天/通话是一套人；关着时丢弃这条通话，不生成名单外的人。
+- **旧记录兼容**：没有 `contactId` 的历史通话只在渲染时按名字只读匹配，不写库；联系人被删后回退显示记录原文。
 
 ## 输入契约（用户指定，统一用于所有生成）
 
@@ -51,7 +73,7 @@
 | **联系人骨架** | 联系人模型 + 生成时注入真实角色名单做 **real/npc 甄别** + 通讯录 UI（好感条 / 备注 / 手动加删拉黑 / 虚构约束开关）+ 扫描通讯录 | `CheckPhone.handleGenerate('chat'\|'contacts')`、`renderContactsList` / `renderContactDetail` |
 | **虚构约束** | `allowFictionalContacts` 关掉后，生成只取真实角色、丢弃所有 NPC —— TA 只和神经链接里的角色来往 | `CheckPhone.toggleAllowFictional`、`handleGenerate` 的 `fictionRule` |
 | **真角色双向对话** | **双 LLM**：A 用 A 的 context 发、B 用 **B 自己的 context + 记忆宫殿(query=A 名) + B 的 contextLimit** 回。默认 **1 个往返 = A 发 1 次 + B 回 1 次 = 正好 2 次 LLM 调用**（`rounds` 可调）。好感变化折进各自回复末尾的 `[[Δ:+N]]`，解析后剥掉，**不再额外调用**。镜像进 B 的 `records`；**B 私聊仅当 B 自己 `sendToChat !== false`** 才写。好感 -100..100，跌破 -60 角色自动删友、升过 +60 自动加回，变动播报进机主私聊 | `utils/relationshipChat.ts:runRealConversation`、`CheckPhone.handleRealConversation` / `commitConversationSide` |
-| **虚构 NPC 对话** | 机主按人设脑补出不存在的人，单 LLM 分饰两角生成聊天脚本（不镜像、不涉及真实角色） | `utils/relationshipChat.ts:runNpcConversation`、`CheckPhone.handleNpcConversation` |
+| **虚构 NPC 对话** | 机主按人设脑补出不存在的人，单 LLM 分饰两角生成聊天脚本（不镜像、不涉及真实角色）。详情页底部是「话题输入框 + 生成」：留空＝自由发挥，填了话题就让这段对话围绕它展开 | `utils/relationshipChat.ts:runNpcConversation`（`topic` 参数）、`CheckPhone.handleNpcConversation` |
 | **用户删好友 → char 知情** | 用户在查手机里手动删好友/拉黑时，往机主私聊落一张 **`phone_card` 关系变动卡片**（`kind:'relationship'`，💔/🚫）：聊天里渲染成卡片、`content` 又带进角色上下文，让角色察觉「是用户干的」。角色自身的好感驱动增删则照常自发发生 | `CheckPhone.handleSetContactStatus`、`MessageItem.tsx` phone_card `relationship` 分支 |
 | **用 TA 的号给自己发消息** | 通讯录顶部固定一条「我」（`id:'self'`，不可删、不通有好感/真假甄别/自动删友）。用户以机主身份给自己发消息：立刻以 `assistant` 落进私聊并打 `phoneSelfSent` 标记，同时记进机主手机这段对话。用户离开查手机后，角色用一条本地主动消息「发现手机被拿去用过」。受冷却约束、一次离开只发现一次 | `utils/phoneSelfChat.ts`、`utils/phoneSelfReaction.ts`、`CheckPhone.handleSendSelfMessage` |
 | **真实时间感知** | 当前真实日期/星期/时段/时间统一在 `ContextBuilder.buildCoreContext` 注入，受 `char.timeAwarenessEnabled` 控制（**默认开**）。所有走 buildCoreContext 的路径（私聊/查手机/人际关系/通话/约会…）都有时间观念；关掉则全部不注入。同一段里还跟着一句分寸框定：时间是背景，话题聊到哪儿由对话本身决定（这句话在 `utils/timeFramingNote.ts`，即时对话在云端补时间时引的是同一份）。跟着一起收的还有另外两块会报钟点的注入：天气块的 `includeTime`、日程块的 `includeClock`，免得关掉之后钟从旁边漏出去。主动消息的排程清单不收——那是角色自己排的待办，看不见就会重复排同一件事 | `utils/context.ts` buildCoreContext「当前时间」块 |

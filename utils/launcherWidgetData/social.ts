@@ -71,7 +71,7 @@ export function resolveWidgetGroup<T extends Pick<GroupProfile, 'id'>>(groups: r
 export const latestPhoneRecords = (records: readonly PhoneEvidence[] | undefined, count: number): PhoneEvidence[] =>
     [...(records || [])].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).slice(0, count);
 
-const PHONE_TYPE_LABELS: Record<string, string> = { chat: '聊天', order: '购物', social: '朋友圈', delivery: '外卖' };
+const PHONE_TYPE_LABELS: Record<string, string> = { chat: '聊天', order: '购物', social: '朋友圈', delivery: '外卖', browser: '浏览器' };
 export const phoneRecordTypeLabel = (type: string): string => PHONE_TYPE_LABELS[type] || '';
 
 /**

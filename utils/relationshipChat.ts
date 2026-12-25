@@ -76,6 +76,63 @@ export function clampAffinity(n: number): number {
 }
 
 /**
+ * 直系亲属关系归一：把「我妈」「母亲」「老妈」归到同一个关系槽位。
+ * 只用来防止同一个家人被生成两遍，不参与展示，也不写库。
+ */
+const FAMILY_RELATIONS: { key: string; pattern: RegExp }[] = [
+    { key: 'godmother', pattern: /干妈|干娘|教母/ },
+    { key: 'godfather', pattern: /干爸|干爹|教父/ },
+    { key: 'stepmother', pattern: /继母|后妈|后母/ },
+    { key: 'stepfather', pattern: /继父|后爸|后父/ },
+    { key: 'adoptive-mother', pattern: /养母/ },
+    { key: 'adoptive-father', pattern: /养父/ },
+    { key: 'grandmother', pattern: /奶奶|祖母|外婆|姥姥/ },
+    { key: 'grandfather', pattern: /爷爷|祖父|外公|姥爷/ },
+    { key: 'mother', pattern: /妈妈|母亲|老妈|妈|娘/ },
+    { key: 'father', pattern: /爸爸|父亲|老爸|爸|爹/ },
+    { key: 'brother', pattern: /哥哥|大哥|兄长|哥|弟弟|弟/ },
+    { key: 'sister', pattern: /姐姐|大姐|姐|妹妹|妹/ },
+    { key: 'son', pattern: /儿子/ },
+    { key: 'daughter', pattern: /女儿/ },
+    { key: 'husband', pattern: /老公|丈夫/ },
+    { key: 'wife', pattern: /老婆|妻子|太太/ },
+];
+
+/** 把称呼/关系文本归成一个亲属关系槽位；不是直系亲属则返回 undefined。 */
+export function relationKeyOf(text?: string): string | undefined {
+    const t = (text || '').trim();
+    if (!t) return undefined;
+    // 学长/师姐这类同辈称呼容易被单字误判成兄弟姐妹，先排除
+    if (/学长|学姐|学弟|学妹|师兄|师姐|师弟|师妹|师母|师娘/.test(t)) return undefined;
+    return FAMILY_RELATIONS.find(rule => rule.pattern.test(t))?.key;
+}
+
+/**
+ * 在通讯录里按人名/称呼找联系人（通话记录这类只存了名字的场景用）。
+ * 顺序：名字精确 → 关系备注精确 → 包含兜底 → 固定联系人的亲属关系槽位。
+ * 已删除的联系人不再匹配，避免把新记录绑到删掉的人身上。
+ */
+export function matchPhoneContact(query: string, contacts: PhoneContact[]): PhoneContact | undefined {
+    const q = normName(query);
+    if (!q) return undefined;
+    const alive = contacts.filter(c => !c.isSelf && c.status !== 'deleted');
+    const byName = alive.find(c => normName(c.name) === q);
+    if (byName) return byName;
+    const byIdentity = alive.find(c => !!c.identity && normName(c.identity) === q);
+    if (byIdentity) return byIdentity;
+    const byContains = alive.find(c => {
+        const n = normName(c.name);
+        const i = c.identity ? normName(c.identity) : '';
+        return (n.length >= 2 && q.includes(n))
+            || (i.length >= 2 && (q.includes(i) || i.includes(q)));
+    });
+    if (byContains) return byContains;
+    const key = relationKeyOf(query);
+    if (!key) return undefined;
+    return alive.find(c => c.fixed && relationKeyOf(c.identity || c.name) === key);
+}
+
+/**
  * 以 name 为键把一条联系人 upsert 进列表（不可变，返回新数组）。
  * 已存在则浅合并（保留原 id/affinity/createdAt，除非 incoming 显式带了）。
  */
@@ -99,6 +156,7 @@ export function upsertContact(
             status: incoming.status || 'friend',
             lastInteraction: incoming.lastInteraction,
             createdAt: Date.now(),
+            fixed: incoming.fixed,
         };
         return [...contacts, fresh];
     }
@@ -118,6 +176,15 @@ export function upsertContact(
     if (cur.identityManual) {
         merged.identity = cur.identity;
         merged.identityManual = true;
+    }
+    // 固定联系人（父母/家人这类长期关系）：名字、关系、备注一律沿用，
+    // 只放行好感、了解、最近互动等随对话变化的字段。
+    if (cur.fixed) {
+        merged.name = cur.name;
+        merged.identity = cur.identity;
+        merged.identityManual = cur.identityManual;
+        merged.note = cur.note;
+        merged.fixed = true;
     }
     merged.affinity = incoming.affinity != null ? clampAffinity(incoming.affinity) : cur.affinity;
     merged.createdAt = cur.createdAt;
@@ -604,6 +671,8 @@ interface RunNpcConversationParams {
     note?: string;
     /** 机主目前对此人已有的「了解」（印象，未必属实）——用于保持 NPC 跨次一致 */
     learned?: string;
+    /** 用户指定的话题/由头：留空则自由发挥 */
+    topic?: string;
     rounds?: number;
     existingDetail?: string;
 }
@@ -653,7 +722,10 @@ ${p.learned}` : ''
 - 你（${p.host.name}）是一个**完整、独立的人格**。你发起或推进这段对话一定**事出有因**——动机可以是好奇/打听身份/有事相求/水聊/试探/报备/不满等任意贴合情境的一种或几种，带着它去说、前后一致；既然是你开口，就贯彻目的，别莫名其妙地自我矛盾、卑微讨好或反过来阴阳怪气。
 - 始终保持「${p.host.name}」的人设；对方的性格也要前后一致。
 - 依据上方备注/身份设定的关系自然地聊；**不要凭空制造敌意、阴阳怪气或狗血冲突**，除非备注/身份/人设确实如此。
-- 紧扣已有对话往下接，别跳戏、别认错人。
+- 紧扣已有对话往下接，别跳戏、别认错人。${
+        p.topic && p.topic.trim() ? `
+- **这次聊什么已经定好**：围绕「${p.topic.trim().slice(0, 200)}」展开，把它当作这段对话的由头或核心；别跑题，也别绕开它去聊别的。` : ''
+    }
 
 ${p.existingDetail ? `已经聊了：\n"""\n见独立消息历史。\n"""\n请接着往下聊。${turnHint}` : '现在开始这段对话。'}
 

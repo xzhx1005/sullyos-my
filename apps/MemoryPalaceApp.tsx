@@ -543,6 +543,9 @@ const ROOM_COLORS: Record<MemoryRoom, string> = {
     windowsill: '#f97316',
 };
 
+/** 已压入事件盒总结、不再直接参与召回的原记忆（摘要节点本身不算）。 */
+const isArchivedMemory = (node: MemoryNode): boolean => node.archived === true && node.isBoxSummary !== true;
+
 // ─── 通用样式 ─────────────────────────────────────────
 
 const inputClass = "w-full bg-white/50 border border-slate-200/60 rounded-xl px-4 py-2.5 text-sm font-mono text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-violet-300 transition-all";
@@ -5952,11 +5955,20 @@ export default function MemoryPalaceApp() {
                                 border: `1px solid ${selectMode && selectedIds.has(node.id) ? '#7c3aed' : '#e5e7eb'}`,
                                 cursor: 'pointer',
                                 backgroundColor: selectMode && selectedIds.has(node.id) ? '#f5f3ff' : '#fafafa',
+                                opacity: isArchivedMemory(node) ? 0.66 : 1,
                             }}
                         >
                             {selectMode && (
                                 <div style={{ float: 'right', marginLeft: 8, color: selectedIds.has(node.id) ? '#7c3aed' : '#9ca3af', display: 'inline-flex' }}>
                                     <Icon name={selectedIds.has(node.id) ? 'square-check' : 'square'} size={16} />
+                                </div>
+                            )}
+                            {isArchivedMemory(node) && (
+                                <div style={{ marginBottom: 4 }}>
+                                    <span title="已整合进事件盒总结，不再直接参与召回" style={{
+                                        fontSize: 10, padding: '1px 6px', borderRadius: 4,
+                                        backgroundColor: '#f3f4f6', color: '#6b7280', fontWeight: 600,
+                                    }}>已归档</span>
                                 </div>
                             )}
                             <div style={{ fontSize: 13, lineHeight: 1.5 }}><MemoryTimeText node={node} enabled={memoryPalaceConfig.relativeTimeAnnotations === true} /></div>
@@ -6334,11 +6346,20 @@ export default function MemoryPalaceApp() {
                                 border: `1px solid ${selectMode && selectedIds.has(node.id) ? '#7c3aed' : '#e5e7eb'}`,
                                 cursor: 'pointer',
                                 backgroundColor: selectMode && selectedIds.has(node.id) ? '#f5f3ff' : '#fafafa',
+                                opacity: isArchivedMemory(node) ? 0.66 : 1,
                             }}
                         >
                             {selectMode && (
                                 <div style={{ float: 'right', marginLeft: 8, color: selectedIds.has(node.id) ? '#7c3aed' : '#9ca3af', display: 'inline-flex' }}>
                                     <Icon name={selectedIds.has(node.id) ? 'square-check' : 'square'} size={16} />
+                                </div>
+                            )}
+                            {isArchivedMemory(node) && (
+                                <div style={{ marginBottom: 4 }}>
+                                    <span title="已整合进事件盒总结，不再直接参与召回" style={{
+                                        fontSize: 10, padding: '1px 6px', borderRadius: 4,
+                                        backgroundColor: '#f3f4f6', color: '#6b7280', fontWeight: 600,
+                                    }}>已归档</span>
                                 </div>
                             )}
                             <div style={{ fontSize: 13, lineHeight: 1.5 }}><MemoryTimeText node={node} enabled={memoryPalaceConfig.relativeTimeAnnotations === true} /></div>
