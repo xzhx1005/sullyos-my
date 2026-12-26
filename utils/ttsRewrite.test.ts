@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { buildTtsRewritePrompt, containsChinese, isUsableTtsRewrite, normalizeTtsRewrite, usableTtsRewrite } from './ttsRewrite';
+import { afterEach, describe, expect, it } from 'vitest';
+import { buildTtsRewritePrompt, containsChinese, isUsableTtsRewrite, normalizeTtsRewrite, resolveTtsActingGuide, usableTtsRewrite } from './ttsRewrite';
+import { cleanVoiceMarkupForDisplay, VOICE_ACTING_GUIDE } from './minimaxTts';
+import { setVoicePromptOverrides } from './ttsProvider';
 
 describe('口播改写提示词', () => {
     it('带上角色名和最近对话，明确只输出中文台词、保留数字和专名', () => {
@@ -18,6 +20,22 @@ describe('口播改写提示词', () => {
         const { system } = buildTtsRewritePrompt({ text: '在吗' });
         expect(system).not.toContain('最近的对话');
         expect(system).not.toContain('要说的话');
+    });
+    it('传入语音表演指南时把它交给模型', () => {
+        const { system } = buildTtsRewritePrompt({ text: '在吗', actingGuide: '### 自定义表演指南\n用 (sighs) 叹气。' });
+        expect(system).toContain('语音表演指南');
+        expect(system).toContain('用 (sighs) 叹气。');
+    });
+});
+
+describe('当前引擎的语音表演指南', () => {
+    afterEach(() => setVoicePromptOverrides(undefined));
+
+    it('自定义过就用用户那份，留空回退内置默认', () => {
+        setVoicePromptOverrides({ minimax: '我的自定义提示词' });
+        expect(resolveTtsActingGuide({ ttsProvider: 'minimax' })).toBe('我的自定义提示词');
+        setVoicePromptOverrides({ minimax: '   ' });
+        expect(resolveTtsActingGuide({ ttsProvider: 'minimax' })).toBe(VOICE_ACTING_GUIDE);
     });
 });
 
@@ -44,5 +62,14 @@ describe('改写结果校验', () => {
         expect(containsChinese('iPhone only')).toBe(false);
         expect(containsChinese('带上 iPhone')).toBe(true);
         expect(normalizeTtsRewrite('  “在吗”  ')).toBe('在吗');
+    });
+    it('按引擎剥掉表演标记后比对正文，标记可以保留在结果里', () => {
+        const original = '算了。<#0.5#>听你的。';
+        const rewritten = '(sighs) 算了，<#0.4#>听你的吧。';
+        expect(usableTtsRewrite(original, rewritten, { stripMarkup: cleanVoiceMarkupForDisplay })).toBe(rewritten);
+        // 不传 stripMarkup 时保持原样拒绝
+        expect(isUsableTtsRewrite(original, rewritten)).toBe(false);
+        // 中文括注舞台指示仍不采用
+        expect(isUsableTtsRewrite('算了，听你的。', '（叹气）算了，听你的吧。', { stripMarkup: cleanVoiceMarkupForDisplay })).toBe(false);
     });
 });

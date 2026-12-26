@@ -100,7 +100,7 @@ import {
     stripTtsMarkupForDisplay,
     synthesizeSpeechDetailed,
 } from '../utils/ttsRouter';
-import { buildTtsRewritePrompt, containsChinese, usableTtsRewrite } from '../utils/ttsRewrite';
+import { buildTtsRewritePrompt, containsChinese, resolveTtsActingGuide, usableTtsRewrite } from '../utils/ttsRewrite';
 import { playVoiceAudio, primeVoiceAudio, stopVoiceAudio, voicePlaybackErrorMessage, shouldAutoGenerateVoice, shouldAutoPlayGeneratedVoice } from '../utils/voicePlayback';
 import { useStreamingVoice } from '../hooks/useStreamingVoice';
 import StreamingVoiceBar from '../components/voice/StreamingVoiceBar';
@@ -786,19 +786,27 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             if (!spokenText || spokenText.length < 2) return null;
 
             // 手动转语音：先让对话模型把这句改写成更像人说话的中文口播，再交给 TTS。
+            // 改写带上当前引擎生效的语音提示词（自定义优先，留空回退内置指南），让结果带上表演标记；
+            // 校验时按引擎剥掉表演标记再比对正文，避免标记里的英文/数字误伤校验。
             // 自动 <语音> 标签、设了外语语种的翻译链路都不改写；改写失败或结果不合格时静默用原文。
             if (!autoTriggered && !voiceTagContent && !voiceLang && containsChinese(spokenText)) {
                 try {
+                    const stripForRewrite = (value: string) => stripTtsMarkupForDisplay(value, apiConfig);
                     const index = messages.findIndex(item => item.id === msg.id);
                     const recent = (index >= 0 ? messages.slice(0, index) : messages).slice(-2)
                         .filter(item => item.type === 'text' && item.content)
                         .map(item => ({
                             speaker: item.role === 'user' ? (userProfile?.name || '我') : char.name,
-                            text: stripTtsMarkupForDisplay(item.content, apiConfig),
+                            text: stripForRewrite(item.content),
                         }));
-                    const prompt = buildTtsRewritePrompt({ text: spokenText, recent, charName: char.name });
+                    const prompt = buildTtsRewritePrompt({
+                        text: spokenText,
+                        recent,
+                        charName: char.name,
+                        actingGuide: resolveTtsActingGuide(apiConfig),
+                    });
                     const raw = await llmTranslate(prompt.system, prompt.user, '语音口播改写');
-                    const rewritten = raw ? usableTtsRewrite(spokenText, raw) : null;
+                    const rewritten = raw ? usableTtsRewrite(spokenText, raw, { stripMarkup: stripForRewrite }) : null;
                     if (rewritten) spokenText = rewritten;
                     else console.warn('[voice] 口播改写未采用，使用原文', { raw });
                 } catch (error) {
