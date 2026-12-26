@@ -17,7 +17,7 @@ import { startContractActivity } from './contractActivity';
  * 缓存进 slot.theater，可反复重看，不重复烧 token。
  */
 
-import { CharacterProfile, UserProfile, DailySchedule, ScheduleSlot, SlotTheater, TheaterLine } from '../types';
+import { APIConfig, CharacterProfile, UserProfile, DailySchedule, ScheduleSlot, SlotTheater, TheaterLine } from '../types';
 import { ContextBuilder } from './context';
 import { DB } from './db';
 import { safeResponseJson, extractContent } from './safeApi';
@@ -25,12 +25,8 @@ import { isScheduleFeatureOn } from './scheduleGenerator';
 import { getFlowNarrativeKey } from './scheduleInjection';
 import { DATE_STYLE_PRESETS } from './datePrompts';
 import { injectMemoryPalace } from './memoryPalace/pipeline';
-
-interface ApiConfig {
-    baseUrl: string;
-    apiKey: string;
-    model: string;
-}
+import { resolveAuxiliaryApi } from './apiSlots';
+import { normalizeLlmBaseUrl } from './llmEndpoint';
 
 /** 根据 slot 的开始时间挑当天意识流底色：优先该时段独白，再退到 flowNarrative。 */
 function pickNarrativeBackdrop(schedule: DailySchedule, slot: ScheduleSlot): string {
@@ -172,7 +168,7 @@ export async function generateSlotTheater(
     userProfile: UserProfile,
     schedule: DailySchedule,
     slotIndex: number,
-    apiConfig: ApiConfig,
+    apiConfig: APIConfig,
     forceRegenerate: boolean = false,
 ): Promise<DailySchedule | null> {
 
@@ -196,11 +192,15 @@ export async function generateSlotTheater(
         const styleHint = pickStyleHint(char);
         const prompt = buildTheaterPrompt('', char, userProfile, slot, backdrop, styleHint);
 
-        const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+        // 窥视共用「情绪副 API」：留空回退全局主对话 API；不检查角色是否开启情绪评估。
+        const resolvedApi = resolveAuxiliaryApi(apiConfig.emotionApi, apiConfig);
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (resolvedApi.apiKey) headers.Authorization = `Bearer ${resolvedApi.apiKey}`;
+        const response = await fetch(`${normalizeLlmBaseUrl(resolvedApi.baseUrl, resolvedApi.apiType).replace(/\/+$/, '')}/chat/completions`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
+            headers,
             body: JSON.stringify({
-                model: apiConfig.model,
+                model: resolvedApi.model,
                 messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.scheduleTheater' }, [{ role: 'user', content: prompt }])),
                 temperature: 0.9,
                 // 12–18 行、每行可写得有质感，2600 容易把最后一拍截断；放宽到 4600 留足尾巴。

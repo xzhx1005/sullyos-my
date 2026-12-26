@@ -359,6 +359,28 @@ export function normalizeMessageContent(
         return head;
     }
 
+    // 监控卡片：用户通过监控摄像头抓拍或对讲了角色，并把这条记录发到聊天里。
+    if (type === 'monitor_card') {
+        const meta: any = msg.metadata || {};
+        const exposed = meta.exposed !== false;
+        const isTalk = meta.kind === 'talk';
+        const kind = isTalk ? '对讲' : '抓拍';
+        const place = `${meta.locationName || '某个地点'}的${meta.roomName || '某个房间'}`;
+        const when = Number.isFinite(meta.capturedAt)
+            ? new Date(meta.capturedAt).toLocaleString('zh-CN', { hour12: false })
+            : '';
+        const head = `[监控·${kind}] ${userName}通过${place}的摄像头${isTalk ? `和${charName}对了话` : `看到了${charName}`}${when ? `（${when}）` : ''}`;
+        const body = typeof meta.text === 'string' ? meta.text.trim() : '';
+        const talk = meta.talk && typeof meta.talk === 'object' ? meta.talk : null;
+        const talkLine = talk && (talk.userText || talk.reply)
+            ? `\n${userName}说：${talk.userText || ''}\n${charName}回应：${talk.reply || ''}`
+            : '';
+        const tail = exposed
+            ? `（${charName}知道被${userName}通过监控看到了。）`
+            : `（${charName}不知道被${userName}通过监控看到。）`;
+        return `${head}${talkLine}${body ? `\n${charName}当时的画面：${body}` : ''}\n${tail}`;
+    }
+
     // 默认：text / 未知类型 → 用 content
     return msg.content || '';
 }

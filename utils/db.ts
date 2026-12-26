@@ -51,6 +51,7 @@ import {
     CharacterProfile, ChatTheme, Message, UserProfile,
     Task, Anniversary, DiaryEntry, RoomTodo, RoomNote, DailySchedule,
     GalleryImage, FullBackupData, GroupProfile, SocialPost, StudyCourse, GameSession, Worldbook, NovelBook, Emoji, EmojiCategory, BuyApprovalLog,
+    MonitorLocation, MonitorRoom, MonitorRecord, MonitorSettings,
     BankTransaction, SavingsGoal, BankFullState, DollhouseState, XhsStockImage, XhsActivityRecord, XhsOwnedPost, SongSheet, QuizSession, GuidebookSession,
     LifeSimState, HandbookEntry, Tracker, TrackerEntry, HotNewsSnapshot,
     LifeRecord, MedPlan, LifeRecordSettings, WorkoutRoutine, CharacterGroup,
@@ -88,7 +89,8 @@ const DB_NAME = spaceDatabaseName('AetherOS_Data');
 // v80：游戏 App 的 game_reviews（该 App 已下线，表留着不影响；旧库可能停在 80）。升级靠版本号递增才会跑，
 //      所以新增表必须继续往上加号，不能复用已经发出去的版本号。
 // v81：买了吗新增 buy_approvals（审批单 + 角色结论，只存在这个 App，不进聊天与记忆）。
-const DB_VERSION = 81;
+// v82：监控新增 monitor_locations / monitor_rooms / monitor_records / monitor_settings。
+const DB_VERSION = 82;
 
 const STORE_CHARACTERS = 'characters';
 const STORE_CHAR_GROUPS = 'character_groups'; // 角色分组定义（角色通过 groupId 指向；与群聊 groups 无关）
@@ -112,6 +114,10 @@ const STORE_SOCIAL_POSTS = 'social_posts';
 const STORE_COURSES = 'courses';
 const STORE_GAMES = 'games';
 const STORE_BUY_APPROVALS = 'buy_approvals'; // 买了吗：用户的审批单 + 审批角色给的结论
+const STORE_MONITOR_LOCATIONS = 'monitor_locations'; // 监控：地点（家 / 工作地点）
+const STORE_MONITOR_ROOMS = 'monitor_rooms';         // 监控：房间与摄像头（含空房画面）
+const STORE_MONITOR_RECORDS = 'monitor_records';     // 监控：手动抓拍与对讲记录
+const STORE_MONITOR_SETTINGS = 'monitor_settings';   // 监控：全局设置单例（id='main'）
 /** 书库分类在 vr_settings 里的固定记录 id（旧数据兼容，随角色迁移时按它合并分类）。 */
 export const VR_LIBRARY_RECORD = 'library-categories-v1';
 const STORE_WORLDBOOKS = 'worldbooks'; 
@@ -496,6 +502,10 @@ function makeSpaceOpener(DB_NAME: string) {
       createStore(STORE_COURSES, { keyPath: 'id' });
       createStore(STORE_GAMES, { keyPath: 'id' }); 
       createStore(STORE_BUY_APPROVALS, { keyPath: 'id' });
+      createStore(STORE_MONITOR_LOCATIONS, { keyPath: 'id' });
+      createStore(STORE_MONITOR_ROOMS, { keyPath: 'id' });
+      createStore(STORE_MONITOR_RECORDS, { keyPath: 'id' });
+      createStore(STORE_MONITOR_SETTINGS, { keyPath: 'id' });
       createStore(STORE_WORLDBOOKS, { keyPath: 'id' }); 
       createStore(STORE_NOVELS, { keyPath: 'id' });
 
@@ -3324,6 +3334,82 @@ export const DB = {
       transaction.objectStore(STORE_BUY_APPROVALS).delete(id);
   },
 
+  // ─── 监控 App ───
+  getMonitorLocations: async (): Promise<MonitorLocation[]> => {
+      const db = await openDB();
+      if (!db.objectStoreNames.contains(STORE_MONITOR_LOCATIONS)) return [];
+      return new Promise((resolve, reject) => {
+          const request = db.transaction(STORE_MONITOR_LOCATIONS, 'readonly').objectStore(STORE_MONITOR_LOCATIONS).getAll();
+          request.onsuccess = () => resolve(request.result || []);
+          request.onerror = () => reject(request.error);
+      });
+  },
+
+  saveMonitorLocation: async (location: MonitorLocation): Promise<void> => {
+      const db = await openDB();
+      db.transaction(STORE_MONITOR_LOCATIONS, 'readwrite').objectStore(STORE_MONITOR_LOCATIONS).put(location);
+  },
+
+  deleteMonitorLocation: async (id: string): Promise<void> => {
+      const db = await openDB();
+      db.transaction(STORE_MONITOR_LOCATIONS, 'readwrite').objectStore(STORE_MONITOR_LOCATIONS).delete(id);
+  },
+
+  getMonitorRooms: async (): Promise<MonitorRoom[]> => {
+      const db = await openDB();
+      if (!db.objectStoreNames.contains(STORE_MONITOR_ROOMS)) return [];
+      return new Promise((resolve, reject) => {
+          const request = db.transaction(STORE_MONITOR_ROOMS, 'readonly').objectStore(STORE_MONITOR_ROOMS).getAll();
+          request.onsuccess = () => resolve(request.result || []);
+          request.onerror = () => reject(request.error);
+      });
+  },
+
+  saveMonitorRoom: async (room: MonitorRoom): Promise<void> => {
+      const db = await openDB();
+      db.transaction(STORE_MONITOR_ROOMS, 'readwrite').objectStore(STORE_MONITOR_ROOMS).put(room);
+  },
+
+  deleteMonitorRoom: async (id: string): Promise<void> => {
+      const db = await openDB();
+      db.transaction(STORE_MONITOR_ROOMS, 'readwrite').objectStore(STORE_MONITOR_ROOMS).delete(id);
+  },
+
+  getMonitorRecords: async (): Promise<MonitorRecord[]> => {
+      const db = await openDB();
+      if (!db.objectStoreNames.contains(STORE_MONITOR_RECORDS)) return [];
+      return new Promise((resolve, reject) => {
+          const request = db.transaction(STORE_MONITOR_RECORDS, 'readonly').objectStore(STORE_MONITOR_RECORDS).getAll();
+          request.onsuccess = () => resolve(request.result || []);
+          request.onerror = () => reject(request.error);
+      });
+  },
+
+  saveMonitorRecord: async (record: MonitorRecord): Promise<void> => {
+      const db = await openDB();
+      db.transaction(STORE_MONITOR_RECORDS, 'readwrite').objectStore(STORE_MONITOR_RECORDS).put(record);
+  },
+
+  deleteMonitorRecord: async (id: string): Promise<void> => {
+      const db = await openDB();
+      db.transaction(STORE_MONITOR_RECORDS, 'readwrite').objectStore(STORE_MONITOR_RECORDS).delete(id);
+  },
+
+  getMonitorSettings: async (): Promise<MonitorSettings | null> => {
+      const db = await openDB();
+      if (!db.objectStoreNames.contains(STORE_MONITOR_SETTINGS)) return null;
+      return new Promise((resolve, reject) => {
+          const request = db.transaction(STORE_MONITOR_SETTINGS, 'readonly').objectStore(STORE_MONITOR_SETTINGS).get('main');
+          request.onsuccess = () => resolve(request.result || null);
+          request.onerror = () => reject(request.error);
+      });
+  },
+
+  saveMonitorSettings: async (settings: MonitorSettings): Promise<void> => {
+      const db = await openDB();
+      db.transaction(STORE_MONITOR_SETTINGS, 'readwrite').objectStore(STORE_MONITOR_SETTINGS).put({ ...settings, id: 'main' });
+  },
+
   getAllWorldbooks: async (): Promise<Worldbook[]> => {
       const db = await openDB();
       if (!db.objectStoreNames.contains(STORE_WORLDBOOKS)) return [];
@@ -4532,7 +4618,7 @@ export const DB = {
           });
       };
 
-      const [characters, characterGroups, messages, themes, emojis, emojiCategories, assets, galleryImages, userProfiles, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, journalStickers, socialPosts, courses, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks, novels, bankTx, bankData, xhsActivities, xhsOwnedPosts, xhsStockImages, songs, quizzes, guidebookSessions, scheduledMessages, lifeSimStates, handbooks, trackers, trackerEntries, hotNewsSnapshots, vrNovels, vrAnnotations, customCreatorParts, vrMusic, vrGuestbook, vrScripts, vrStagedPlays, vrPresets, vrLetters, vrSettings, worlds, worldEpisodes, lifeRecords, medPlans, lifeRecordSettings, customApps, customAppData, workoutRoutines, buyApprovals] = await Promise.all([
+      const [characters, characterGroups, messages, themes, emojis, emojiCategories, assets, galleryImages, userProfiles, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, journalStickers, socialPosts, courses, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks, novels, bankTx, bankData, xhsActivities, xhsOwnedPosts, xhsStockImages, songs, quizzes, guidebookSessions, scheduledMessages, lifeSimStates, handbooks, trackers, trackerEntries, hotNewsSnapshots, vrNovels, vrAnnotations, customCreatorParts, vrMusic, vrGuestbook, vrScripts, vrStagedPlays, vrPresets, vrLetters, vrSettings, worlds, worldEpisodes, lifeRecords, medPlans, lifeRecordSettings, customApps, customAppData, workoutRoutines, buyApprovals, monitorLocations, monitorRooms, monitorRecords, monitorSettings] = await Promise.all([
           getAllFromStore(STORE_CHARACTERS),
           getAllFromStore(STORE_CHAR_GROUPS),
           getAllFromStore(STORE_MESSAGES),
@@ -4590,6 +4676,10 @@ export const DB = {
           getAllFromStore(STORE_CUSTOM_APP_DATA),
           getAllFromStore(STORE_WORKOUT_ROUTINES),
           getAllFromStore(STORE_BUY_APPROVALS),
+          getAllFromStore(STORE_MONITOR_LOCATIONS),
+          getAllFromStore(STORE_MONITOR_ROOMS),
+          getAllFromStore(STORE_MONITOR_RECORDS),
+          getAllFromStore(STORE_MONITOR_SETTINGS),
       ]);
 
       // Personal backups retain the whole profile, including Chibi/3D slots.
@@ -4603,6 +4693,10 @@ export const DB = {
       return {
           characters, characterGroups, messages, customThemes: themes, savedEmojis: emojis, emojiCategories, assets, galleryImages, userProfile, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, savedJournalStickers: journalStickers, socialPosts, courses, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks, novels,
           buyApprovals,
+          monitorLocations,
+          monitorRooms,
+          monitorRecords,
+          monitorSettings,
           bankState: mainState ? { ...mainState, id: undefined } : undefined,
           bankDollhouse: dollhouseRecord?.data || undefined,
           bankTransactions: bankTx,
@@ -4677,7 +4771,7 @@ export const DB = {
           STORE_CHARACTERS, STORE_CHAR_GROUPS, STORE_MESSAGES, STORE_THEMES, STORE_EMOJIS, STORE_EMOJI_CATEGORIES,
           STORE_ASSETS, STORE_GALLERY, STORE_USER, STORE_DIARIES,
           STORE_TASKS, STORE_ANNIVERSARIES, STORE_ROOM_TODOS, STORE_ROOM_NOTES,
-          STORE_GROUPS, STORE_JOURNAL_STICKERS, STORE_SOCIAL_POSTS, STORE_COURSES, STORE_GAMES, STORE_BUY_APPROVALS, STORE_WORLDBOOKS, STORE_STORY_THEATERS, STORE_STORY_THEATER_PRESETS, STORE_STORY_THEATER_MASKS, STORE_NOVELS, STORE_SONGS,
+          STORE_GROUPS, STORE_JOURNAL_STICKERS, STORE_SOCIAL_POSTS, STORE_COURSES, STORE_GAMES, STORE_BUY_APPROVALS, STORE_MONITOR_LOCATIONS, STORE_MONITOR_ROOMS, STORE_MONITOR_RECORDS, STORE_MONITOR_SETTINGS, STORE_WORLDBOOKS, STORE_STORY_THEATERS, STORE_STORY_THEATER_PRESETS, STORE_STORY_THEATER_MASKS, STORE_NOVELS, STORE_SONGS,
           STORE_BANK_TX, STORE_BANK_DATA,
           STORE_XHS_ACTIVITIES, STORE_XHS_OWNED_POSTS, STORE_XHS_STOCK,
           STORE_QUIZZES,
@@ -5192,6 +5286,22 @@ export const DB = {
           await clearAndAdd(STORE_BUY_APPROVALS, data.buyApprovals, '审批单', false);
           data.buyApprovals = undefined as any;
       }, data.buyApprovals?.length || 0);
+      await runSection('监控地点', data.monitorLocations !== undefined, async () => {
+          await clearAndAdd(STORE_MONITOR_LOCATIONS, data.monitorLocations, '监控地点', false);
+          data.monitorLocations = undefined as any;
+      }, data.monitorLocations?.length || 0);
+      await runSection('监控房间', data.monitorRooms !== undefined, async () => {
+          await clearAndAdd(STORE_MONITOR_ROOMS, data.monitorRooms, '监控房间', true);
+          data.monitorRooms = undefined as any;
+      }, data.monitorRooms?.length || 0);
+      await runSection('监控记录', data.monitorRecords !== undefined, async () => {
+          await clearAndAdd(STORE_MONITOR_RECORDS, data.monitorRecords, '监控记录', true);
+          data.monitorRecords = undefined as any;
+      }, data.monitorRecords?.length || 0);
+      await runSection('监控设置', data.monitorSettings !== undefined, async () => {
+          await clearAndAdd(STORE_MONITOR_SETTINGS, data.monitorSettings, '监控设置', false);
+          data.monitorSettings = undefined as any;
+      }, data.monitorSettings?.length || 0);
       await runSection('世界书', data.worldbooks !== undefined, async () => {
           await clearAndAdd(STORE_WORLDBOOKS, data.worldbooks, '世界书', false);
           data.worldbooks = undefined as any;

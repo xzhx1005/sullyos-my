@@ -37,10 +37,10 @@ export interface ChatImageRequest {
 }
 
 /** 单条描述的长度上限：够写清画面，又不至于把整段正文塞进提示词。 */
-const MAX_PROMPT_LENGTH = 600;
+const MAX_PROMPT_LENGTH = 1200;
 
 /** 生图提示词 + 画面描述拼起来的总长度上限。 */
-const MAX_TOTAL_PROMPT_LENGTH = 1200;
+const MAX_TOTAL_PROMPT_LENGTH = 2400;
 
 /**
  * 把「设置里的生图提示词」和「角色写的画面描述」拼成最终提示词。
@@ -192,6 +192,8 @@ export async function generateChatImage(params: {
     reference?: Blob | null;
     /** 用户参考图：用户档案里上传的那张，只在合照 / 给用户拍照时带。 */
     userReference?: Blob | null;
+    /** 场景参考图（监控空房画面等），排在角色与用户之后作为最后一张参考图。 */
+    sceneReference?: Blob | null;
     signal?: AbortSignal;
 }): Promise<Blob> {
     const endpoint = resolveImageGenEndpoint(params.config);
@@ -204,7 +206,7 @@ export async function generateChatImage(params: {
     const finalPrompt = composeImagePrompt(params.stylePrompt, params.prompt);
     if (!finalPrompt) throw new Error('没有可用的画面描述');
 
-    const references = [params.reference, params.userReference]
+    const references = [params.reference, params.userReference, params.sceneReference]
         .filter((blob): blob is Blob => Boolean(blob));
 
     const headers: Record<string, string> = {};
@@ -225,7 +227,7 @@ export async function generateChatImage(params: {
         if (references.length === 1) {
             form.append('image', references[0], referenceFilename(references[0]));
         } else {
-            // 两张参考图（角色 + 用户）：OpenAI 兼容接口的数组字段是 `image[]`。
+            // 两张及以上参考图（角色 / 用户 / 场景）：OpenAI 兼容接口的数组字段是 `image[]`。
             for (const blob of references) form.append('image[]', blob, referenceFilename(blob));
         }
         url = `${endpoint.baseUrl}/images/edits`;

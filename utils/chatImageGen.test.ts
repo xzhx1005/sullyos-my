@@ -55,8 +55,8 @@ describe('extractChatImagePrompts', () => {
   });
 
   it('描述过长时截断，避免把整段正文塞进提示词', () => {
-    const result = extractChatImagePrompts(`[[GEN_IMAGE: ${'猫'.repeat(900)}]]`);
-    expect(result.prompts[0].prompt.length).toBe(600);
+    const result = extractChatImagePrompts(`[[GEN_IMAGE: ${'猫'.repeat(1500)}]]`);
+    expect(result.prompts[0].prompt.length).toBe(1200);
   });
 });
 
@@ -122,8 +122,8 @@ describe('composeImagePrompt', () => {
   });
 
   it('两边都超长时按总长度截断', () => {
-    const result = composeImagePrompt('风'.repeat(600), '景'.repeat(600));
-    expect(result.length).toBe(1200);
+    const result = composeImagePrompt('风'.repeat(1200), '景'.repeat(1200));
+    expect(result.length).toBe(2400);
   });
 });
 

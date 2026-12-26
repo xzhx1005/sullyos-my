@@ -73,6 +73,7 @@ export interface ConfiguredEndpointSnapshot {
     apiPresets?: Array<{ name?: string; baseUrl?: string }>;
     checkPhoneApiBaseUrl?: string;
     dateApiBaseUrl?: string;
+    monitorApiBaseUrl?: string;
     embeddingBaseUrl?: string;
     lightLlmBaseUrl?: string;
     rerankBaseUrl?: string;
@@ -347,6 +348,11 @@ export const readConfiguredEndpointsSnapshot = (
         snap.dateApiBaseUrl = dateApiCfg.baseUrl.trim();
     }
 
+    const monitorApiCfg = readJson('monitor_api');
+    if (typeof monitorApiCfg?.baseUrl === 'string' && monitorApiCfg.baseUrl.trim()) {
+        snap.monitorApiBaseUrl = monitorApiCfg.baseUrl.trim();
+    }
+
     const palaceCfg = readJson('os_memory_palace_config');
     if (palaceCfg && typeof palaceCfg === 'object') {
         if (typeof palaceCfg.embedding?.baseUrl === 'string' && palaceCfg.embedding.baseUrl.trim()) {
@@ -535,6 +541,10 @@ const matchLlmConfigSource = (
     if (matchesEndpointPrefix(targetHrefLower, targetOriginLower, endpoints.dateApiBaseUrl)
         && !matchesEndpointPrefix(targetHrefLower, targetOriginLower, endpoints.mainApiBaseUrl)) {
         return '见面 → 独立 API';
+    }
+    if (matchesEndpointPrefix(targetHrefLower, targetOriginLower, endpoints.monitorApiBaseUrl)
+        && !matchesEndpointPrefix(targetHrefLower, targetOriginLower, endpoints.mainApiBaseUrl)) {
+        return '监控 → 独立 API';
     }
     if (matchedPreset?.name) {
         return `对话 API（预设：${matchedPreset.name}）`;

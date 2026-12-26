@@ -4,6 +4,8 @@
 
 见面（陪伴 + 剧情剧场）共用一份独立 API（`date_api`，见 [`utils/dateApi.ts`](../utils/dateApi.ts)）：陪伴按「见面独立 API → 角色独立 API → 全局主对话 API」解析；剧情按整场多人生成只走「见面独立 API → 全局主对话 API」，不套角色 API。剧情事件盒摘要、手动归档与重新总结跟随全局主对话 API；离开提醒、记忆宫殿副 API、向量、识图与 TTS 也沿用原配置。
 
+监控 App 有一份独立 API（`monitor_api`，见 [`utils/monitorApi.ts`](../utils/monitorApi.ts)）：空房画面描述、抓拍画面描述与对讲按「监控独立 API → 角色独立 API → 全局主对话 API」解析；生图共用全局生图槽位。日程「窥视」小剧场共用情绪副 API（`apiConfig.emotionApi`，留空回退全局主对话 API），不检查角色是否开启情绪评估，要求该槽位兼容 `/chat/completions`。
+
 ## 数据结构与预设引用
 
 所有对话类接口配置统一采用 `DialogueApiConfig`（见 [`types.ts`](../types.ts) 和 [`utils/apiSlots.ts`](../utils/apiSlots.ts)），在保留内联连接字段（`baseUrl`、`apiKey`、`model`、`apiType` 等）的同时携带可选的 `presetId` 与 `presetFp`：

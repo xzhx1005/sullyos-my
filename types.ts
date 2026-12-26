@@ -47,6 +47,7 @@ export enum AppID {
   PhotoStudio = 'photo_studio', // 照相馆 — 选角色 + 写需求，生成参考词后交给生图 API，图直接进角色相册
   BuyApproval = 'buy_approval', // 买了吗 — 让一个角色审批用户想买的东西（不进聊天、不进记忆）
   Extras = 'extras', // 番外 — 已完结剧情的逐节只读阅读器
+  Monitor = 'monitor', // 监控 — 多地点房间摄像头，日程驱动出镜，手动抓拍与对讲
 }
 
 export interface SystemLogContext {
@@ -4594,6 +4595,74 @@ export interface BuyApprovalLog {
     updatedAt: number;
 }
 
+/** 监控画面里此刻有谁：空房 / 只有角色 / 角色和用户。 */
+export type MonitorPresence = 'empty' | 'char' | 'both';
+
+/** 生图参考图上限；auto 先按 3 张发，遇到多图被拒自动降为 2 张并记住。 */
+export type MonitorReferenceLimit = 'auto' | 1 | 2 | 3;
+
+/** 监控地点：家 / 工作地点等，房间挂在某个地点下。 */
+export interface MonitorLocation {
+    id: string;
+    name: string;
+    order: number;
+    createdAt: number;
+}
+
+/** 一个摄像头对应的房间。 */
+export interface MonitorRoom {
+    id: string;
+    locationId: string;
+    name: string;
+    /** 匹配日程（地点 + 活动 + 描述）的关键词；也匹配房间名。 */
+    keywords: string[];
+    /** 空房画面（blobref 令牌）；没有时首次进入自动生成一张。 */
+    emptyImage?: string;
+    /** 安装位置与机位描述，会写进抓拍提示词。 */
+    installDescription?: string;
+    /** CAM 编号，如 CAM-01。 */
+    camLabel?: string;
+    order: number;
+    createdAt: number;
+    updatedAt: number;
+}
+
+/** 监控 App 的全局设置单例（id = 'main'）。 */
+export interface MonitorSettings {
+    id: string;
+    /** 日程没有匹配到任何房间时，角色默认待的房间。 */
+    defaultRoomId?: string;
+    referenceLimit: MonitorReferenceLimit;
+}
+
+/** 回放记录：手动抓拍或对讲。 */
+export interface MonitorRecord {
+    id: string;
+    charId: string;
+    roomId: string;
+    roomName: string;
+    locationId: string;
+    locationName: string;
+    kind: 'shot' | 'talk';
+    capturedAt: number;
+    /** 抓拍当时角色所在地的日期 key（YYYY-MM-DD），回放按日期分组。 */
+    dateKey: string;
+    /** 抓拍画面（blobref 令牌）。 */
+    imageRef?: string;
+    /** 抓拍时的画面描述（也作为该房间下次抓拍的「上次画面摘要」）。 */
+    scene?: string;
+    /** 画面摘要 / 对讲显示文本。 */
+    text?: string;
+    /** 对讲语音原文（重听时按它重新合成）。 */
+    speechText?: string;
+    /** 对讲情绪（TTS emotion）。 */
+    emotion?: string;
+    /** 对讲用户输入。 */
+    userText?: string;
+    /** 抓拍时画面里有谁。 */
+    presence?: MonitorPresence;
+}
+
 export interface GameSession {
     id: string;
     title: string;
@@ -4619,7 +4688,7 @@ export interface GameSession {
     lastPlayedAt: number;
 }
 
-export type MessageType = 'contract_card' | 'friend_feed_share_card' | 'friend_feed_card' | 'sully_help_card' | 'secret_note' | 'text' | 'image' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'gift_card' | 'system' | 'social_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'novel_card' | 'world_card' | 'sim_card' | 'phone_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card';
+export type MessageType = 'contract_card' | 'friend_feed_share_card' | 'friend_feed_card' | 'sully_help_card' | 'secret_note' | 'text' | 'image' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'gift_card' | 'system' | 'social_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'novel_card' | 'world_card' | 'sim_card' | 'phone_card' | 'webpage_card' | 'theater_card' | 'monitor_card' | 'room_card' | 'life_card' | 'group_topic_card';
 
 export interface Message {
     id: number;
@@ -4679,6 +4748,8 @@ export interface FullBackupData {
     checkPhoneApi?: APIConfig | null;
     /** 见面（陪伴 + 剧情共用）独立 API；null/缺省时跟随角色或全局。 */
     dateApi?: APIConfig | null;
+    /** 监控 App 独立 API；null/缺省时跟随角色或全局。 */
+    monitorApi?: APIConfig | null;
     pushVapid?: { vapidPublicKey: string; vapidPrivateKey: string; vapidEmail?: string; updatedAt?: number; };
     /**
      * 主动消息 2.0 的全局配置：Worker 地址、共享密钥、一键部署生成的 AMSG_MASTER_KEY、
@@ -4717,6 +4788,10 @@ export interface FullBackupData {
     courses?: StudyCourse[]; 
     games?: GameSession[];
     buyApprovals?: BuyApprovalLog[];
+    monitorLocations?: MonitorLocation[];
+    monitorRooms?: MonitorRoom[];
+    monitorRecords?: MonitorRecord[];
+    monitorSettings?: MonitorSettings[];
     worldbooks?: Worldbook[]; 
     roomCustomAssets?: { id?: string; name: string; image: string; defaultScale: number; description?: string; visibility?: 'public' | 'character'; assignedCharIds?: string[] }[]; 
     

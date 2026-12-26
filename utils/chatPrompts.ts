@@ -1358,6 +1358,30 @@ ${voiceActingGuide()}`;
                         ? `${timeStr}（${uName} 把 ta 偷偷"窥视"到的、你${whenPhrase}「${tMeta.activity || '某个时段'}」时的样子发给了你——也就是说，${whenPhrase}那会儿，${uName} 一直在旁边悄悄观察你。下面就是 ta 看到的、你当时真实在做的事：）\n${beat}\n（你这下知道自己${whenPhrase}那会儿被看到了。可以在对话里自然地有所反应——害羞、好奇、嗔怪、或装作不在意都行，但别逐字复述上面的内容；也不必非得立刻提起。）`
                         : `${timeStr}（这是你${whenPhrase}「${tMeta.activity || '某个时段'}」时真实在做的事，你自己当然记得——下面是当时的画面：）\n${beat}\n（注意：你**并不知道** ${uName} 看到过这一幕，别表现得像被人观察或偷看。这只是你自己那段时间的记忆，聊到相关话题时能自然对得上即可，不必主动提起。）`;
                 }
+                else if ((m.type as string) === 'monitor_card') {
+                    // monitor_card：用户通过监控摄像头抓拍或对讲了你，并把记录发到聊天里。
+                    // 两态都留痕，区别只在 exposed：是否知道「用户通过监控看到了」。
+                    const mMeta: any = m.metadata || {};
+                    const exposed = mMeta.exposed !== false;
+                    const uName = userProfile?.name || '用户';
+                    const isTalk = mMeta.kind === 'talk';
+                    const kind = isTalk ? '对讲' : '抓拍';
+                    const place = `${mMeta.locationName || '某个地点'}的${mMeta.roomName || '某个房间'}`;
+                    const when = Number.isFinite(mMeta.capturedAt)
+                        ? new Date(mMeta.capturedAt).toLocaleString('zh-CN', { hour12: false })
+                        : '';
+                    const text = typeof mMeta.text === 'string' ? mMeta.text.trim() : '';
+                    const talk = mMeta.talk && typeof mMeta.talk === 'object' ? mMeta.talk : null;
+                    const talkPart = isTalk && talk && (talk.userText || talk.reply)
+                        ? `\n${uName}通过对讲说：${talk.userText || ''}\n你当时回应：${talk.reply || ''}`
+                        : '';
+                    const body = text ? `\n${isTalk ? '你当时说的话' : '当时摄像头拍到的画面'}：${text}` : '';
+                    const head = `${timeStr}（${uName} 把通过${place}摄像头${isTalk ? '和你对讲' : '抓拍到你'}的记录发给了你${when ? `，时间是 ${when}` : ''}。）`;
+                    const tail = exposed
+                        ? `（${char.name} 意识到自己被 ${uName} 通过监控看到了。可以在对话里自然反应，不必逐字复述。）`
+                        : `（这是你当时真实发生的事，你自己记得；但你并不知道被 ${uName} 通过监控看到。）`;
+                    content = `${head}${talkPart}${body}\n${tail}`;
+                }
                 else if ((m.type as string) === 'html_card') {
                     // html_card：上下文里只塞纯文字摘要，剥离掉所有 HTML，省 token、不污染 LLM 思考
                     const meta: any = m.metadata || {};

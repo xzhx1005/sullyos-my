@@ -45,6 +45,8 @@
 // | songs 表 | coverImage | 分页逐行 |
 // | daily_schedule 表 | coverImage（日程头图） | 分页逐行 |
 // | gallery 表 | url | 分页逐行 |
+// | monitor_rooms 表 | emptyImage（空房画面） | 分页逐行 |
+// | monitor_records 表 | imageRef（抓拍画面） | 分页逐行 |
 // | assets 表 | wallpaper / lock_wallpaper / wallpaper_user_backup / icon_* /
 // |           | appearance_preset_*（JSON）/ room_custom_assets_list（JSON）/
 // |           | ls_mirror_v1（localStorage 镜像，最容易漏）/ spark_* 等 | 分页逐行 |
@@ -100,6 +102,8 @@ export const REF_SOURCE_STORES = [
     'cc_custom_parts',
     'songs',
     'gallery',
+    'monitor_rooms',
+    'monitor_records',
     'assets',
     'themes',
     'emojis',

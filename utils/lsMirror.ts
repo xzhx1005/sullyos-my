@@ -46,6 +46,7 @@ export const MIRRORED_KEYS: readonly string[] = [
     'study_tutor_presets',
     'check_phone_api',                   // 查手机独立 API
     'date_api',                          // 见面独立 API（陪伴 + 剧情共用）
+    'monitor_api',                       // 监控独立 API
     'push_vapid_v1',                     // VAPID 密钥对，须与浏览器既有推送订阅匹配
     'chat_archive_prompts',
     'chat_active_archive_prompt_id',

@@ -111,6 +111,7 @@ import { fetchLlm } from '../utils/anthropicApi';
 import { demoModelFetch, isDemoModelUrl } from '../utils/demoModel';
 import { getCheckPhoneApi, setCheckPhoneApi } from '../utils/checkPhoneApi';
 import { getDateApi, setDateApi } from '../utils/dateApi';
+import { getMonitorApi, setMonitorApi } from '../utils/monitorApi';
 import { markBackupDone } from '../utils/backupReminder';
 import { normalizeCharacterImpression, normalizeCharacterDefaults } from '../utils/impression';
 import { normalizeModelIds } from '../utils/modelList';
@@ -4356,7 +4357,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               // 角色身上的 groupId 指向这张表，漏导会让导入端全员回落「未分组」
               'characters', 'character_groups', 'messages', 'themes', 'emojis', 'emoji_categories', 'assets', 'gallery',
               'user_profile', 'diaries', 'tasks', 'anniversaries', 'room_todos',
-              'room_notes', 'groups', 'journal_stickers', 'social_posts', 'courses', 'games', 'buy_approvals', 'worldbooks', 'story_theaters', 'story_theater_presets', 'story_theater_masks', 'novels', 'songs',
+              'room_notes', 'groups', 'journal_stickers', 'social_posts', 'courses', 'games', 'buy_approvals', 'monitor_locations', 'monitor_rooms', 'monitor_records', 'monitor_settings', 'worldbooks', 'story_theaters', 'story_theater_presets', 'story_theater_masks', 'novels', 'songs',
               'bank_transactions', 'bank_data',
               'xhs_activities', 'xhs_owned_posts', 'xhs_stock',
               'quizzes', 'guidebook', 'scheduled_messages', 'life_sim',
@@ -4416,6 +4417,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               apiConfig: (mode === 'text_only' || mode === 'full') ? apiConfig : undefined,
               checkPhoneApi: (mode === 'text_only' || mode === 'full') ? getCheckPhoneApi() : undefined,
               dateApi: (mode === 'text_only' || mode === 'full') ? getDateApi() : undefined,
+              monitorApi: (mode === 'text_only' || mode === 'full') ? getMonitorApi() : undefined,
               apiPresets: (mode === 'text_only' || mode === 'full') ? apiPresets : undefined,
               availableModels: (mode === 'text_only' || mode === 'full') ? availableModels : undefined,
               realtimeConfig: (mode === 'text_only' || mode === 'full') ? storedRealtimeConfig : undefined,
@@ -4750,6 +4752,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               courses: 'courses',
               games: 'games',
               buy_approvals: 'buyApprovals',
+              monitor_locations: 'monitorLocations',
+              monitor_rooms: 'monitorRooms',
+              monitor_records: 'monitorRecords',
+              monitor_settings: 'monitorSettings',
               worldbooks: 'worldbooks',
               story_theaters: 'storyTheaters',
               story_theater_presets: 'storyTheaterPresets',
@@ -5448,6 +5454,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           if (data.apiConfig) updateApiConfig(data.apiConfig);
           if (data.checkPhoneApi !== undefined) setCheckPhoneApi(data.checkPhoneApi ?? null);
           if (data.dateApi !== undefined) setDateApi(data.dateApi ?? null);
+          if (data.monitorApi !== undefined) setMonitorApi(data.monitorApi ?? null);
           if (data.availableModels) saveModels(data.availableModels);
           if (data.apiPresets) savePresets(data.apiPresets);
           if (data.realtimeConfig) updateRealtimeConfig(data.realtimeConfig); // 恢复实时感知配置

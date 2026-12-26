@@ -2402,6 +2402,53 @@ const MessageItem = React.memo(({
         return commonLayout(card);
     }
 
+    if (m.type === 'monitor_card') {
+        const meta: any = m.metadata || {};
+        const timeStr = new Date(m.timestamp).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+        const exposed = meta.exposed !== false;
+        const isTalk = meta.kind === 'talk';
+        const kind = isTalk ? '对讲' : '抓拍';
+        const image = Array.isArray(meta.blobRefs) ? meta.blobRefs[0] : '';
+        const talk = meta.talk && typeof meta.talk === 'object' ? meta.talk : null;
+        const card = (
+            <div className="w-64">
+                <div className="sully-chat-card-face relative rounded-2xl overflow-hidden border shadow-[0_8px_28px_rgba(15,23,42,0.45)]"
+                    style={{ borderColor: 'rgba(148,163,184,0.35)', background: 'linear-gradient(160deg,#1e293b 0%,#0f172a 60%,#020617 100%)' }}>
+                    {image && (
+                        <TokenImg value={image} alt="监控画面" className="w-full h-36 object-cover" />
+                    )}
+                    <div className="relative px-3 pt-2.5 pb-2 flex items-center gap-2 border-b" style={{ borderColor: 'rgba(148,163,184,0.2)' }}>
+                        <span className="text-sm leading-none text-emerald-300">●</span>
+                        <div className="flex-1 min-w-0">
+                            <div className="text-[8.5px] tracking-[0.2em] font-bold uppercase text-emerald-300">监控 · {kind}</div>
+                            <div className="text-[12px] text-white/90 font-semibold truncate">
+                                {meta.locationName || ''}{meta.locationName ? ' · ' : ''}{meta.roomName || '监控画面'}
+                            </div>
+                        </div>
+                        <span className="text-[9px] text-white/35">{timeStr}</span>
+                    </div>
+                    <div className="relative px-3 py-2.5 space-y-1">
+                        {talk?.userText && (
+                            <p className="text-[11px] text-sky-300/90 break-words">我：{talk.userText}</p>
+                        )}
+                        {meta.text && (
+                            <p className="text-[12px] leading-[1.55] text-white/85 whitespace-pre-wrap break-words max-h-32 overflow-y-auto no-scrollbar">
+                                {meta.text}
+                            </p>
+                        )}
+                    </div>
+                    <div className="relative px-3 py-1.5 border-t flex items-center justify-between" style={{ borderColor: 'rgba(148,163,184,0.2)' }}>
+                        <span className="text-[9px] italic text-white/40">来自监控</span>
+                        <span className="text-[9px] font-bold tracking-wide" style={{ color: exposed ? '#6ee7b7' : 'rgba(255,255,255,0.4)' }}>
+                            {exposed ? 'TA 已察觉' : 'TA 不知情'}
+                        </span>
+                    </div>
+                </div>
+            </div>
+        );
+        return commonLayout(card);
+    }
+
     if (m.type === 'theater_card') {
         const tMeta: any = m.metadata || {};
         const t: any = tMeta.theater || {};

@@ -29,6 +29,7 @@ import {
   PenNib,
   ShoppingCart,
   Books,
+  VideoCamera,
 } from '@phosphor-icons/react';
 
 // SVG 图标库 - Phosphor Icons
@@ -60,6 +61,7 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   PhotoStudio: ({ className }) => <Camera className={className} weight="regular" />,
   BuyApproval: ({ className }) => <ShoppingCart className={className} weight="regular" />,
   Extras: ({ className }) => <Books className={className} weight="regular" />,
+  Monitor: ({ className }) => <VideoCamera className={className} weight="regular" />,
 };
 
 export const INSTALLED_APPS: AppConfig[] = [
@@ -91,6 +93,7 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.PhotoStudio, name: '照相馆', icon: 'PhotoStudio', color: 'rose' },
   { id: AppID.BuyApproval, name: '买了吗', icon: 'BuyApproval', color: 'amber' },
   { id: AppID.Extras, name: '番外', icon: 'Extras', color: 'violet' },
+  { id: AppID.Monitor, name: '监控', icon: 'Monitor', color: 'slate' },
   // { id: AppID.QQBridge, name: 'QQ 桥', icon: 'QQBridge', color: 'sky' }, // Hidden temporarily
 ];
 

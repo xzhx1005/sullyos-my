@@ -34,6 +34,7 @@ export const SELF_SAFE_AREA_APPS: ReadonlySet<AppID> = new Set<AppID>([
     AppID.PhotoStudio,
     AppID.BuyApproval,
     AppID.Extras,
+    AppID.Monitor,
 ]);
 
 // 外壳是否需要替这个 App 让出安全区：不在自理名单里的才需要。

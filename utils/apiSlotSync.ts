@@ -23,6 +23,7 @@ import { isUserSpaceDeleting, listUserSpaces, SESSION_SPACE_ID } from './userSpa
 
 const CHECK_PHONE_LS_KEY = 'check_phone_api';
 const DATE_API_LS_KEY = 'date_api';
+const MONITOR_API_LS_KEY = 'monitor_api';
 const WORLD_HOME_LS_KEY = 'world_home_api';
 const STUDY_API_LS_KEY = 'study_api_config';
 const FRIEND_FEED_ASSET_ID = 'friend_feed_api';
@@ -138,6 +139,9 @@ export async function collectPresetUsageSummary(
 
   const dateApi = readJsonKey<DialogueApiConfig>(DATE_API_LS_KEY);
   if (isSlotActivelyBoundToPreset(dateApi, presetId)) labels.push('见面');
+
+  const monitorApi = readJsonKey<DialogueApiConfig>(MONITOR_API_LS_KEY);
+  if (isSlotActivelyBoundToPreset(monitorApi, presetId)) labels.push('监控');
 
   const worldHome = readJsonKey<DialogueApiConfig>(WORLD_HOME_LS_KEY);
   if (isSlotActivelyBoundToPreset(worldHome, presetId)) labels.push('家园');
@@ -311,7 +315,7 @@ export async function refreshPresetSnapshotsEverywhere(preset: ApiPreset): Promi
 }> {
   const nextSlot = slotFromPreset(preset);
 
-  for (const key of [CHECK_PHONE_LS_KEY, DATE_API_LS_KEY, WORLD_HOME_LS_KEY, STUDY_API_LS_KEY]) {
+  for (const key of [CHECK_PHONE_LS_KEY, DATE_API_LS_KEY, MONITOR_API_LS_KEY, WORLD_HOME_LS_KEY, STUDY_API_LS_KEY]) {
     const stored = readJsonKey<DialogueApiConfig>(key);
     if (isSlotActivelyBoundToPreset(stored, preset.id)) {
       writeJsonKey(key, nextSlot);
@@ -389,7 +393,7 @@ export async function autoBindLegacyStorageSlotsOnce(presets: readonly ApiPreset
 }> {
   if (presets.length === 0) return { updatedCharacters: null };
 
-  for (const key of [CHECK_PHONE_LS_KEY, DATE_API_LS_KEY, WORLD_HOME_LS_KEY, STUDY_API_LS_KEY]) {
+  for (const key of [CHECK_PHONE_LS_KEY, DATE_API_LS_KEY, MONITOR_API_LS_KEY, WORLD_HOME_LS_KEY, STUDY_API_LS_KEY]) {
     const stored = readJsonKey<DialogueApiConfig>(key);
     if (stored && !stored.presetId && !isBlankApiSlot(stored)) {
       const bound = autoBindUniquePreset(stored, presets, { credentialsOnly: true });
