@@ -110,6 +110,7 @@ import { autoBindLegacyStorageSlotsOnce, claimEmotionApiMigration, isSlotActivel
 import { fetchLlm } from '../utils/anthropicApi';
 import { demoModelFetch, isDemoModelUrl } from '../utils/demoModel';
 import { getCheckPhoneApi, setCheckPhoneApi } from '../utils/checkPhoneApi';
+import { getDateApi, setDateApi } from '../utils/dateApi';
 import { markBackupDone } from '../utils/backupReminder';
 import { normalizeCharacterImpression, normalizeCharacterDefaults } from '../utils/impression';
 import { normalizeModelIds } from '../utils/modelList';
@@ -4414,6 +4415,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               ...buildBackupChannelMeta(),
               apiConfig: (mode === 'text_only' || mode === 'full') ? apiConfig : undefined,
               checkPhoneApi: (mode === 'text_only' || mode === 'full') ? getCheckPhoneApi() : undefined,
+              dateApi: (mode === 'text_only' || mode === 'full') ? getDateApi() : undefined,
               apiPresets: (mode === 'text_only' || mode === 'full') ? apiPresets : undefined,
               availableModels: (mode === 'text_only' || mode === 'full') ? availableModels : undefined,
               realtimeConfig: (mode === 'text_only' || mode === 'full') ? storedRealtimeConfig : undefined,
@@ -5445,6 +5447,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           }
           if (data.apiConfig) updateApiConfig(data.apiConfig);
           if (data.checkPhoneApi !== undefined) setCheckPhoneApi(data.checkPhoneApi ?? null);
+          if (data.dateApi !== undefined) setDateApi(data.dateApi ?? null);
           if (data.availableModels) saveModels(data.availableModels);
           if (data.apiPresets) savePresets(data.apiPresets);
           if (data.realtimeConfig) updateRealtimeConfig(data.realtimeConfig); // 恢复实时感知配置

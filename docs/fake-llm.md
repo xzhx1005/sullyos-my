@@ -150,9 +150,11 @@ API 设置里地址指到假模型，模型填 `fake/<场景名>`。模型名会
 | 向量化 | 记忆宫殿的 Embedding 配置，不回退，假模型不提供 Embedding | `hooks/useChatAI.ts` |
 | 日程生成（本地或云端代跑） | 全局主对话 API 原值，不看角色独立 API | `apps/Chat.tsx` → `utils/scheduleGenerator.ts` |
 | 人格模拟（本地或云端代跑） | 查手机的独立 API，没设用全局主对话 API | `apps/CheckPhone.tsx`、`utils/checkPhoneApi.ts` |
+| 见面陪伴、剧情剧场正文 | 见面独立 API（陪伴：→ 角色独立 → 全局；剧情：→ 全局），没设用全局主对话 API | `apps/DateApp.tsx`、`components/date/story/StoryTheaterSession.tsx`、`utils/dateApi.ts` |
+| 剧情事件盒摘要 / 自动归档 / 手动归档 / 重新总结 | 全局主对话 API | `components/date/story/StoryTheaterSession.tsx`、`components/date/story/StoryTheater.tsx`、`components/date/story/StoryArchivePanel.tsx` |
 | 梦境（本地或云端代跑） | 全局主对话 API 原值 | `apps/DreamTheater.tsx` |
 
-所以：调试面板一键换的是全局主对话 API。设了独立 API 的角色、单独配了情绪副 API / 记忆宫殿副 API / 查手机 API 的链路，仍然走原来那套真 API。面板会列出用独立 API 的角色。
+所以：调试面板一键换的是全局主对话 API。设了独立 API 的角色、单独配了情绪副 API / 记忆宫殿副 API / 查手机 API / 见面 API 的链路，仍然走原来那套真 API。面板会列出用独立 API 的角色。
 
 模型名是云端凭据的一部分（`primaryModel`），所以 `fake/<场景名>` 会原样带到云端。
 

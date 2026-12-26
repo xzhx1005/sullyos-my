@@ -203,6 +203,7 @@ describe('单用户格式', () => {
             cloudBackupConfig: JSON.parse(local.os_cloud_backup_config),
             pushVapid: JSON.parse(local.push_vapid_v1),
             checkPhoneApi: { baseUrl: 'https://phone.example', model: 'p', apiKey: secret('phone') },
+            dateApi: { baseUrl: 'https://date.example', model: 'd', apiKey: secret('date') },
             memoryPalaceConfig: { embedding: { baseUrl: 'e', apiKey: secret('embed'), model: 'e', dimensions: 1 }, rerank: { enabled: true, baseUrl: 'r', apiKey: secret('rerank'), model: 'r', topN: 3 }, lightLLM: { baseUrl: 'l', apiKey: secret('light'), model: 'l' } },
             studyApiConfig: { baseUrl: 's', apiKey: secret('study'), model: 's' },
             remoteVectorConfig: { enabled: true, supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: secret('supabase') },
@@ -267,7 +268,7 @@ describe('单用户格式', () => {
 describe('登记表', () => {
     it('已知存密钥的本地设置键都登记了', () => {
         const known = [
-            'os_api_config', 'os_api_presets', 'check_phone_api', 'study_api_config', 'world_home_api', 'os_memory_palace_config',
+            'os_api_config', 'os_api_presets', 'check_phone_api', 'date_api', 'study_api_config', 'world_home_api', 'os_memory_palace_config',
             'os_realtime_config', 'os_remote_vector_config', 'os_cloud_backup_config', 'push_vapid_v1', 'aetheros.mcp.servers',
             'sully_music_cfg_v1', USER_LOCATION_STORAGE_KEY, 'browser_brave_key', 'sully_firecrawl_api_key', 'sully_firecrawl_api_key_v1',
             'sully:tikhub:key:v1', 'sully_video_parse_key_v1', 'vr_po_admin_token', 'aetheros.luckin.mcpToken', 'aetheros.mcd.mcpToken',

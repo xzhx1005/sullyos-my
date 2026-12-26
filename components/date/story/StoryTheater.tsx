@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { readShareFile } from '../../../utils/pngShare';
-import { Archive, ArrowLeft, Database, DownloadSimple, FilmSlate, Plus, SpinnerGap, Trash, UploadSimple, UsersThree, X } from '@phosphor-icons/react';
+import { Archive, ArrowLeft, Database, DownloadSimple, FilmSlate, Plus, PlugsConnected, SpinnerGap, Trash, UploadSimple, UsersThree, X } from '@phosphor-icons/react';
 import { useOS } from '../../../context/OSContext';
 import TokenImg from '../../os/TokenImg';
 import type { StoryTheaterEntry, StoryTheaterMask, StoryTheaterMaskSelection, StoryTheaterPreset } from '../../../types';
@@ -20,6 +20,7 @@ import {
 import StoryMaskBox from './StoryMaskBox';
 import StoryPresetMaker from './StoryPresetMaker';
 import { archiveStoryManually, saveStoryTheaterPreservingArchives } from '../../../utils/storyTheaterArchive';
+import DateApiSettingsModal from '../DateApiSettingsModal';
 import StoryTheaterEditor from './StoryTheaterEditor';
 import StoryTheaterSession from './StoryTheaterSession';
 import StoryVectorMemoryPanel from './StoryVectorMemoryPanel';
@@ -46,6 +47,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
     const [maskLocked, setMaskLocked] = useState(false);
     const [deletingEntry, setDeletingEntry] = useState<StoryTheaterEntry | null>(null);
     const [deletingStory, setDeletingStory] = useState(false);
+    const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
     const importInput = useRef<HTMLInputElement>(null);
     const presets = useMemo(() => withBuiltInStoryPresets(customPresets), [customPresets]);
     const activeEntries = useMemo(() => entries.filter(entry => !isStoryInExtras(entry)), [entries]);
@@ -238,7 +240,10 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
             <div className='h-16 px-4 flex items-center gap-3'>
                 <button onClick={onClose} className='w-9 h-9 rounded-full grid place-items-center'><ArrowLeft size={20} /></button>
                 <div><div className='text-[9px] uppercase tracking-[.24em] font-bold text-violet-500'>Meet</div><h1 className='font-semibold'>见面</h1></div>
-                <StoryAppearanceButton className='ml-auto bg-white border border-slate-200' />
+                <div className='ml-auto flex items-center gap-2'>
+                    <button type='button' aria-label='见面 API 设置' title='见面 API 设置' onClick={() => setApiSettingsOpen(true)} className='w-9 h-9 rounded-full bg-white border border-slate-200 grid place-items-center text-violet-600'><PlugsConnected size={18} /></button>
+                    <StoryAppearanceButton className='bg-white border border-slate-200' />
+                </div>
                 <button onClick={() => { setMaskLocked(false); setActiveEntry({ ...createStoryTheaterDraft(), presetId: presets[0]?.id }); setView('editor'); }} className='w-10 h-10 rounded-full bg-slate-900 text-white grid place-items-center'><Plus size={19} /></button>
             </div>
             <div className='mx-5 mb-4 grid grid-cols-2 p-1 rounded-xl bg-slate-200'>
@@ -292,6 +297,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
                 <div className='mt-5 grid grid-cols-2 gap-3'><button disabled={deletingStory} onClick={() => setDeletingEntry(null)} className='h-12 rounded-2xl border border-slate-200 bg-white text-xs font-bold text-slate-600 disabled:opacity-30'>取消</button><button disabled={deletingStory} onClick={() => void confirmDeleteEntry()} className='h-12 rounded-2xl bg-rose-600 text-white text-xs font-bold disabled:opacity-40'>{deletingStory ? <SpinnerGap size={17} className='mx-auto animate-spin' /> : '删除整个剧情'}</button></div>
             </div>
         </div>}
+        <DateApiSettingsModal open={apiSettingsOpen} onClose={() => setApiSettingsOpen(false)} />
     </div>;
 };
 

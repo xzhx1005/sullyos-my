@@ -13,6 +13,7 @@ import ObserveSettings from './ObserveSettings';
 import DateExtraPresets from './DateExtraPresets';
 import DateSupplementField from './DateSupplementField';
 import DateArtworkSettings from './DateArtworkSettings';
+import DateApiSettingsModal from './DateApiSettingsModal';
 import Section from './DateSettingsSection';
 import { DateFeatureHeader, DateSettingSwitch } from './DateSettingsControls';
 import { isAwayCloudRoute } from '../../utils/awayMessage';
@@ -104,6 +105,7 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, experience, o
     const pageRef = useRef<HTMLDivElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
     const [previewOpen, setPreviewOpen] = useState(true);
+    const [apiModalOpen, setApiModalOpen] = useState(false);
     useEffect(() => {
         const viewport = window.visualViewport;
         let frame = 0;
@@ -291,6 +293,16 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, experience, o
                     </div>
                 </section>
 
+                <section className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4" aria-label="见面 API">
+                    <div className="flex items-center justify-between gap-4">
+                        <div className="min-w-0">
+                            <h3 className="text-xs font-bold text-slate-400 uppercase">见面 API</h3>
+                            <p className="text-[11px] text-slate-400 mt-1">陪伴和剧情剧场共用。未单独设置时跟随角色或全局主对话 API。</p>
+                        </div>
+                        <button type="button" onClick={() => setApiModalOpen(true)} className="shrink-0 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white active:scale-95 transition-transform">设置</button>
+                    </div>
+                </section>
+
                 <section className="date-settings-features" aria-label="见面互动设置">
                     <ObserveSettings char={char} />
                     <ActionChoicesSection char={char} />
@@ -340,6 +352,7 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, experience, o
             </div>
 
             </div>
+            <DateApiSettingsModal open={apiModalOpen} onClose={() => setApiModalOpen(false)} />
         </div>
     );
 };

@@ -10,7 +10,6 @@
  *   - 飞书多维表格集成                        → /feishu/*
  *   - Cloudflare API 中转（一键部署后端用）    → /cf-api
  *   - 主动消息 2.0 部署代码包代拉              → /amsg-bundle
- *   - 好友圈微博扫码和只读同步、微博图片      → /weibo /weibo-image
  *   - 语音合成（ElevenLabs / Fish Audio）     → /elevenlabs/tts /fishaudio/tts
  *   - 付费语音识别                            → /minimax/stt /fishaudio/stt /elevenlabs/stt
  *   - 作曲（Replicate）                       → /replicate/*

@@ -17,7 +17,8 @@ import { loadChatInputPreferences } from './chatInputPreferences';
 import { readFloatingSettingsUsage } from './floatingSettings';
 import { clampManualContextLimit, resolveContextRangeMode } from './chatContextRange';
 import { dialogueMaxTokens, resolveDialogueApi } from './characterApi';
-import { isBlankApiSlot, readStoredPresets, inspectSlotPresetBinding, resolveAuxiliaryApi, resolveGlobalMainApi } from './apiSlots';
+import { isBlankApiSlot, readStoredPresets, inspectSlotPresetBinding, resolveAuxiliaryApi, resolveEffectiveSlot, resolveGlobalMainApi } from './apiSlots';
+import { getRawDateApiSlot } from './dateApi';
 import { llmApiType } from './llmEndpoint';
 import { resolveMemoryPalaceWaterline } from './memoryPalace/waterline';
 import { ActiveMsgStore, isInstantChatSwitchedOn } from './activeMsgStore';
@@ -128,6 +129,18 @@ export async function readHelpDeskSettings(os: SettingsSource, char?: CharacterP
         },
         悬浮球设置入口: readFloatingSettingsUsage(),
         API预设: { 数量: readStoredPresets().length, 主对话使用预设: inspectSlotPresetBinding(apiConfig).status === 'bound', 首次配置入口: '设置 → API → 新建预设 → 创建并选用' },
+        见面独立API: (() => {
+            const slot = getRawDateApiSlot();
+            const binding = inspectSlotPresetBinding(slot);
+            if (binding.status === 'empty') return '未单独设置（陪伴跟随角色或全局，剧情跟随全局）';
+            const effective = resolveEffectiveSlot(slot);
+            return {
+                来源: binding.status === 'bound' ? '绑定预设' : binding.status === 'deleted_preset' ? '原预设已删除' : '单独填写',
+                配置: effective ? endpointFields(effective) : '未能读取',
+                接口: effective ? llmApiType(effective) : undefined,
+                适用范围: '陪伴与剧情剧场正文；事件盒摘要/归档、离开提醒不跟随',
+            };
+        })(),
         主对话: { ...endpointFields(effectiveMain), 接口: llmApiType(effectiveMain), 流式: !!effectiveMain.stream, 输出上限: dialogueMaxTokens(effectiveMain) },
         // 设置 → API 配置 → 决策模型。只投影配没配和各用途开关，Key、地址和模型都不进答疑。
         决策模型: isDecisionApiReady(apiConfig.decisionApi)

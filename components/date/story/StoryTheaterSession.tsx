@@ -22,6 +22,7 @@ import TokenImg from '../../os/TokenImg';
 import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
 import type { CharacterProfile, Message, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
 import { DB } from '../../../utils/db';
+import { resolveDateAppApi } from '../../../utils/dateApi';
 import { ContextBuilder } from '../../../utils/context';
 import { safeResponseJson, extractContent } from '../../../utils/safeApi';
 import {
@@ -646,11 +647,12 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         onPromptTokens?: (tokens: number) => void,
         purpose = '剧情见面生成',
     ): Promise<string> => {
+        const dialogueApi = resolveDateAppApi(apiConfig);
         const generationSettings = prepareStoryGenerationSettings(settings, entry.omitSamplingParams === true);
-        const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+        const response = await fetch(`${dialogueApi.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
-            body: JSON.stringify({ model: apiConfig.model, messages: payload, stream: false, ...generationSettings }),
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${dialogueApi.apiKey}` },
+            body: JSON.stringify({ model: dialogueApi.model, messages: payload, stream: false, ...generationSettings }),
             __sullyMeta: { appId: 'date', appName: '见面', ...theaterCharMeta, purpose },
         } as RequestInit);
         const data = await safeResponseJson(response);

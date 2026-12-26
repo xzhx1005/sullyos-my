@@ -29,6 +29,7 @@ const baseEndpoints: ConfiguredEndpointSnapshot = {
         { name: '备用 Gemini', baseUrl: 'https://gemini-proxy.example.com/v1' },
     ],
     checkPhoneApiBaseUrl: 'https://checkphone-llm.example.com/v1',
+    dateApiBaseUrl: 'https://date-llm.example.com/v1',
     embeddingBaseUrl: 'https://api.siliconflow.cn/v1',
     lightLlmBaseUrl: 'https://light-llm.example.com/v1',
     rerankBaseUrl: 'https://rerank.example.com/v1',
@@ -237,6 +238,15 @@ describe('identifyNetworkRequestSource（多来源精确识别）', () => {
             endpoints: baseEndpoints,
         });
         expect(lightLlm.source).toContain('记忆宫殿副模型');
+
+        const dateMeeting = identifyNetworkRequestSource({
+            url: 'https://date-llm.example.com/v1/chat/completions',
+            method: 'POST',
+            explicitMeta: { appId: 'date', appName: '见面', purpose: '故事推进' },
+            endpoints: baseEndpoints,
+        });
+        expect(dateMeeting.configSource).toBe('见面 → 独立 API');
+        expect(dateMeeting.source).toBe('对话模型 · 见面（故事推进）');
     });
 
     it('把记忆宫殿 Embedding / Rerank / Supabase 与主动消息和主对话明确分开', () => {

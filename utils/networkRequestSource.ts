@@ -72,6 +72,7 @@ export interface ConfiguredEndpointSnapshot {
     mainApiBaseUrl?: string;
     apiPresets?: Array<{ name?: string; baseUrl?: string }>;
     checkPhoneApiBaseUrl?: string;
+    dateApiBaseUrl?: string;
     embeddingBaseUrl?: string;
     lightLlmBaseUrl?: string;
     rerankBaseUrl?: string;
@@ -341,6 +342,11 @@ export const readConfiguredEndpointsSnapshot = (
         snap.checkPhoneApiBaseUrl = checkPhoneCfg.baseUrl.trim();
     }
 
+    const dateApiCfg = readJson('date_api');
+    if (typeof dateApiCfg?.baseUrl === 'string' && dateApiCfg.baseUrl.trim()) {
+        snap.dateApiBaseUrl = dateApiCfg.baseUrl.trim();
+    }
+
     const palaceCfg = readJson('os_memory_palace_config');
     if (palaceCfg && typeof palaceCfg === 'object') {
         if (typeof palaceCfg.embedding?.baseUrl === 'string' && palaceCfg.embedding.baseUrl.trim()) {
@@ -526,6 +532,10 @@ const matchLlmConfigSource = (
         && !matchesEndpointPrefix(targetHrefLower, targetOriginLower, endpoints.mainApiBaseUrl)) {
         return '查手机 → 独立 API';
     }
+    if (matchesEndpointPrefix(targetHrefLower, targetOriginLower, endpoints.dateApiBaseUrl)
+        && !matchesEndpointPrefix(targetHrefLower, targetOriginLower, endpoints.mainApiBaseUrl)) {
+        return '见面 → 独立 API';
+    }
     if (matchedPreset?.name) {
         return `对话 API（预设：${matchedPreset.name}）`;
     }
@@ -690,6 +700,8 @@ export const identifyNetworkRequestSource = (input: IdentifyNetworkRequestInput)
             subTitle = '记忆宫殿副模型';
         } else if (configSource === '查手机 → 独立 API') {
             subTitle = '查手机独立 API';
+        } else if (configSource === '见面 → 独立 API') {
+            subTitle = '见面独立 API';
         } else {
             subTitle = isAnthropic ? `Anthropic Messages (${parsed.host})` : `生成请求 (${parsed.host})`;
         }

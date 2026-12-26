@@ -448,8 +448,8 @@ iOS 安装包里，私聊和群聊输入框的占位文字是「回复由 AI 生
 在「设置 → API 配置 → 生图」接入并开启生图接口后，每条新动态都会配图：角色先写 1–3 张文字画面描述，再逐张生成真实图片，一轮最多 3 张；模型漏写描述时用正文兜底，保证每条新帖至少一张。角色人设里的生图参考图会一起用于保持形象；动态内容写到你的名字/网名，或本轮是与你有关的路人时，还会带上你档案里的参考图。没配生图或某张没画成时，对应内容仍保留为文字配图，不影响动态发布。
 
 ## 见面 | 约会 | 剧情剧场 | OBSERVE
-能力：陪伴体验预设、本场文风与场景、可编辑行动建议、感知场景、观测面板、挂起见面、剧情剧场、剧场事件盒拆开与回退、场景布置的浅色阅读与头像、正文字号、iPhone 返回
-核对：[DateSettings.tsx](../components/date/DateSettings.tsx)、[DateApp.tsx](../apps/DateApp.tsx)、[StoryTheaterSession.tsx](../components/date/story/StoryTheaterSession.tsx)、[StoryArchivePanel.tsx](../components/date/story/StoryArchivePanel.tsx)、[date-observe.md](date-observe.md)、[date-leave-reminder.md](date-leave-reminder.md)
+能力：陪伴体验预设、本场文风与场景、可编辑行动建议、感知场景、观测面板、挂起见面、剧情剧场、剧场事件盒拆开与回退、场景布置的浅色阅读与头像、正文字号、见面独立 API、iPhone 返回
+核对：[DateSettings.tsx](../components/date/DateSettings.tsx)、[DateApp.tsx](../apps/DateApp.tsx)、[StoryTheaterSession.tsx](../components/date/story/StoryTheaterSession.tsx)、[StoryArchivePanel.tsx](../components/date/story/StoryArchivePanel.tsx)、[dateApi.ts](../utils/dateApi.ts)、[date-observe.md](date-observe.md)、[date-leave-reminder.md](date-leave-reminder.md)
 
 ### iPhone 返回 · 场景布置、浅色阅读模式与阅读头像
 
@@ -460,6 +460,10 @@ iOS 安装包里，私聊和群聊输入框的占位文字是「回复由 AI 生
 ### 字体大小
 
 见面设置 →「字体大小」拖动滑块，七档（小 / 较小 / 标准 / 较大 / 大 / 超大 / 特大），和微信一样的档位。见面（陪伴）和剧情剧场正文共用这一档，随本机外观设置保存；标准档等于原来的排版，选别的档才会覆盖。白框自定义 CSS 里写了字号的，仍以白框为准。
+
+### 见面独立 API
+
+场景布置的「见面 API」或剧情列表顶部的插头按钮可打开见面独立 API 设置，陪伴和剧情剧场正文共用这一份配置，可跟随角色与全局，或绑定预设、单独填写。未单独设置时，陪伴按「角色独立 API → 全局主对话 API」、剧情按全局主对话 API 生成；剧情事件盒摘要、手动归档和重新总结仍跟随全局主对话 API。离开提醒、记忆宫殿副 API、向量、识图和语音也沿用原配置。该配置随本地系统/用户空间备份保存，导出不含密钥时会被剥离。
 
 ### 进入见面
 选角色 → 可先选「本次文风」→ 选择「靠近 TA」「让 TA 靠近」或「直接见面」票券 → 点「确认进入」。票根的向上箭头用于选中这张票，点下方「确认进入」才开始。前两种确认后生成开场，再点「走过去 / 见到 TA」；直接见面不生成开场。进入后默认是阅读模式，可在菜单里切到立绘模式。输入对白或动作，或者点「继续」让角色顺着当前气氛接下去；点击文本框只播放已生成的下一行。想重新准备场景用重新感知，只对角色刚才一句不满意用重掷回复。

@@ -4677,6 +4677,8 @@ export interface FullBackupData {
     apiConfig?: APIConfig;
     /** 查手机 App 独立 API；null/缺省时跟随聊天默认。 */
     checkPhoneApi?: APIConfig | null;
+    /** 见面（陪伴 + 剧情共用）独立 API；null/缺省时跟随角色或全局。 */
+    dateApi?: APIConfig | null;
     pushVapid?: { vapidPublicKey: string; vapidPrivateKey: string; vapidEmail?: string; updatedAt?: number; };
     /**
      * 主动消息 2.0 的全局配置：Worker 地址、共享密钥、一键部署生成的 AMSG_MASTER_KEY、

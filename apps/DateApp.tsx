@@ -1,5 +1,5 @@
 import { hasSeenDateEntryGuide, markDateEntryGuideSeen } from '../utils/dateEntryGuide';
-import { resolveDialogueApi } from '../utils/characterApi';
+import { resolveDateAppApi } from '../utils/dateApi';
 import { useDateMessageHistory } from '../utils/useDateMessageHistory';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
 
@@ -308,7 +308,7 @@ const DateApp: React.FC = () => {
     // peek / send / reroll 共用的 LLM 调用（提示词构建统一在 utils/datePrompts.ts）
     const callLLM = async (messages: ApiMessage[], temperature: number, speaker = char, purpose = '见面对话'): Promise<ReturnType<typeof extractDateActionChoices>> => {
         try {
-        const dialogueApi = resolveDialogueApi(apiConfig, speaker);
+        const dialogueApi = resolveDateAppApi(apiConfig, speaker);
         const response = await fetch(`${dialogueApi.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${dialogueApi.apiKey}` },
@@ -447,7 +447,7 @@ const DateApp: React.FC = () => {
                 useVisionDescriptions: apiConfig.visionApi?.enabled === true,
                 openingMode: selectedOpening,
             }));
-            const { body: content, choices } = await callLLM(messages, resolveDialogueApi(apiConfig, c).temperature ?? 0.85, c, '见面开场');
+            const { body: content, choices } = await callLLM(messages, resolveDateAppApi(apiConfig, c).temperature ?? 0.85, c, '见面开场');
             if (requestId === peekRequestRef.current) { setPeekStatus(content); setPeekChoices(choices); }
 
         } catch (e: any) {
@@ -569,7 +569,7 @@ const DateApp: React.FC = () => {
             useVisionDescriptions: apiConfig.visionApi?.enabled === true,
             inPersonNotes: inPerson?.text,
         });
-        const { body: rawContent, choices } = await callLLM(messages, resolveDialogueApi(apiConfig, char).temperature ?? 0.85, char, '见面对话');
+        const { body: rawContent, choices } = await callLLM(messages, resolveDateAppApi(apiConfig, char).temperature ?? 0.85, char, '见面对话');
 
         // 3. Save AI Response
         await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'text', content: rawContent, metadata: { source: 'date', dateEncounterId: currentEncounterId, dateActionChoices: choices } });
@@ -583,7 +583,7 @@ const DateApp: React.FC = () => {
         // Memory Palace 后台流程（不阻塞返回，与聊天侧一致）
         runMemoryPalacePostHook(char);
 
-        return parsed.assistantSurface || parsed.canonical;
+        return rawContent;
     };
 
     const handleReroll = async (): Promise<string> => {
@@ -619,7 +619,7 @@ const DateApp: React.FC = () => {
                 emojis,
                 useVisionDescriptions: apiConfig.visionApi?.enabled === true,
             }));
-            const { body: content, choices } = await callLLM(messages, Math.max(resolveDialogueApi(apiConfig, char).temperature ?? 0.85, 0.9), char, '重随见面开场');
+            const { body: content, choices } = await callLLM(messages, Math.max(resolveDateAppApi(apiConfig, char).temperature ?? 0.85, 0.9), char, '重随见面开场');
             // 生成成功后才动库：先删旧开场、再带 isOpening 落新开场，请求失败时原剧情不丢
             await DB.deleteMessage(lastMsg.id);
             await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'text', content, metadata: { ...lastMsg.metadata, source: 'date', isOpening: true, dateActionChoices: choices } });
@@ -652,7 +652,7 @@ const DateApp: React.FC = () => {
             useVisionDescriptions: apiConfig.visionApi?.enabled === true,
         });
         // Reroll 略调高温度求多样性，但绝不低于用户配置的基线。
-        const { body: rawContent, choices } = await callLLM(messages, Math.max(resolveDialogueApi(apiConfig, char).temperature ?? 0.85, 0.9), char, '重随见面回复');
+        const { body: rawContent, choices } = await callLLM(messages, Math.max(resolveDateAppApi(apiConfig, char).temperature ?? 0.85, 0.9), char, '重随见面回复');
 
         // 生成成功后才删旧回复：以前先删后调 API，请求一失败上一条剧情就永久消失
         await DB.deleteMessage(lastMsg.id);
