@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { getEmbeddings } from './embedding';
+import { getEmbeddings, resetEmbeddingFailureCooldown } from './embedding';
 import type { EmbeddingConfig } from './types';
 
 // 这组测试守护「分批 / 并行不破坏结果」这条契约：
@@ -22,6 +22,7 @@ let batchSizes: number[] = [];
 let batchInputs: string[][] = [];
 
 beforeEach(() => {
+    resetEmbeddingFailureCooldown();
     batchSizes = [];
     batchInputs = [];
     // mock fetch：把每条输入文本「原样编码」进它的向量第一位。
@@ -194,5 +195,134 @@ describe('getEmbeddings 批量 400 自动降级为逐条', () => {
         const out = await getEmbeddings(['7'], config);
         expect(out[0][0]).toBe(7);
         expect(calls).toBe(2);
+    });
+});
+
+describe('getEmbeddings 请求超时', () => {
+    it('请求一直挂起 → 15 秒超时中止 → 重试一次 → 抛明确的超时错误', async () => {
+        vi.useFakeTimers();
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const signals: AbortSignal[] = [];
+            global.fetch = vi.fn((_url: any, init: any) => new Promise((_resolve, reject) => {
+                signals.push(init.signal);
+                // 按 Safari 实际行为：中止时抛 AbortError('Fetch is aborted')，不带自定义 reason
+                init.signal.addEventListener('abort', () => reject(new DOMException('Fetch is aborted', 'AbortError')));
+            })) as any;
+
+            const pending = getEmbeddings(['挂起'], config).catch(e => e);
+            await vi.advanceTimersByTimeAsync(15_000); // 首次尝试超时
+            await vi.advanceTimersByTimeAsync(1_000);  // 重试等待
+            await vi.advanceTimersByTimeAsync(15_000); // 重试也超时
+            const err: any = await pending;
+
+            expect(signals).toHaveLength(2);
+            expect(signals[0]).toBeInstanceOf(AbortSignal);
+            expect(signals[0].aborted).toBe(true);
+            expect(err.name).toBe('TimeoutError');
+            expect(err.message).toContain('15 秒内未收到响应');
+        } finally {
+            warnSpy.mockRestore();
+            errorSpy.mockRestore();
+            vi.useRealTimers();
+        }
+    });
+});
+
+describe('getEmbeddings 失败冷却', () => {
+    it('超时重试耗尽后进入冷却：冷却期内快速失败不再发请求，手动测试可绕过，到期后恢复', async () => {
+        vi.useFakeTimers();
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            let calls = 0;
+            global.fetch = vi.fn((_url: any, init: any) => {
+                calls++;
+                return new Promise((_resolve, reject) => {
+                    init.signal.addEventListener('abort', () => reject(new DOMException('Fetch is aborted', 'AbortError')));
+                });
+            }) as any;
+
+            const pending = getEmbeddings(['挂起'], config).catch(e => e);
+            await vi.advanceTimersByTimeAsync(15_000); // 首次尝试超时
+            await vi.advanceTimersByTimeAsync(1_000);  // 重试等待
+            await vi.advanceTimersByTimeAsync(15_000); // 重试也超时
+            await pending;
+            expect(calls).toBe(2);
+
+            // 冷却期内：同配置直接快速失败，不再发起 fetch，也不重复刷 console.error
+            const errorCallsBefore = errorSpy.mock.calls.length;
+            await expect(getEmbeddings(['再来'], config)).rejects.toThrow(/冷却中/);
+            expect(calls).toBe(2);
+            expect(errorSpy.mock.calls.length).toBe(errorCallsBefore);
+
+            // 手动「测试连接」带 bypassCooldown：始终真实发请求
+            const bypass = getEmbeddings(['测试文本'], config, { bypassCooldown: true }).catch(e => e);
+            await vi.advanceTimersByTimeAsync(15_000);
+            await vi.advanceTimersByTimeAsync(1_000);
+            await vi.advanceTimersByTimeAsync(15_000);
+            await bypass;
+            expect(calls).toBe(4);
+
+            // 冷却到期后恢复真实请求（这次返回成功）
+            global.fetch = vi.fn(async (_url: any, init: any) => {
+                const input: string[] = JSON.parse(init.body).input;
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({
+                        data: input.map((_, index) => ({ index, embedding: [1, 0] })),
+                    }),
+                } as any;
+            }) as any;
+            await vi.advanceTimersByTimeAsync(120_001);
+            const out = await getEmbeddings(['恢复'], config);
+            expect(out).toHaveLength(1);
+        } finally {
+            warnSpy.mockRestore();
+            errorSpy.mockRestore();
+            vi.useRealTimers();
+        }
+    });
+
+    it('5xx 重试耗尽进入冷却；更换 Key 视为新配置不受旧冷却影响；成功请求解除冷却', async () => {
+        vi.useFakeTimers();
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            let calls = 0;
+            global.fetch = vi.fn(async () => {
+                calls++;
+                return { ok: false, status: 500, text: async () => 'oops' } as any;
+            }) as any;
+
+            const failed = getEmbeddings(['x'], config).catch(e => e);
+            await vi.advanceTimersByTimeAsync(1_000); // 首次 500 后的重试等待
+            await failed;
+            expect(calls).toBe(2);
+
+            // 同配置冷却中
+            await expect(getEmbeddings(['x'], config)).rejects.toThrow(/冷却中/);
+            expect(calls).toBe(2);
+
+            // 换了 Key = 新配置，立刻真实请求（这次成功）
+            global.fetch = vi.fn(async (_url: any, init: any) => {
+                calls++;
+                const input: string[] = JSON.parse(init.body).input;
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({ data: input.map((_, index) => ({ index, embedding: [0, 1] })) }),
+                } as any;
+            }) as any;
+            const out = await getEmbeddings(['x'], { ...config, apiKey: 'other-key' });
+            expect(out).toHaveLength(1);
+            expect(calls).toBe(3);
+        } finally {
+            warnSpy.mockRestore();
+            errorSpy.mockRestore();
+            vi.useRealTimers();
+        }
     });
 });

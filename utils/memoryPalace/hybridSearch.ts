@@ -83,8 +83,8 @@ function familiarityBonus(accessCount: number): number {
  * Embedding API 调用和 K 倍的全量 IDB 扫表。
  */
 export interface HybridSearchPrefetch {
-    /** 已经向量化好的 query — 跳过本路的 getEmbedding 调用 */
-    queryVector?: Float32Array;
+    /** 已经向量化好的 query — 跳过本路的 getEmbedding 调用；null = 预取失败/冷却中，本路退化为纯 BM25 */
+    queryVector?: Float32Array | null;
     /** 角色全量 MemoryNode（含 archived / 未 embedded，由 hybridSearch 内部过滤） */
     allNodes?: MemoryNode[];
     /** 角色全量 MemoryVector；仅用于本地向量路径，远程路径不消费 */
@@ -108,9 +108,18 @@ export async function hybridSearch(
     prefetch?: HybridSearchPrefetch,
 ): Promise<ScoredMemory[]> {
     // 1. 向量化查询（优先用 pipeline 预取好的，省掉 K 次 API 调用）
-    const queryVector = prefetch?.queryVector ?? await getEmbedding(query, embeddingConfig);
+    //    Embedding 失败（超时/冷却/服务故障）时不让整轮检索失败，退化为纯 BM25 关键词召回。
+    let queryVector = prefetch?.queryVector;
+    if (queryVector === undefined) {
+        try {
+            queryVector = await getEmbedding(query, embeddingConfig);
+        } catch (e: any) {
+            console.warn(`[HybridSearch] 查询向量化失败，降级为纯 BM25 检索: ${e?.message || e}`);
+            queryVector = null;
+        }
+    }
 
-    // 2. 向量搜索（远程优先，本地兜底）
+    // 2. 向量搜索（远程优先，本地兜底）；没有查询向量（Embedding 失败/冷却中）时跳过向量路，只用 BM25
     //
     // 历史教训：曾经把这个候选池从 30 扩到 60 试图放大同主题召回广度，
     // 结果反而变差——sim 0.35-0.45 的"泛情感高 imp"记忆被放进来，
@@ -119,7 +128,9 @@ export async function hybridSearch(
     // 落在 study 房间，imp 衰减过）。
     // 结论：候选池不应作为召回广度的旋钮。精准度靠 per-message 多路搜
     // + imp floor 在 pipeline 层解决，候选池 30 已足够。
-    const vectorResults = await vectorSearch(queryVector, charId, 0.3, 30, remoteVectorConfig, prefetch?.allVectors);
+    const vectorResults = queryVector
+        ? await vectorSearch(queryVector, charId, 0.3, 30, remoteVectorConfig, prefetch?.allVectors)
+        : [];
 
     // 3. BM25 搜索（排除 archived 节点 —— 它们已被压入 EventBox summary）
     const allNodes = prefetch?.allNodes ?? await MemoryNodeDB.getByCharId(charId);

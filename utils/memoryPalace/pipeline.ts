@@ -681,8 +681,18 @@ export async function retrieveMemories(
                 ...(doRerank ? [joinedUserQuery] : []),
             ];
             const useRemoteVector = await canSearchRemote(remoteVectorConfig, charId);
+            // Embedding 失败（超时/冷却/服务故障）不再让整轮检索抛错返空，而是给 hybridSearch 传 null
+            // 让它退化为纯 BM25 关键词召回；DB 快照照常加载。
+            const queryVectorsPromise = tRetrieve(
+                `getEmbeddings(${queriesToEmbed.length})`,
+                'NET',
+                getEmbeddings(queriesToEmbed, embeddingConfig),
+            ).catch(e => {
+                console.warn(`⚠️ [Retrieve] 查询向量化失败，本次退化为纯 BM25 检索: ${e?.message || e}`);
+                return null;
+            });
             const [queryVectors, allNodes, allVectors, allEventBoxes] = await Promise.all([
-                tRetrieve(`getEmbeddings(${queriesToEmbed.length})`, 'NET', getEmbeddings(queriesToEmbed, embeddingConfig)),
+                queryVectorsPromise,
                 tRetrieve('MemoryNodeDB.getByCharId', 'IDB', MemoryNodeDB.getByCharId(charId)),
                 useRemoteVector
                     ? Promise.resolve(undefined)
@@ -696,7 +706,7 @@ export async function retrieveMemories(
 
             const pathPromises = searchPaths.map((path, i) =>
                 hybridSearch(path.text, charId, embeddingConfig, PER_QUERY_TOP_K, remoteVectorConfig, {
-                    queryVector: queryVectors[i],
+                    queryVector: queryVectors ? queryVectors[i] : null,
                     allNodes,
                     allVectors,
                 }).then(pathResults => path.scope === 'event_box'
@@ -705,7 +715,7 @@ export async function retrieveMemories(
             );
             const contextPromise = contextQueryTrimmed
                 ? hybridSearch(contextQuery, charId, embeddingConfig, PER_QUERY_TOP_K, remoteVectorConfig, {
-                    queryVector: queryVectors[searchPaths.length],
+                    queryVector: queryVectors ? queryVectors[searchPaths.length] : null,
                     allNodes,
                     allVectors,
                 })
@@ -724,7 +734,7 @@ export async function retrieveMemories(
             //    grep 这条注释 —— rerank pool 会是第一个崩的。
             const rerankPoolPromise: Promise<ScoredMemory[]> = doRerank
                 ? hybridSearch(joinedUserQuery, charId, embeddingConfig, RERANK_POOL_SIZE, remoteVectorConfig, {
-                    queryVector: queryVectors[queriesToEmbed.length - 1],
+                    queryVector: queryVectors ? queryVectors[queriesToEmbed.length - 1] : null,
                     allNodes,
                     allVectors,
                 }).catch(e => {

@@ -12,11 +12,18 @@ import type { EmbeddingConfig } from './types';
 
 // ─── 核心 API 调用 ────────────────────────────────────
 
+export interface EmbeddingRequestOptions {
+    /** 跳过失败冷却（手动「测试连接」用），始终发起真实请求 */
+    bypassCooldown?: boolean;
+}
+
 /**
  * 单条文本向量化 — 返回 Float32Array 节省内存
  */
-export async function getEmbedding(text: string, config: EmbeddingConfig): Promise<Float32Array> {
-    const results = await getEmbeddings([text], config);
+export async function getEmbedding(
+    text: string, config: EmbeddingConfig, options?: EmbeddingRequestOptions
+): Promise<Float32Array> {
+    const results = await getEmbeddings([text], config, options);
     return results[0];
 }
 
@@ -24,7 +31,9 @@ export async function getEmbedding(text: string, config: EmbeddingConfig): Promi
  * 批量文本向量化（一次最多 10 条，超出自动分批）
  * 返回 Float32Array[] — 比 number[][] 节省约 50% 内存
  */
-export async function getEmbeddings(texts: string[], config: EmbeddingConfig): Promise<Float32Array[]> {
+export async function getEmbeddings(
+    texts: string[], config: EmbeddingConfig, options?: EmbeddingRequestOptions
+): Promise<Float32Array[]> {
     if (texts.length === 0) return [];
 
     // DashScope（Qwen 官端）的 text-embedding-v3/v4、Qwen3-Embedding 单次 batch
@@ -83,8 +92,10 @@ export async function getEmbeddings(texts: string[], config: EmbeddingConfig): P
     for (let i = 0; i < chunks.length; i += MAX_CONCURRENCY) {
         const window = chunks.slice(i, i + MAX_CONCURRENCY);
         const windowResults = await Promise.all(
-            window.map(chunk => callEmbeddingAPI(chunk, config)),
+            window.map(chunk => callEmbeddingAPI(chunk, config, 0, options)),
         ).catch(error => {
+            // 冷却期内的快速失败不重复刷报错（首次真实失败已经记过日志）
+            if (error?.name === 'EmbeddingCooldownError') throw error;
             let host = '';
             try { host = new URL(config.baseUrl).hostname; } catch { /* nonstandard endpoint */ }
             const isSilicon = /^(?:ai|api)\.siliconflow\.(?:cn|com)$/.test(host);
@@ -112,16 +123,55 @@ function modelSupportsDimensions(model: string): boolean {
     return /qwen3?-?embedding/i.test(model);
 }
 
+// 单次请求硬超时：连接/响应被系统挂起或链路吞包时，fetch 可能挂十几分钟（实测 819 秒都
+// 没返回）。超时抛 TimeoutError，走现有的重试与报错路径，测试连接和检索都能尽快拿到失败原因。
+const EMBEDDING_REQUEST_TIMEOUT_MS = 15_000;
+
+// 失败冷却：网络/超时/5xx/429 最终失败后，冷却期内同一配置不再发起请求（直接快速失败）。
+// 避免 Embedding 服务故障时每条聊天消息都等满「15 秒 × 2 + 1 秒」，也让检索能立即退回本地 BM25。
+// 冷却键包含 baseUrl/model/apiKey：改了配置（换服务商/换 Key）会自动视为新配置重新尝试。
+const EMBEDDING_FAILURE_COOLDOWN_MS = 120_000;
+interface EmbeddingFailureCooldown { until: number; error: Error; }
+const embeddingFailureCooldowns = new Map<string, EmbeddingFailureCooldown>();
+
+function embeddingCooldownKey(config: EmbeddingConfig): string {
+    let baseUrl = (config.baseUrl || '').replace(/\/+$/, '');
+    baseUrl = baseUrl.replace('ai.siliconflow.cn', 'api.siliconflow.cn');
+    return `${baseUrl}|${config.model}|${config.apiKey}`;
+}
+
+/** 仅供测试：清空 Embedding 失败冷却记录 */
+export function resetEmbeddingFailureCooldown(): void {
+    embeddingFailureCooldowns.clear();
+}
+
 /**
  * 实际调用 Embedding API
  */
 async function callEmbeddingAPI(
-    input: string[], config: EmbeddingConfig, retryCount: number = 0
+    input: string[], config: EmbeddingConfig, retryCount: number = 0, options?: EmbeddingRequestOptions
 ): Promise<number[][]> {
     // 自动修正常见 URL 错误
     let baseUrl = config.baseUrl.replace(/\/+$/, '');
     baseUrl = baseUrl.replace('ai.siliconflow.cn', 'api.siliconflow.cn');
     const url = `${baseUrl}/embeddings`;
+
+    // 失败冷却期内直接快速失败，不再发请求（手动测试连接可绕过）
+    const cooldownKey = embeddingCooldownKey(config);
+    if (retryCount === 0 && !options?.bypassCooldown) {
+        const cooldown = embeddingFailureCooldowns.get(cooldownKey);
+        const now = Date.now();
+        if (cooldown && cooldown.until > now) {
+            const waitSeconds = Math.max(1, Math.ceil((cooldown.until - now) / 1000));
+            const err: any = new Error(
+                `Embedding 服务冷却中，${waitSeconds} 秒后重试（上次失败：${cooldown.error?.message || '未知错误'}）`
+            );
+            err.name = 'EmbeddingCooldownError';
+            err.cooldownRemainingMs = cooldown.until - now;
+            throw err;
+        }
+        if (cooldown) embeddingFailureCooldowns.delete(cooldownKey);
+    }
 
     const body: Record<string, unknown> = {
         model: config.model,
@@ -133,8 +183,24 @@ async function callEmbeddingAPI(
         body.dimensions = config.dimensions;
     }
 
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+    // Safari 中止 fetch 时只会抛 AbortError('Fetch is aborted')，不带我们自己传的 reason，
+    // 所以用独立标记认领「这次是我超时掐断的」，否则会被误判成用户主动取消、日志也不显示。
+    let timedOut = false;
+    let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+
     try {
         await waitForPalaceRequest();
+        // 超时只覆盖真正的网络请求，低频维护队列里的排队等待不算在内
+        if (controller) {
+            timeoutTimer = setTimeout(
+                () => {
+                    timedOut = true;
+                    controller.abort(new DOMException(`Embedding 请求超过 ${EMBEDDING_REQUEST_TIMEOUT_MS / 1000} 秒未响应`, 'TimeoutError'));
+                },
+                EMBEDDING_REQUEST_TIMEOUT_MS,
+            );
+        }
         const response = await fetch(url, {
             method: 'POST',
             headers: {
@@ -143,6 +209,7 @@ async function callEmbeddingAPI(
             },
             // 首轮可自动重试（网络/5xx/429）或批量 400 自动降级为单条的失败暂不弹系统红条；401/402/404 等终态错误及最终轮次放开全局网络/HTTP 诊断
             body: JSON.stringify(body),
+            signal: controller?.signal,
             __sullyHandlesFailure: retryCount === 0
                 ? ({ status }: { status?: number }) => (
                     status === undefined
@@ -187,16 +254,26 @@ async function callEmbeddingAPI(
         // OpenAI 格式: data[].embedding[]
         // 按 index 排序确保顺序正确
         const sorted = [...data.data].sort((a: any, b: any) => a.index - b.index);
+        // 成功即解除该配置的失败冷却
+        embeddingFailureCooldowns.delete(cooldownKey);
         return sorted.map((item: any) => item.embedding as number[]);
 
     } catch (err: any) {
-        const status: number | undefined = err?.status;
-        // 参数类 4xx 重试同样的请求不会变好；网络错误 / 5xx / 429 才值得重试一次
+        // 超时统一成带耗时说明的 TimeoutError（保留原错误作 cause），测试结果与系统日志都能直接看懂
+        const isTimeout = timedOut || err?.name === 'TimeoutError' || /timed?\s?out/i.test(String(err?.message || ''));
+        const error: any = isTimeout
+            ? Object.assign(
+                new Error(`Embedding 请求超时（${EMBEDDING_REQUEST_TIMEOUT_MS / 1000} 秒内未收到响应）`),
+                { name: 'TimeoutError', cause: err },
+            )
+            : err;
+        const status: number | undefined = error?.status;
+        // 参数类 4xx 重试同样的请求不会变好；网络错误 / 超时 / 5xx / 429 才值得重试一次
         const retryable = status === undefined || status >= 500 || status === 429;
         if (retryable && retryCount < 1 && !(status === 429 && readMaintenanceSettings().enabled)) {
-            console.warn(`⚡ [Embedding] Retry after error: ${err.message}`);
+            console.warn(`⚡ [Embedding] Retry after error: ${error.message}`);
             await new Promise(r => setTimeout(r, 1000));
-            return callEmbeddingAPI(input, config, retryCount + 1);
+            return callEmbeddingAPI(input, config, retryCount + 1, options);
         }
         // 批量被 400 拒 → 自动降级为逐条向量化：一来绕开「批内 token 总量
         // 超限」类校验（每条单独发就合法），二来能精确定位坏输入是哪条。
@@ -206,7 +283,7 @@ async function callEmbeddingAPI(
             for (let i = 0; i < input.length; i++) {
                 try {
                     // retryCount=1：单条失败不再重试/再降级，直接进 catch 定位
-                    const single = await callEmbeddingAPI([input[i]], config, 1);
+                    const single = await callEmbeddingAPI([input[i]], config, 1, options);
                     results.push(single[0]);
                 } catch (itemErr: any) {
                     const preview = input[i].slice(0, 80).replace(/\n/g, ' ');
@@ -220,7 +297,17 @@ async function callEmbeddingAPI(
             );
             return results;
         }
-        throw err;
+        // 网络/超时/5xx/429 这类服务不可用型失败（重试也失败）：进入冷却，
+        // 后续调用快速失败，避免每轮聊天都卡满 30 秒，也让检索立刻退回本地 BM25。
+        if (retryable) {
+            embeddingFailureCooldowns.set(cooldownKey, {
+                until: Date.now() + EMBEDDING_FAILURE_COOLDOWN_MS,
+                error,
+            });
+        }
+        throw error;
+    } finally {
+        if (timeoutTimer !== undefined) clearTimeout(timeoutTimer);
     }
 }
 

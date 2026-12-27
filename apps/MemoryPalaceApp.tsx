@@ -3799,7 +3799,8 @@ export default function MemoryPalaceApp() {
                                     model: normalizeApiModel(embModel) || 'BAAI/bge-m3',
                                     dimensions: embDimensions || 1024,
                                 };
-                                const vec = await getEmbedding('测试文本', config);
+                                // 手动测试连接跳过失败冷却，始终真实发一次请求验证当前配置
+                                const vec = await getEmbedding('测试文本', config, { bypassCooldown: true });
                                 setTestResult(`[ok]成功！返回 ${vec.length} 维向量`);
                             } catch (err: any) {
                                 setTestResult(`[err]失败：${err.message}`);

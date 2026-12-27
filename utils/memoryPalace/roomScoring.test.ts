@@ -36,6 +36,15 @@ it.each([undefined, null, '', '客厅', 'unknown-room', '__proto__', 'constructo
     },
 );
 
+it('查询向量预取失败（null）时跳过向量路，退化为纯 BM25 关键词召回', async () => {
+    const target = { ...node('bm25-target', 'study'), content: '外公留下的老怀表' };
+    vi.mocked(vectorSearch).mockClear();
+    const results = await hybridSearch('怀表', 'room-test', {} as any, 15, undefined,
+        { queryVector: null, allNodes: [target], allVectors: [] });
+    expect(vectorSearch).not.toHaveBeenCalled();
+    expect(results.map(r => r.node.id)).toEqual(['bm25-target']);
+});
+
 it('retains all seven valid rooms and their existing decay rules', () => {
     for (const [room, config] of Object.entries(ROOM_CONFIGS)) {
         expect(resolveMemoryScoringRoom(room)).toBe(room);
