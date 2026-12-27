@@ -3,8 +3,9 @@ import { startContractActivity } from './contractActivity';
  * 日程小剧场（窥视演出）生成器。
  *
  * 设计：用户在日程卡上点某个「已过去 / 正在进行」时段的播放按钮，
- * 以**第三人称「上帝视角」**生成角色在这个时间点的一小段行为演出 —— 角色完全
+ * 以**第三人称「上帝视角」**生成角色在「当前时刻」的一小段行为演出 —— 角色完全
  * 不知道自己被观看（纯纪录片式窥视），逐行播放，像看一段小短剧。
+ * 每个时段只按第一次生成的当前时间锚定一次，之后重看直接回放缓存。
  *
  * 注入面与见面（DateApp）/ 日程对齐，复用同一批零件：
  *   - 人设全量：ContextBuilder.buildCoreContext(char, user, true)
@@ -27,6 +28,7 @@ import { DATE_STYLE_PRESETS } from './datePrompts';
 import { injectMemoryPalace } from './memoryPalace/pipeline';
 import { resolveAuxiliaryApi } from './apiSlots';
 import { normalizeLlmBaseUrl } from './llmEndpoint';
+import { getScheduleWallClock } from './scheduleTime';
 
 /** 根据 slot 的开始时间挑当天意识流底色：优先该时段独白，再退到 flowNarrative。 */
 function pickNarrativeBackdrop(schedule: DailySchedule, slot: ScheduleSlot): string {
@@ -44,17 +46,78 @@ function pickStyleHint(char: CharacterProfile): string {
     return preset.peekHint;
 }
 
-function buildTheaterPrompt(
+export interface TheaterTimeAnchor {
+    /** 角色当地当前时刻 HH:MM。 */
+    time: string;
+    /** 距时段开始已经过的分钟数。 */
+    minute: number;
+    /** 当前时段的大致光线，用来避免晚上写成白天。 */
+    daylight: string;
+}
+
+const CLOCK_RE = /^(\d{1,2}):(\d{2})$/;
+
+function clockToMinutes(clock?: string): number | null {
+    const match = CLOCK_RE.exec((clock || '').trim());
+    if (!match) return null;
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+    return hour * 60 + minute;
+}
+
+function describeTheaterDaylight(hour: number): string {
+    if (hour >= 5 && hour < 7) return '清晨，天刚亮，柔和偏冷的晨光';
+    if (hour >= 7 && hour < 12) return '上午，白天明亮的自然日光';
+    if (hour >= 12 && hour < 14) return '中午，明亮充足的日光';
+    if (hour >= 14 && hour < 17) return '下午，自然日光，光线偏暖或斜照';
+    if (hour >= 17 && hour < 19) return '傍晚，黄昏天色渐暗，暖色余晖与室内灯';
+    if (hour >= 19 && hour < 23) return '晚上，窗外漆黑或夜景，室内靠灯光';
+    return '深夜，窗外漆黑，室内昏暗灯光或局部照明';
+}
+
+/** 按角色当地当前时间算出窥视的时间锚点：不是时段开头，而是此刻。 */
+export function resolveTheaterTimeAnchor(
+    char: Pick<CharacterProfile, 'customTimezoneEnabled' | 'customTimezone'>,
+    slot: ScheduleSlot,
+    base: Date = new Date(),
+): TheaterTimeAnchor {
+    const wall = getScheduleWallClock(char, base);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const nowMinutes = wall.getHours() * 60 + wall.getMinutes();
+    const startMinutes = clockToMinutes(slot.startTime) ?? nowMinutes;
+    return {
+        time: `${pad(wall.getHours())}:${pad(wall.getMinutes())}`,
+        minute: Math.max(0, nowMinutes - startMinutes),
+        daylight: describeTheaterDaylight(wall.getHours()),
+    };
+}
+
+function formatElapsedMinutes(minutes: number): string {
+    if (minutes < 1) return '不到 1 分钟';
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    if (hours > 0 && rest > 0) return `${hours} 小时 ${rest} 分钟`;
+    if (hours > 0) return `${hours} 小时`;
+    return `${rest} 分钟`;
+}
+
+export function buildTheaterPrompt(
     baseContext: string,
     char: CharacterProfile,
     user: UserProfile,
     slot: ScheduleSlot,
     backdrop: string,
     styleHint: string,
+    anchor: TheaterTimeAnchor,
 ): string {
     const uname = user?.name || '对方';
     const where = slot.location ? `（地点：${slot.location}）` : '';
     const desc = slot.description ? `\n这个时段日程上的描述是：${slot.description}` : '';
+    const elapsed = formatElapsedMinutes(anchor.minute);
+    const openingRule = anchor.minute >= 30
+        ? '现在早已不是时段开头：不要写刚进门、刚起床、刚开始、晨光初现这类开场描述，直接写此刻已经进入状态的样子。'
+        : '现在离时段开始不算太久，可以自然承接开场的状态。';
     const backdropBlock = backdrop
         ? `\n\n这个时段，「${char.name}」心里盘旋的念头大致是这样（作为情绪底色，别照抄，要化进行为里）：\n${backdrop}`
         : '';
@@ -95,7 +158,8 @@ function buildTheaterPrompt(
 
 现在，「${uname}」正在悄悄窥视「${char.name}」此刻的生活片段。
 
-**时间点**：${slot.startTime}，「${char.name}」正在「${slot.activity}」${where}。${desc}${backdropBlock}${buffBlock}
+**时间点**：角色当地现在是 ${anchor.time}（${anchor.daylight}）。这个时段从 ${slot.startTime} 开始，已经进行了 ${elapsed}。此刻「${char.name}」正在「${slot.activity}」${where}。${desc}
+**必须是此刻**：这段戏演的是「现在（${anchor.time}）」正在进行的 2～3 分钟，不是时段开头。${openingRule}光线与环境必须符合当前时刻（${anchor.daylight}），不要出现与此刻时间不符的天色。${backdropBlock}${buffBlock}
 
 请你以**第三人称·上帝视角**，演出「${char.name}」在这个时间点的一段完整生活片段 —— 像一段被偷偷拍下、有头有尾的生活纪录短片。不是几个零散镜头，而是一**段戏**：有进入、有展开、中间真的**发生一件具体的小事**、最后有个收束。
 
@@ -160,7 +224,8 @@ export function parseTheaterLines(raw: string): TheaterLine[] {
 
 /**
  * 为某个时段生成（或返回已缓存的）小剧场，并写回 DB。
- * @param forceRegenerate 为 true 时无视缓存重新生成（重演）。
+ * 每段日程第一次生成时按角色当地「此刻」锚定时间点，之后再次播放直接回放缓存。
+ * @param forceRegenerate 为 true 时无视缓存重新生成（换一段重演），重演会按当时时间重新锚定。
  * @returns 更新后的整份 schedule（slot.theater 已填充）；失败返回 null。
  */
 export async function generateSlotTheater(
@@ -170,13 +235,14 @@ export async function generateSlotTheater(
     slotIndex: number,
     apiConfig: APIConfig,
     forceRegenerate: boolean = false,
+    base: Date = new Date(),
 ): Promise<DailySchedule | null> {
 
     if (!isScheduleFeatureOn(char)) return null;
     const slot = schedule.slots[slotIndex];
     if (!slot || slot.contractSourceId) return null;
 
-    // 命中缓存直接返回（重看不烧 token）
+    // 命中缓存直接返回（重看不烧 token，也不再按新时间重新生成）
     if (!forceRegenerate && slot.theater && slot.theater.lines.length > 0) {
         return schedule;
     }
@@ -190,7 +256,8 @@ export async function generateSlotTheater(
 
         const backdrop = pickNarrativeBackdrop(schedule, slot);
         const styleHint = pickStyleHint(char);
-        const prompt = buildTheaterPrompt('', char, userProfile, slot, backdrop, styleHint);
+        const anchor = resolveTheaterTimeAnchor(char, slot, base);
+        const prompt = buildTheaterPrompt('', char, userProfile, slot, backdrop, styleHint, anchor);
 
         // 窥视共用「情绪副 API」：留空回退全局主对话 API；不检查角色是否开启情绪评估。
         const resolvedApi = resolveAuxiliaryApi(apiConfig.emotionApi, apiConfig);
@@ -222,7 +289,12 @@ export async function generateSlotTheater(
             return null;
         }
 
-        const theater: SlotTheater = { lines, generatedAt: Date.now() };
+        const theater: SlotTheater = {
+            lines,
+            generatedAt: base.getTime(),
+            anchorTime: anchor.time,
+            anchorMinute: anchor.minute,
+        };
 
         // 写回对应 slot（不可变更新，保持其余 slot 引用稳定）
         const newSlots = schedule.slots.map((s, i) => (i === slotIndex ? { ...s, theater } : s));

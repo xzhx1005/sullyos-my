@@ -35,6 +35,7 @@ const names: Record<string, string> = {
     videoAvatarWardrobe: '视频模型衣柜', chatTheme: '聊天装扮', chatBackground: '聊天背景',
     customCss: '自定义样式', customIcons: '自定义图标', os_theme: '桌面外观',
     cameraSnapshotRef: '聊天拍照', metadata: '附加信息', content: '内容', data: '数据', assetId: '素材文件',
+    emptyImage: '空房画面', emptyImageDay: '空房白天画面', emptyImageNight: '空房夜晚画面',
 };
 const shortLabel = (value: unknown) => String(value ?? '').replace(/[\r\n\t]/g, ' ').slice(0, 100);
 export const backupAssetField = (key: string): string => Object.prototype.hasOwnProperty.call(names, key) ? names[key] : shortLabel(key);

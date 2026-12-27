@@ -1039,6 +1039,10 @@ export interface SlotTheater {
     lines: TheaterLine[];
     mood?: string;        // 整段演出的氛围一句话（可选，展示用）
     generatedAt: number;
+    /** 生成时角色的当地时间（HH:MM）；旧数据没有时按 slot.startTime 处理。 */
+    anchorTime?: string;
+    /** 生成时距时段开始已经过了多少分钟，用来判断是否早离开了开场。 */
+    anchorMinute?: number;
 }
 
 export interface ScheduleSlot {
@@ -4609,6 +4613,8 @@ export interface MonitorLocation {
     createdAt: number;
 }
 
+export type MonitorEmptyPeriod = 'day' | 'night';
+
 /** 一个摄像头对应的房间。 */
 export interface MonitorRoom {
     id: string;
@@ -4616,8 +4622,11 @@ export interface MonitorRoom {
     name: string;
     /** 匹配日程（地点 + 活动 + 描述）的关键词；也匹配房间名。 */
     keywords: string[];
-    /** 空房画面（blobref 令牌）；没有时首次进入自动生成一张。 */
+    /** 旧版单张空房画面（blobref 令牌）；兼容旧数据，新生成会拆成昼夜两张。 */
     emptyImage?: string;
+    /** 白天 / 黑夜空房画面（blobref 令牌）。 */
+    emptyImageDay?: string;
+    emptyImageNight?: string;
     /** 安装位置与机位描述，会写进抓拍提示词。 */
     installDescription?: string;
     /** CAM 编号，如 CAM-01。 */

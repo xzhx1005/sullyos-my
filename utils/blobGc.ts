@@ -45,7 +45,7 @@
 // | songs 表 | coverImage | 分页逐行 |
 // | daily_schedule 表 | coverImage（日程头图） | 分页逐行 |
 // | gallery 表 | url | 分页逐行 |
-// | monitor_rooms 表 | emptyImage（空房画面） | 分页逐行 |
+// | monitor_rooms 表 | emptyImage / emptyImageDay / emptyImageNight（空房画面，含昼夜两张与旧版单图） | 分页逐行 |
 // | monitor_records 表 | imageRef（抓拍画面） | 分页逐行 |
 // | assets 表 | wallpaper / lock_wallpaper / wallpaper_user_backup / icon_* /
 // |           | appearance_preset_*（JSON）/ room_custom_assets_list（JSON）/

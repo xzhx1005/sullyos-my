@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOS } from '../context/OSContext';
-import { AppID, type DailySchedule, type MonitorLocation, type MonitorPresence, type MonitorRecord, type MonitorRoom, type MonitorSettings } from '../types';
+import { AppID, type DailySchedule, type MonitorEmptyPeriod, type MonitorLocation, type MonitorPresence, type MonitorRecord, type MonitorRoom, type MonitorSettings } from '../types';
 import { DB } from '../utils/db';
 import { createLocalId } from '../utils/localId.js';
 import BackButton from '../components/os/BackButton';
@@ -21,8 +21,11 @@ import {
     createMonitorRecordBase,
     findLastRoomScene,
     formatMonitorCamLabel,
-    generateMonitorEmptyRoomImage,
+    generateMonitorEmptyRoomPair,
+    getMonitorEmptyPeriod,
+    hasMonitorEmptyImage,
     normalizeMonitorSettings,
+    resolveMonitorEmptyImage,
     requestMonitorTalk,
     resynthesizeMonitorTalk,
     resolvePresenceForRooms,
@@ -77,6 +80,7 @@ const MonitorApp: React.FC = () => {
     const [apiModalOpen, setApiModalOpen] = useState(false);
     const [roomEditor, setRoomEditor] = useState<{ open: boolean; initial: MonitorRoom | null }>({ open: false, initial: null });
 
+    const [nowTick, setNowTick] = useState(() => Date.now());
     const [emptyGenBusy, setEmptyGenBusy] = useState<Record<string, boolean>>({});
     const [emptyErrors, setEmptyErrors] = useState<Record<string, string>>({});
     const emptyGenRef = useRef<Set<string>>(new Set());
@@ -118,6 +122,23 @@ const MonitorApp: React.FC = () => {
         () => characters.find(char => char.id === activeCharacterId) || characters[0] || null,
         [characters, activeCharacterId],
     );
+    const emptyPeriod: MonitorEmptyPeriod = getMonitorEmptyPeriod(activeChar, new Date(nowTick));
+    const emptyImageOf = useCallback(
+        (room: Pick<MonitorRoom, 'emptyImage' | 'emptyImageDay' | 'emptyImageNight'>) => resolveMonitorEmptyImage(room, emptyPeriod),
+        [emptyPeriod],
+    );
+
+    // 跨过昼夜分界或回到前台时刷新空房图选择。
+    useEffect(() => {
+        const refresh = () => setNowTick(Date.now());
+        const timer = window.setInterval(refresh, 60_000);
+        const onVisibility = () => { if (document.visibilityState === 'visible') refresh(); };
+        document.addEventListener('visibilitychange', onVisibility);
+        return () => {
+            window.clearInterval(timer);
+            document.removeEventListener('visibilitychange', onVisibility);
+        };
+    }, []);
 
     // addToast 每次 OSContext 渲染都会换新引用，不能放进 reloadAll 依赖里，
     // 否则整个监控页会反复重读数据库并刷新状态（正在填写的房间表单也会被重置）。
@@ -263,8 +284,8 @@ const MonitorApp: React.FC = () => {
         await DB.saveMonitorSettings(next);
     }, [settings]);
 
-    const ensureEmptyImage = useCallback(async (room: MonitorRoom): Promise<string | null> => {
-        if (room.emptyImage) return room.emptyImage;
+    const ensureEmptyImage = useCallback(async (room: MonitorRoom): Promise<{ dayToken: string; nightToken?: string } | null> => {
+        if (hasMonitorEmptyImage(room)) return null;
         if (!activeChar) return null;
         if (!isImageGenApiReady(apiConfig.imageGenApi)) {
             setEmptyErrors(prev => prev[room.id] ? prev : { ...prev, [room.id]: '生图接口还没接入' });
@@ -281,14 +302,21 @@ const MonitorApp: React.FC = () => {
         });
         try {
             const location = locationById.get(room.locationId) || null;
-            const { token } = await generateMonitorEmptyRoomImage({
+            const result = await generateMonitorEmptyRoomPair({
                 room: { ...room, camLabel: camLabelById.get(room.id) || room.camLabel },
                 location,
                 char: activeChar,
                 apiConfig,
             });
-            await patchRoom(room, { emptyImage: token });
-            return token;
+            await patchRoom(room, {
+                emptyImage: undefined,
+                emptyImageDay: result.dayToken,
+                emptyImageNight: result.nightToken,
+            });
+            if (result.nightError) {
+                setEmptyErrors(prev => ({ ...prev, [room.id]: `夜晚画面生成失败：${result.nightError}` }));
+            }
+            return { dayToken: result.dayToken, nightToken: result.nightToken };
         } catch (error: any) {
             setEmptyErrors(prev => ({ ...prev, [room.id]: String(error?.message || '空房画面生成失败') }));
             return null;
@@ -298,11 +326,11 @@ const MonitorApp: React.FC = () => {
         }
     }, [activeChar, apiConfig, camLabelById, locationById, patchRoom]);
 
-    // 第一次进入监控页时，为还没有空房图的房间自动生成一张。
+    // 第一次进入监控页时，为完全还没有空房图的房间自动生成昼夜两张；只有旧单图的留给房间编辑里手动确认。
     useEffect(() => {
         if (tab !== 'live' || !loaded || !activeChar) return;
         for (const room of rooms) {
-            if (!room.emptyImage) void ensureEmptyImage(room);
+            if (!hasMonitorEmptyImage(room)) void ensureEmptyImage(room);
         }
     }, [tab, loaded, activeChar, rooms, ensureEmptyImage]);
 
@@ -400,9 +428,11 @@ const MonitorApp: React.FC = () => {
         setHomeBusy(true);
         setHomeError(null);
         let room = target.room;
-        if (!room.emptyImage) {
-            const token = await ensureEmptyImage(room);
-            if (token) room = { ...room, emptyImage: token };
+        if (!hasMonitorEmptyImage(room)) {
+            const pair = await ensureEmptyImage(room);
+            if (pair) {
+                room = { ...room, emptyImage: undefined, emptyImageDay: pair.dayToken, emptyImageNight: pair.nightToken };
+            }
         }
         if (homeRunIdRef.current !== runId) {
             setHomeBusy(false);
@@ -602,15 +632,16 @@ const MonitorApp: React.FC = () => {
     const renderRoomPreview = (room: MonitorRoom, large = false) => {
         const latestShot = latestShotByRoom.get(room.id);
         const isTarget = targetRoom?.room.id === room.id;
-        const presence: MonitorPresence = large
-            ? (latestShot?.presence || (isTarget ? 'char' : 'empty'))
-            : (isTarget ? (latestShot?.presence === 'both' ? 'both' : 'char') : 'empty');
-        const image = large
-            ? (latestShot?.imageRef || room.emptyImage || null)
-            : (isTarget ? (latestShot?.imageRef || room.emptyImage || null) : (room.emptyImage || null));
+        const presence: MonitorPresence = isTarget
+            ? (latestShot?.presence === 'both' ? 'both' : 'char')
+            : 'empty';
+        const emptyImage = emptyImageOf(room) || null;
+        // 空房只显示空房图（按昼夜切换）；角色在房间里才显示上次抓拍，没抓拍再退回空房图。
+        const showShot = isTarget && Boolean(latestShot?.imageRef);
+        const image = showShot ? latestShot!.imageRef! : emptyImage;
         const generating = emptyGenBusy[room.id];
         const error = emptyErrors[room.id];
-        const showTime = large ? Boolean(latestShot) : isTarget && Boolean(latestShot);
+        const showTime = showShot;
         const timeLabel = showTime ? formatTime(latestShot!.capturedAt) : (isTarget ? '待抓拍' : 'LIVE');
         if (image) {
             return (
@@ -909,7 +940,10 @@ const MonitorApp: React.FC = () => {
                 )}
 
                 {activeChar && tab === 'live' && selectedRoom && (() => {
-                    const latestShot = selectedLatestShot;
+                    // 只有角色在房间里时才展示上次抓拍及操作；空房详情只显示当前昼夜空房图。
+                    const latestShot = targetRoom?.room.id === selectedRoom.id && selectedLatestShot?.imageRef
+                        ? selectedLatestShot
+                        : null;
                     const captureError = captureErrors[selectedRoom.id];
                     const capturing = capturingRoomId === selectedRoom.id;
                     return (
@@ -1033,7 +1067,7 @@ const MonitorApp: React.FC = () => {
                 {activeChar && tab === 'replay' && replayDetail && (() => {
                     const record = replayDetail;
                     const room = replayDetailRoom;
-                    const fallbackImage = latestShotByRoom.get(record.roomId)?.imageRef || room?.emptyImage || null;
+                    const fallbackImage = latestShotByRoom.get(record.roomId)?.imageRef || (room ? emptyImageOf(room) : null) || null;
                     const image = record.kind === 'shot' && record.imageRef ? record.imageRef : fallbackImage;
                     return (
                         <div className="px-4 py-4 space-y-3">
@@ -1320,29 +1354,32 @@ const MonitorApp: React.FC = () => {
                                 <div className="px-4 py-4 text-xs text-slate-400">还没有房间</div>
                             ) : (
                                 <div className="divide-y divide-slate-100">
-                                    {rooms.map(room => (
-                                        <button
-                                            key={room.id}
-                                            type="button"
-                                            onClick={() => setRoomEditor({ open: true, initial: room })}
-                                            className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-slate-50"
-                                        >
-                                            <div className="w-12 h-12 rounded-xl overflow-hidden bg-slate-100 shrink-0 flex items-center justify-center text-[10px] text-slate-400">
-                                                {room.emptyImage ? (
-                                                    <TokenImg value={room.emptyImage} alt={room.name} className="w-full h-full object-cover" />
-                                                ) : '无图'}
-                                            </div>
-                                            <div className="flex-1 min-w-0">
-                                                <div className="text-sm font-medium text-slate-700 truncate">{room.name}</div>
-                                                <div className="text-[11px] text-slate-400 truncate">
-                                                    {locationById.get(room.locationId)?.name || '未命名地点'}
-                                                    {camLabelById.get(room.id) || room.camLabel ? ` · ${camLabelById.get(room.id) || room.camLabel}` : ''}
-                                                    {room.keywords.length ? ` · ${room.keywords.join('、')}` : ''}
+                                    {rooms.map(room => {
+                                        const thumb = emptyImageOf(room);
+                                        return (
+                                            <button
+                                                key={room.id}
+                                                type="button"
+                                                onClick={() => setRoomEditor({ open: true, initial: room })}
+                                                className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-slate-50"
+                                            >
+                                                <div className="w-12 h-12 rounded-xl overflow-hidden bg-slate-100 shrink-0 flex items-center justify-center text-[10px] text-slate-400">
+                                                    {thumb ? (
+                                                        <TokenImg value={thumb} alt={room.name} className="w-full h-full object-cover" />
+                                                    ) : '无图'}
                                                 </div>
-                                            </div>
-                                            <span className="shrink-0 text-xs text-slate-300">编辑</span>
-                                        </button>
-                                    ))}
+                                                <div className="flex-1 min-w-0">
+                                                    <div className="text-sm font-medium text-slate-700 truncate">{room.name}</div>
+                                                    <div className="text-[11px] text-slate-400 truncate">
+                                                        {locationById.get(room.locationId)?.name || '未命名地点'}
+                                                        {camLabelById.get(room.id) || room.camLabel ? ` · ${camLabelById.get(room.id) || room.camLabel}` : ''}
+                                                        {room.keywords.length ? ` · ${room.keywords.join('、')}` : ''}
+                                                    </div>
+                                                </div>
+                                                <span className="shrink-0 text-xs text-slate-300">编辑</span>
+                                            </button>
+                                        );
+                                    })}
                                 </div>
                             )}
                         </section>

@@ -21,8 +21,10 @@ import type {
     MonitorRecord,
     MonitorReferenceLimit,
     MonitorRoom,
+    MonitorEmptyPeriod,
     MonitorSettings,
     ScheduleSlot,
+    SlotTheater,
     UserProfile,
 } from '../types';
 import { resolveTtsActingGuide } from './ttsRewrite';
@@ -63,6 +65,8 @@ const RECENT_MESSAGE_LIMIT = 8;
 const RECENT_MESSAGE_CLIP = 200;
 const SCENE_LIMIT = 600;
 const SUMMARY_LIMIT = 100;
+/** 窥视锚点距当前超过这个分钟数就算过期，抓拍时不再注入。 */
+export const MONITOR_THEATER_MAX_AGE_MINUTES = 30;
 const THEATER_LIMIT = 900;
 const LAST_SCENE_LIMIT = 300;
 const MONITOR_TEXT_TIMEOUT_MS = 60_000;
@@ -233,16 +237,39 @@ async function requestMonitorText(params: {
 
 // ─── 空房画面 ───────────────────────────────────────────────
 
+/** 按角色当地小时切昼夜：06:00–17:59 用白天图，其余用夜晚图。 */
+export function getMonitorEmptyPeriod(
+    char: Pick<CharacterProfile, 'customTimezoneEnabled' | 'customTimezone'> | null | undefined,
+    base: Date = new Date(),
+): MonitorEmptyPeriod {
+    const hour = getScheduleWallClock(char ?? undefined, base).getHours();
+    return hour >= 6 && hour < 18 ? 'day' : 'night';
+}
+
+/** 取当前时段应展示的空房图：优先对应昼夜，缺图时依次回退旧单图 / 另一张。 */
+export function resolveMonitorEmptyImage(
+    room: Pick<MonitorRoom, 'emptyImage' | 'emptyImageDay' | 'emptyImageNight'>,
+    period: MonitorEmptyPeriod,
+): string | undefined {
+    if (period === 'day') return room.emptyImageDay || room.emptyImage || room.emptyImageNight;
+    return room.emptyImageNight || room.emptyImage || room.emptyImageDay;
+}
+
+export function hasMonitorEmptyImage(room: Pick<MonitorRoom, 'emptyImage' | 'emptyImageDay' | 'emptyImageNight'>): boolean {
+    return Boolean(room.emptyImageDay || room.emptyImageNight || room.emptyImage);
+}
+
+/** 只写固定布景：布局、家具陈设、材质、机位；光线由后续昼夜生图分别指定。 */
 export function buildEmptyRoomMessages(input: {
     room: MonitorRoom;
     location?: MonitorLocation | null;
     char?: CharacterProfile | null;
-    base?: Date;
 }): Array<{ role: 'system' | 'user'; content: string }> {
     const system = [
-        '你是室内场景与监控画面的美术指导，要写一段可以直接交给文生图模型的画面描述。',
+        '你是室内场景与监控画面的美术指导，要写一段可以直接交给文生图模型的固定布景描述。',
         '只输出画面描述本身：不要解释、不要引号、不要 Markdown、不要编号、不要画面里的文字或水印。',
-        '画面必须是一个没有人的空房间，从固定监控摄像头机位拍到的样子：写清房间布局、家具陈设、门窗位置、光线时段、镜头视角与整体氛围。',
+        '画面必须是一个没有人的空房间，从固定监控摄像头机位拍到的样子：写清房间布局、面积、家具陈设、门窗位置、材质与镜头视角。',
+        '只写房间本身固定的样子：不要写白天/黑夜、窗外天色、阳光、灯光颜色或明暗氛围——光线会由后续生图步骤分别指定白天和黑夜。',
         '如果提供了角色人设，请据此推断 TA 的经济状况、身份职业、生活质感与审美，并明确体现在房间面积、装修档次、家具材质、陈设数量与整洁度上：富裕角色对应更大面积、更高档装修与家具、更丰富的陈设；普通角色更朴素实用。人设只用于决定房间装潢，不要画出角色本人。',
         '不要出现任何人物、动物或文字。',
         `不超过 ${SCENE_LIMIT} 字。`,
@@ -265,10 +292,8 @@ export function buildEmptyRoomMessages(input: {
         if (persona.length) {
             parts.push('', '角色人设（用于推断房间面积、装修档次与陈设，不要画出人物）：', ...persona);
         }
-        const daylight = describeMonitorDaylight(input.char, input.base);
-        parts.push('', `当前时间与光线：${formatMonitorWallClock(input.char, input.base)}（${daylight.label}）——${daylight.guidance}；空房画面也按这个时间的光线来写。`);
     }
-    parts.push('', '请写这段空房间画面描述。');
+    parts.push('', '请写这段空房间的固定布景描述（只写布局、装潢、陈设和机位，不写光线时段）。');
     return [
         { role: 'system', content: system },
         { role: 'user', content: parts.join('\n') },
@@ -283,18 +308,37 @@ function cleanSceneText(raw: string, max: number = SCENE_LIMIT): string {
         .slice(0, max);
 }
 
-/**
- * 为一个没有空房图的房间生成空房画面。
- * 文本描述走监控独立 API，生图走全局生图槽位（无参考图的纯文生图）。
- */
-export async function generateMonitorEmptyRoomImage(input: {
+const EMPTY_PERIOD_LABEL: Record<MonitorEmptyPeriod, string> = { day: '白天', night: '夜晚' };
+const EMPTY_LIGHT_GUIDANCE: Record<MonitorEmptyPeriod, string> = {
+    day: '白天，明亮的自然日光从窗户照进房间，窗外是清晰的白天景色，室内光线充足、色彩自然。',
+    night: '夜晚，窗外漆黑或夜景，室内主要靠暖色灯光或局部照明，整体偏暗但家具与陈设细节仍清晰可见。',
+};
+
+export function buildEmptyImagePrompt(
+    scene: string,
+    period: MonitorEmptyPeriod,
+    referencePeriod?: MonitorEmptyPeriod,
+): string {
+    const light = EMPTY_LIGHT_GUIDANCE[period];
+    if (referencePeriod) {
+        return [
+            `参考图是同一间房间的${EMPTY_PERIOD_LABEL[referencePeriod]}画面。`,
+            '严格保持参考图中的房间布局、面积、家具、陈设、材质、物品摆放、窗户位置、监控机位和镜头视角完全一致，不要增删、移动或替换任何家具和物品。',
+            `只改变光线、明暗、窗外天色和室内灯光，把画面变成${EMPTY_PERIOD_LABEL[period]}：${light}`,
+            scene ? `房间布景参考：${scene}` : '',
+            '不要出现人物、动物、文字或水印。',
+        ].filter(Boolean).join('\n');
+    }
+    return `${scene}。${light}严格保持监控摄像头机位与视角，不要出现人物、动物、文字或水印。`;
+}
+
+async function requestEmptyScene(input: {
     room: MonitorRoom;
     location?: MonitorLocation | null;
     char: CharacterProfile;
     apiConfig: APIConfig;
     signal?: AbortSignal;
-}): Promise<{ token: string; scene: string }> {
-    if (!isImageGenApiReady(input.apiConfig.imageGenApi)) throw new Error('生图接口还没接入');
+}): Promise<string> {
     const rawScene = await requestMonitorText({
         apiConfig: input.apiConfig,
         char: input.char,
@@ -305,15 +349,109 @@ export async function generateMonitorEmptyRoomImage(input: {
     });
     const scene = cleanSceneText(rawScene);
     if (!scene) throw new Error('模型没有返回空房画面描述，可以再试一次');
-    const blob = await generateChatImage({
-        config: input.apiConfig.imageGenApi!,
-        prompt: scene,
-        stylePrompt: input.apiConfig.imageGenApi?.prompt,
+    return scene;
+}
+
+export interface MonitorEmptyRoomPairResult {
+    dayToken: string;
+    nightToken?: string;
+    scene: string;
+    /** 夜晚图失败时保留白天图，并带回失败原因供重试。 */
+    nightError?: string;
+}
+
+/**
+ * 为一个还没有空房图的房间生成昼夜两张：文本描述走监控独立 API，
+ * 白天先纯文生图，夜晚优先拿白天图当参考只改光线，失败再退回独立生成。
+ */
+export async function generateMonitorEmptyRoomPair(input: {
+    room: MonitorRoom;
+    location?: MonitorLocation | null;
+    char: CharacterProfile;
+    apiConfig: APIConfig;
+    signal?: AbortSignal;
+}): Promise<MonitorEmptyRoomPairResult> {
+    if (!isImageGenApiReady(input.apiConfig.imageGenApi)) throw new Error('生图接口还没接入');
+    const config = input.apiConfig.imageGenApi!;
+    const scene = await requestEmptyScene(input);
+    const dayBlob = await generateChatImage({
+        config,
+        prompt: buildEmptyImagePrompt(scene, 'day'),
+        stylePrompt: config.prompt,
         reference: null,
         signal: input.signal,
     });
-    const token = await persistGeneratedImage(blob);
-    return { token, scene };
+    const dayToken = await persistGeneratedImage(dayBlob);
+    try {
+        let nightBlob: Blob;
+        try {
+            nightBlob = await generateChatImage({
+                config,
+                prompt: buildEmptyImagePrompt(scene, 'night', 'day'),
+                stylePrompt: config.prompt,
+                reference: dayBlob,
+                signal: input.signal,
+            });
+        } catch (error) {
+            if (input.signal?.aborted) throw error;
+            nightBlob = await generateChatImage({
+                config,
+                prompt: buildEmptyImagePrompt(scene, 'night'),
+                stylePrompt: config.prompt,
+                reference: null,
+                signal: input.signal,
+            });
+        }
+        const nightToken = await persistGeneratedImage(nightBlob);
+        return { dayToken, nightToken, scene };
+    } catch (error: any) {
+        if (input.signal?.aborted) throw error;
+        return { dayToken, scene, nightError: String(error?.message || '夜晚画面生成失败') };
+    }
+}
+
+/**
+ * 只生成白天或夜晚其中一张：已有另一张时优先拿它当参考保持装潢一致，
+ * 没有参考或参考生成失败时退回「重新写布景 + 纯文生图」。
+ */
+export async function generateMonitorEmptyRoomSide(input: {
+    room: MonitorRoom;
+    location?: MonitorLocation | null;
+    char: CharacterProfile;
+    apiConfig: APIConfig;
+    period: MonitorEmptyPeriod;
+    referenceImage?: string;
+    referencePeriod?: MonitorEmptyPeriod;
+    signal?: AbortSignal;
+}): Promise<{ token: string; scene?: string }> {
+    if (!isImageGenApiReady(input.apiConfig.imageGenApi)) throw new Error('生图接口还没接入');
+    const config = input.apiConfig.imageGenApi!;
+    if (input.referenceImage && input.referencePeriod) {
+        const referenceBlob = await imageValueToBlob(input.referenceImage).catch(() => null);
+        if (referenceBlob) {
+            try {
+                const blob = await generateChatImage({
+                    config,
+                    prompt: buildEmptyImagePrompt('', input.period, input.referencePeriod),
+                    stylePrompt: config.prompt,
+                    reference: referenceBlob,
+                    signal: input.signal,
+                });
+                return { token: await persistGeneratedImage(blob) };
+            } catch (error) {
+                if (input.signal?.aborted) throw error;
+            }
+        }
+    }
+    const scene = await requestEmptyScene(input);
+    const blob = await generateChatImage({
+        config,
+        prompt: buildEmptyImagePrompt(scene, input.period),
+        stylePrompt: config.prompt,
+        reference: null,
+        signal: input.signal,
+    });
+    return { token: await persistGeneratedImage(blob), scene };
 }
 
 // ─── 抓拍 ───────────────────────────────────────────────────
@@ -344,6 +482,36 @@ export function describeMonitorDaylight(char: Pick<CharacterProfile, 'customTime
 /** 摄像头编号按房间排序自动生成：CAM-01、CAM-02…… */
 export function formatMonitorCamLabel(index: number): string {
     return `CAM-${String(Math.max(0, index) + 1).padStart(2, '0')}`;
+}
+
+function clockToMinutes(clock?: string): number | null {
+    const match = /^(\d{1,2}):(\d{2})$/.exec((clock || '').trim());
+    if (!match) return null;
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+    return hour * 60 + minute;
+}
+
+/**
+ * 窥视是否还是「此刻」的：同一角色日、锚点在当前时间前 30 分钟内。
+ * 旧数据没有 anchorTime 时按 slot.startTime 当锚点，过期就不注入监控。
+ */
+export function isMonitorTheaterFresh(
+    theater: SlotTheater | undefined,
+    slot: ScheduleSlot,
+    schedule: DailySchedule,
+    char: Pick<CharacterProfile, 'customTimezoneEnabled' | 'customTimezone'>,
+    base: Date = new Date(),
+): boolean {
+    if (!theater || !theater.lines?.length) return false;
+    if (schedule.date !== getScheduleDateKey(char, base)) return false;
+    const anchorMinutes = clockToMinutes(theater.anchorTime || slot.startTime);
+    if (anchorMinutes === null) return false;
+    const wall = getScheduleWallClock(char, base);
+    const nowMinutes = wall.getHours() * 60 + wall.getMinutes();
+    const diff = nowMinutes - anchorMinutes;
+    return diff >= 0 && diff <= MONITOR_THEATER_MAX_AGE_MINUTES;
 }
 
 function describeSlot(slot: ScheduleSlot): string {
@@ -415,9 +583,13 @@ function collectSceneFacts(input: MonitorSceneContextInput): { parts: string[]; 
         parts.push('', '当前日程：今天这个时段还没有安排。');
     }
 
-    const theaterLines = slot?.theater?.lines?.map(line => clip(line.text, 120)).filter(Boolean).slice(-10) || [];
+    const theaterFresh = Boolean(slot && schedule && isMonitorTheaterFresh(slot.theater, slot, schedule, input.char, base));
+    const theaterLines = theaterFresh
+        ? (slot?.theater?.lines?.map(line => clip(line.text, 120)).filter(Boolean).slice(-10) || [])
+        : [];
     if (theaterLines.length) {
-        parts.push('', '这个时段已缓存的窥视小剧场（作为真实发生过的行为参考，不要照抄）：', clip(theaterLines.join(' '), THEATER_LIMIT));
+        const anchorTime = slot?.theater?.anchorTime || slot?.startTime || '';
+        parts.push('', `刚刚窥视到的此刻片段（角色当地时间 ${anchorTime} 附近正在发生，可作为当前动作的延续参考，不要照抄）：`, clip(theaterLines.join(' '), THEATER_LIMIT));
     }
 
     const recentChat = buildRecentChatBlock(input.recentMessages, input.char.name, user.name);
@@ -579,10 +751,11 @@ export async function captureMonitorShot(input: MonitorCaptureInput): Promise<Mo
     const user = resolveCharacterUser(input.userProfile, input.char);
     const charRefValue = pickCharacterReferenceImages(input.char)[0];
     const userRefValue = input.presence === 'both' ? user.imageGenReference : undefined;
+    const emptyImageValue = resolveMonitorEmptyImage(input.room, getMonitorEmptyPeriod(input.char, input.base));
     const [charBlob, userBlob, roomBlob] = await Promise.all([
         charRefValue ? imageValueToBlob(charRefValue) : Promise.resolve(null),
         userRefValue ? imageValueToBlob(userRefValue) : Promise.resolve(null),
-        input.room.emptyImage ? imageValueToBlob(input.room.emptyImage) : Promise.resolve(null),
+        emptyImageValue ? imageValueToBlob(emptyImageValue) : Promise.resolve(null),
     ]);
     if (input.signal?.aborted) throw new DOMException('已取消', 'AbortError');
 

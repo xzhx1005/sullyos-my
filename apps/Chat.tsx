@@ -2141,14 +2141,15 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         if (!char || !scheduleData) return;
         const slot = scheduleData.slots[index];
         if (!slot?.theater || slot.theater.lines.length === 0) return;
+        const theaterTime = slot.theater.anchorTime || slot.startTime;
         await DB.saveMessage({
             charId: char.id,
             role: 'user',
             type: 'theater_card',
-            content: `${slot.startTime} · ${slot.activity}`,
+            content: `${theaterTime} · ${slot.activity}`,
             metadata: {
                 theater: slot.theater,
-                slotTime: slot.startTime,
+                slotTime: theaterTime,
                 activity: slot.activity,
                 emoji: slot.emoji,
                 date: scheduleData.date,

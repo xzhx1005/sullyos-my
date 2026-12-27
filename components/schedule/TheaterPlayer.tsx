@@ -24,7 +24,7 @@ const LINE_GAP_MS = 520;        // 一行打完到下一行开始的停顿
 // 观测模式整体走赛博紫色调（与截图一致，不依赖角色 themeColor）。
 const HUE = 262;
 
-/** 由该时段开始时间，给每一拍合成一个「行为轨迹」时间戳（HH:MM:SS，逐拍递增），纯展示用。 */
+/** 由窥视锚点时间（没有则用时段开始时间），给每一拍合成一个「行为轨迹」时间戳（HH:MM:SS，逐拍递增），纯展示用。 */
 function beatClock(startTime: string | undefined, index: number): string {
     const [h, m] = (startTime || '00:00').split(':').map(n => parseInt(n, 10));
     const base = (Number.isFinite(h) ? h : 0) * 3600 + (Number.isFinite(m) ? m : 0) * 60;
@@ -117,7 +117,8 @@ const TheaterPlayer: React.FC<TheaterPlayerProps> = ({
     }, [lines, finished, currentLine, typed, total]);
 
     const completedLines = lines ? lines.slice(0, shownCount) : [];
-    const headTime = useMemo(() => beatClock(slot?.startTime, Math.max(0, (finished ? total : shownCount) - 1)), [slot?.startTime, finished, total, shownCount]);
+    const anchorTime = slot?.theater?.anchorTime || slot?.startTime;
+    const headTime = useMemo(() => beatClock(anchorTime, Math.max(0, (finished ? total : shownCount) - 1)), [anchorTime, finished, total, shownCount]);
 
     return (
         <dialog ref={dialog} aria-label="日程小剧场" className="m-0 w-full h-full max-w-none max-h-none p-0 border-0"
@@ -171,7 +172,7 @@ const TheaterPlayer: React.FC<TheaterPlayerProps> = ({
                         <div className="flex items-center gap-2">
                             <span className="text-[10px] font-bold tracking-[0.25em] uppercase text-white/40">Theater</span>
                             <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded" style={{ background: `hsl(${HUE},50%,24%)`, color: accent }}>
-                                {slot?.startTime || headTime.slice(0, 5)}
+                                {anchorTime || headTime.slice(0, 5)}
                             </span>
                         </div>
                         <p className="text-base font-black text-white/95 truncate leading-tight mt-0.5">
@@ -224,7 +225,7 @@ const TheaterPlayer: React.FC<TheaterPlayerProps> = ({
                     </div>
 
                     {/* 当前环境（仅展示我们真有的字段：地点 / 时刻） */}
-                    {(slot?.location || slot?.startTime) && (
+                    {(slot?.location || anchorTime) && (
                         <div
                             className="mt-2.5 rounded-2xl border p-2.5"
                             style={{ borderColor: `hsla(${HUE},50%,55%,0.2)`, background: `hsla(${HUE},45%,12%,0.5)`, backdropFilter: 'blur(8px)' }}
@@ -236,10 +237,10 @@ const TheaterPlayer: React.FC<TheaterPlayerProps> = ({
                                     <span className="min-w-0 break-words">{slot.location}</span>
                                 </p>
                             )}
-                            {slot?.startTime && (
+                            {anchorTime && (
                                 <p className="text-[11px] text-white/55 leading-snug flex items-center gap-1 mt-0.5">
                                     <span style={{ color: accent }}>◷</span>
-                                    <span className="font-mono">{slot.startTime}</span>
+                                    <span className="font-mono">{anchorTime}</span>
                                 </p>
                             )}
                         </div>
@@ -263,18 +264,18 @@ const TheaterPlayer: React.FC<TheaterPlayerProps> = ({
                             </div>
                             <div>
                                 <p className="text-sm text-white/70 font-bold">正在窥视 {charName}…</p>
-                                <p className="text-[11px] text-white/35 mt-1">{slot?.startTime} · {slot?.activity}</p>
+                                <p className="text-[11px] text-white/35 mt-1">{anchorTime} · {slot?.activity}</p>
                             </div>
                         </div>
                     ) : (
                         <div className="space-y-2 py-1">
                             {completedLines.map((ln, i) => (
-                                <TheaterBeat key={i} line={ln} time={beatClock(slot?.startTime, i)} />
+                                <TheaterBeat key={i} line={ln} time={beatClock(anchorTime, i)} />
                             ))}
                             {currentLine && !finished && (
                                 <TheaterBeat
                                     line={{ emotion: currentLine.emotion, text: typed }}
-                                    time={beatClock(slot?.startTime, shownCount)}
+                                    time={beatClock(anchorTime, shownCount)}
                                     typing
                                     highlight
                                 />

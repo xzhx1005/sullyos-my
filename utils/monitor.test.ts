@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { APIConfig, CharacterProfile, DailySchedule, MonitorRoom, MonitorSettings, UserProfile } from '../types';
 import { setVoicePromptOverrides } from './ttsProvider';
 import {
+    buildEmptyImagePrompt,
     buildEmptyRoomMessages,
     buildMonitorCaptureMessages,
     buildMonitorTalkMessages,
@@ -9,9 +10,13 @@ import {
     formatMonitorCamLabel,
     buildMonitorSharePayload,
     findLastRoomScene,
+    getMonitorEmptyPeriod,
+    hasMonitorEmptyImage,
+    isMonitorTheaterFresh,
     normalizeMonitorSettings,
     parseMonitorCaptureReply,
     parseMonitorVoiceReply,
+    resolveMonitorEmptyImage,
     resolvePresenceForRooms,
     resolveTargetRoom,
     roomMatchesSlot,
@@ -188,7 +193,7 @@ describe('监控提示词与分享', () => {
             generatedAt: 1,
             slots: [
                 { startTime: '08:00', activity: '做早餐', location: '厨房', description: '煎蛋' },
-                { startTime: '09:00', activity: '看书', location: '客厅', description: '沙发上看书', theater: { generatedAt: 1, lines: [{ text: '她翻了一页书' }] } },
+                { startTime: '09:00', activity: '看书', location: '客厅', description: '沙发上看书', theater: { generatedAt: 1, anchorTime: '09:50', anchorMinute: 50, lines: [{ text: '她翻了一页书' }] } },
             ],
         };
         const messages = buildMonitorCaptureMessages({
@@ -205,6 +210,7 @@ describe('监控提示词与分享', () => {
         const userText = messages[1].content;
         expect(userText).toContain('小夏');
         expect(userText).toContain('阿青');
+        expect(userText).toContain('刚刚窥视到的此刻片段');
         expect(userText).toContain('她翻了一页书');
         expect(userText).toContain('晚上吃什么');
         expect(userText).toContain('上次她蜷在沙发里');
@@ -257,12 +263,56 @@ describe('监控提示词与分享', () => {
         expect(messages[0].content).toContain('房间面积');
         expect(messages[0].content).toContain('装修档次');
         expect(messages[0].content).toContain('经济状况');
+        expect(messages[0].content).toContain('固定布景');
         const userText = messages[1].content;
         expect(userText).toContain('顾总');
         expect(userText).toContain('身价过亿的集团继承人');
         expect(userText).toContain('住豪宅，讲究生活品质');
         expect(userText).toContain('现代都市');
         expect(userText).toContain('不要画出人物');
+        // 固定布景不注入当前时间或光线时段，光线交给后续昼夜生图分别指定。
+        expect(userText).not.toContain('此刻时间');
+        expect(userText).not.toContain('窗外');
+        expect(messages[0].content).not.toContain('当前时间');
+    });
+
+    it('空房图按角色当地昼夜分界切换，缺图时依次回退旧单图和另一张', () => {
+        const shanghaiAt = (hour: number, minute = 0) =>
+            new Date(Date.UTC(2026, 0, 1, hour - 8, minute));
+        expect(getMonitorEmptyPeriod(shanghaiChar, shanghaiAt(5, 59))).toBe('night');
+        expect(getMonitorEmptyPeriod(shanghaiChar, shanghaiAt(6, 0))).toBe('day');
+        expect(getMonitorEmptyPeriod(shanghaiChar, shanghaiAt(17, 59))).toBe('day');
+        expect(getMonitorEmptyPeriod(shanghaiChar, shanghaiAt(18, 0))).toBe('night');
+
+        const both = { emptyImageDay: 'day-token', emptyImageNight: 'night-token' };
+        expect(resolveMonitorEmptyImage(both, 'day')).toBe('day-token');
+        expect(resolveMonitorEmptyImage(both, 'night')).toBe('night-token');
+
+        const legacy = { emptyImage: 'legacy-token' };
+        expect(resolveMonitorEmptyImage(legacy, 'day')).toBe('legacy-token');
+        expect(resolveMonitorEmptyImage(legacy, 'night')).toBe('legacy-token');
+        expect(hasMonitorEmptyImage(legacy)).toBe(true);
+
+        expect(resolveMonitorEmptyImage({ emptyImageDay: 'day-token' }, 'night')).toBe('day-token');
+        expect(resolveMonitorEmptyImage({ emptyImageNight: 'night-token' }, 'day')).toBe('night-token');
+        expect(hasMonitorEmptyImage({})).toBe(false);
+    });
+
+    it('昼夜空房生图提示词分别限定光线，参考图要求保持布局家具机位一致', () => {
+        const day = buildEmptyImagePrompt('客厅有灰色布艺沙发和落地窗', 'day');
+        expect(day).toContain('客厅有灰色布艺沙发和落地窗');
+        expect(day).toContain('白天');
+        expect(day).toContain('自然日光');
+
+        const night = buildEmptyImagePrompt('客厅有灰色布艺沙发和落地窗', 'night');
+        expect(night).toContain('夜晚');
+        expect(night).toContain('暖色灯光');
+
+        const nightFromDay = buildEmptyImagePrompt('', 'night', 'day');
+        expect(nightFromDay).toContain('参考图是同一间房间的白天画面');
+        expect(nightFromDay).toContain('严格保持参考图中的房间布局、面积、家具、陈设、材质、物品摆放、窗户位置、监控机位和镜头视角完全一致');
+        expect(nightFromDay).toContain('只改变光线、明暗、窗外天色和室内灯光');
+        expect(nightFromDay).toContain('夜晚');
     });
 
     it('重拍提示词会把额外要求带进画面描述，且固定为单张抓拍', () => {
@@ -307,6 +357,42 @@ describe('监控提示词与分享', () => {
             text: '摘要',
             exposed: true,
         });
+    });
+
+    it('过期窥视不注入监控，只注入 30 分钟内锚定的此刻片段', () => {
+        const base = new Date('2026-01-01T02:00:00Z'); // 上海 10:00
+        const scheduleWith = (theater: any, date = '2026-01-01'): DailySchedule => ({
+            id: 'char-1_2026-01-01',
+            charId: 'char-1',
+            date,
+            generatedAt: 1,
+            slots: [
+                { startTime: '08:00', activity: '做早餐', location: '厨房' },
+                { startTime: '09:00', activity: '看书', location: '客厅', description: '沙发上看书', theater },
+            ],
+        });
+        const slot = scheduleWith(undefined).slots[1];
+        const fresh = { generatedAt: 1, anchorTime: '09:45', anchorMinute: 45, lines: [{ text: '此刻她正翻书' }] };
+        const expired = { generatedAt: 1, anchorTime: '09:00', anchorMinute: 0, lines: [{ text: '开场她刚坐下' }] };
+        const legacy = { generatedAt: 1, lines: [{ text: '旧缓存片段' }] };
+
+        expect(isMonitorTheaterFresh(fresh, slot, scheduleWith(fresh), shanghaiChar, base)).toBe(true);
+        expect(isMonitorTheaterFresh(expired, slot, scheduleWith(expired), shanghaiChar, base)).toBe(false);
+        expect(isMonitorTheaterFresh(legacy, slot, scheduleWith(legacy), shanghaiChar, base)).toBe(false);
+        expect(isMonitorTheaterFresh(fresh, slot, scheduleWith(fresh, '2025-12-31'), shanghaiChar, base)).toBe(false);
+
+        const expiredMessages = buildMonitorCaptureMessages({
+            char: shanghaiChar,
+            userProfile,
+            room: room('living', '客厅', ['客厅']),
+            presence: 'char',
+            schedule: scheduleWith(expired),
+            recentMessages: [],
+            base,
+        });
+        expect(expiredMessages[1].content).not.toContain('开场她刚坐下');
+        expect(expiredMessages[1].content).not.toContain('窥视小剧场');
+        expect(expiredMessages[1].content).not.toContain('刚刚窥视到的此刻片段');
     });
 
     it('找到该房间最近一次抓拍的画面描述', () => {
