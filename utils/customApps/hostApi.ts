@@ -4,7 +4,9 @@
 // 调用方是不可信的 App 代码：method 和每个参数都要检查。读数据、发请求、弹确认都是注入进来的，
 // 这里只管「能不能做、要不要问、算哪一类」。
 
+import { htmlToText } from '../htmlPrompt';
 import {
+  AUDIO_DATA_MAX_LENGTH,
   CHAT_RECENT_DEFAULT,
   CHAT_RECENT_MAX,
   MEMORY_QUERY_MAX_LENGTH,
@@ -16,18 +18,29 @@ import {
   MODEL_OUTPUT_MAX_TOKENS,
   MODEL_USER_PER_DAY_DEFAULT,
   MODEL_USER_PER_MINUTE_DEFAULT,
+  SPEECH_AUTO_PER_DAY_DEFAULT,
+  SPEECH_TEXT_MAX_LENGTH,
+  SPEECH_USER_PER_DAY_DEFAULT,
+  SPEECH_USER_PER_MINUTE_DEFAULT,
   USER_TAP_WINDOW_MS,
+  WRITE_AUTO_PER_DAY_DEFAULT,
+  WRITE_HTML_MAX_LENGTH,
+  WRITE_MEMORY_MAX_LENGTH,
 } from './limits';
 import { HostApiError, type HostErrorCode } from './protocol';
 import type {
   CustomAppCharacter,
   CustomAppChatMessage,
   CustomAppGrants,
+  CustomAppLaunch,
   CustomAppManifest,
   CustomAppModelLimits,
   CustomAppModelPurpose,
   CustomAppPermission,
+  CustomAppWorldbookEntry,
+  CustomAppWritePurpose,
 } from './types';
+import { sanitizeCustomAppHtml } from './writeHtml';
 
 export interface CustomAppModelMessage {
   role: 'user' | 'assistant';
@@ -49,6 +62,14 @@ export interface CustomAppModelRequest {
   includeMemory: boolean;
   /** App 被关掉时中止。 */
   signal: AbortSignal;
+  /** 流式请求中途的正文增量。 */
+  onText?: (delta: string) => void;
+}
+
+export interface CustomAppWriteOrigin {
+  appId: string;
+  purposeId: string;
+  writeId: string;
 }
 
 /** 读数据和发请求。找不到角色时返回 null；其余失败抛 HostApiError。 */
@@ -60,6 +81,16 @@ export interface CustomAppHostData {
   /** 以这个角色（或不指定角色）发请求时，有没有可用的对话 API。 */
   hasModelApi(characterId?: string): boolean;
   generate(request: CustomAppModelRequest): Promise<string>;
+  worldbookList?(characterId: string): Promise<CustomAppWorldbookEntry[]>;
+  writeChatHtml?(characterId: string, as: 'user' | 'character', html: string, origin: CustomAppWriteOrigin): Promise<{ id: string }>;
+  writeMemoryDaily?(characterId: string, content: string, origin: CustomAppWriteOrigin): Promise<{ id: string }>;
+  hasSpeech?(characterId: string): boolean;
+  synthesizeSpeech?(characterId: string, text: string, signal: AbortSignal): Promise<string>;
+  playSpeech?(url: string): Promise<void>;
+  stopSpeech?(): void;
+  playAudio?(dataUrl: string, options: { volume: number; loop: boolean }): Promise<number>;
+  stopAudio?(id?: number): void;
+  dispose?(): void;
 }
 
 export type CustomAppGrantRequest =
@@ -83,19 +114,21 @@ export interface CustomAppHostUi {
   /** required：启动前的必需项，拒绝就不启动。 */
   confirmGrant(request: CustomAppGrantRequest, required: boolean): Promise<boolean>;
   /** timeout：胶囊一直没人点。和拒绝同样处理，只在统计上分开。 */
-  confirmModel(request: { purpose: CustomAppModelPurpose; characterId?: string }): Promise<'once' | 'session' | 'deny' | 'timeout'>;
+  confirmModel(request: { purpose: CustomAppModelPurpose; characterId?: string; purposeKind?: 'chat' | 'speech' }): Promise<'once' | 'session' | 'deny' | 'timeout'>;
   /** 用户触发的调用碰到保险上限，问用户要不要继续。 */
   confirmOverLimit(kind: 'rate' | 'daily'): Promise<boolean>;
   /** 自动触发的次数今天用完了。一次运行里只会调一次。 */
-  notifyAutoLimit(): void;
+  notifyAutoLimit(kind?: 'chat' | 'speech'): void;
+  /** 写入前确认：写进哪个角色、写什么内容。 */
+  confirmWrite(request: { purpose: CustomAppWritePurpose; characterId: string; preview: string; html: boolean }): Promise<boolean>;
   /** 有模型请求在跑，状态栏据此亮指示。 */
   setModelBusy(busy: boolean): void;
 }
 
 /** 今天已经调了多少次，跨启动保留。recall 是单独调召回记忆的次数，没召回过就没有这一项。 */
 export interface CustomAppModelUsage {
-  get(): { auto: number; user: number; recall?: number };
-  add(kind: 'auto' | 'user' | 'recall'): void;
+  get(): { auto: number; user: number; recall?: number; speechAuto?: number; speechUser?: number; writeAuto?: number };
+  add(kind: 'auto' | 'user' | 'recall' | 'speechAuto' | 'speechUser' | 'writeAuto'): void;
 }
 
 /** 给使用统计看的经过。只有固定的类别，不带 App、角色、用途和任何内容。 */
@@ -119,6 +152,8 @@ export interface CustomAppHostOptions {
   data: CustomAppHostData;
   ui: CustomAppHostUi;
   usage: CustomAppModelUsage;
+  /** 打开来源，sully.launch() 原样返回。 */
+  launch?: CustomAppLaunch;
   track?: (event: CustomAppHostEvent) => void;
   now?: () => number;
 }
@@ -149,13 +184,20 @@ export function createCustomAppHost(options: CustomAppHostOptions) {
     return fresh;
   };
   let modelBusy = false;
+  let modelRunning: 'chat' | 'speech' | null = null;
   let abortModel: AbortController | undefined;
   let picking = false;
   let autoLimitNotified = false;
+  let speechAutoLimitNotified = false;
   let recentUserCalls: number[] = [];
+  let recentSpeechUserCalls: number[] = [];
   let recentRecalls: number[] = [];
   // 用户在保险上限的提示里点了继续，今天再多给这么多次；只记在这次运行里。
   let userDailyExtra = 0;
+  let speechUserDailyExtra = 0;
+  // 语音播放和合成的轮次：speech.stop 或新的一次 speak 都会让旧的那次立刻收手。
+  let speechRunToken = 0;
+  const launch: CustomAppLaunch = options.launch ?? { source: 'launcher' };
 
   const requirePermission = (permission: CustomAppPermission) => {
     if (!manifest.permissions.includes(permission)) throw new HostApiError('permission_not_declared');
@@ -265,7 +307,7 @@ export function createCustomAppHost(options: CustomAppHostOptions) {
   const readModelArgs = (raw: unknown) => {
     if (!isRecord(raw)) throw invalid();
     const purpose = manifest.modelPurposes.find((item) => item.id === raw.purpose);
-    if (!purpose) throw new HostApiError('unknown_purpose');
+    if (!purpose || purpose.kind === 'speech') throw new HostApiError('unknown_purpose');
     const system = raw.system === undefined ? '' : raw.system;
     if (typeof system !== 'string') throw invalid();
     // prompt 是「只有一条用户消息」的简写
@@ -317,7 +359,7 @@ export function createCustomAppHost(options: CustomAppHostOptions) {
     }
   };
 
-  const generate = async (raw: unknown, rendererTap: boolean) => {
+  const generate = async (raw: unknown, rendererTap: boolean, streamOptions: unknown, onPart?: (value: unknown) => void) => {
     requirePermission('model');
     const request = readModelArgs(raw);
     const tap = rendererTap || takeHostTap();
@@ -335,7 +377,7 @@ export function createCustomAppHost(options: CustomAppHostOptions) {
       if (!grants.modelNoAsk && !modelApprovedThisRun.has(approvalKey)) {
         // 拒绝过的自动调用这次运行里不再问；用户亲手点的每次都可以重新决定。
         if (kind === 'auto' && deniedThisRun.has(`model|${approvalKey}`)) throw blocked('denied');
-        const answer = await ui.confirmModel({ purpose: request.purpose, characterId: request.characterId });
+        const answer = await ui.confirmModel({ purpose: request.purpose, characterId: request.characterId, purposeKind: 'chat' });
         track({ type: 'model-confirm', answer });
         if (answer === 'deny' || answer === 'timeout') {
           deniedThisRun.add(`model|${approvalKey}`);
@@ -348,6 +390,8 @@ export function createCustomAppHost(options: CustomAppHostOptions) {
       if (kind === 'user') recentUserCalls.push(now());
       ui.setModelBusy(true);
       abortModel = new AbortController();
+      modelRunning = 'chat';
+      const streaming = isRecord(streamOptions) && streamOptions.stream === true && !!onPart;
       try {
         const { characterId } = request;
         const text = await data.generate({
@@ -355,6 +399,7 @@ export function createCustomAppHost(options: CustomAppHostOptions) {
           includeUserProfile: !!grants.userProfile,
           includeMemory: !!characterId && !!grants.memoryRecall?.includes(characterId),
           signal: abortModel.signal,
+          ...(streaming ? { onText: (delta: string) => { if (typeof delta === 'string' && delta) onPart(delta); } } : {}),
         });
         track({ type: 'model-done', kind, ok: true });
         return { text };
@@ -363,6 +408,7 @@ export function createCustomAppHost(options: CustomAppHostOptions) {
         throw error;
       } finally {
         abortModel = undefined;
+        modelRunning = null;
         ui.setModelBusy(false);
       }
     } finally {
@@ -370,7 +416,154 @@ export function createCustomAppHost(options: CustomAppHostOptions) {
     }
   };
 
-  const run = async (method: string, args: unknown[], tap: boolean): Promise<unknown> => {
+  const checkSpeechLimits = async (kind: 'auto' | 'user') => {
+    const used = usage.get();
+    if (kind === 'auto') {
+      if ((used.speechAuto ?? 0) < (options.modelLimits?.speechAutoPerDay ?? SPEECH_AUTO_PER_DAY_DEFAULT)) return;
+      if (!speechAutoLimitNotified) {
+        speechAutoLimitNotified = true;
+        ui.notifyAutoLimit('speech');
+      }
+      throw blocked('limit_reached');
+    }
+    const dailyLimit = options.modelLimits?.speechUserPerDay ?? SPEECH_USER_PER_DAY_DEFAULT;
+    if ((used.speechUser ?? 0) >= dailyLimit + speechUserDailyExtra) {
+      if (!(await ui.confirmOverLimit('daily'))) throw blocked('limit_reached');
+      speechUserDailyExtra += dailyLimit;
+    }
+    recentSpeechUserCalls = recentSpeechUserCalls.filter((time) => time > now() - 60_000);
+    if (recentSpeechUserCalls.length >= (options.modelLimits?.speechUserPerMinute ?? SPEECH_USER_PER_MINUTE_DEFAULT)) {
+      if (!(await ui.confirmOverLimit('rate'))) throw blocked('limit_reached');
+      recentSpeechUserCalls = [];
+    }
+  };
+
+  const readSpeechArgs = (raw: unknown) => {
+    if (!isRecord(raw)) throw invalid();
+    const purpose = manifest.modelPurposes.find((item) => item.id === raw.purpose);
+    if (!purpose || purpose.kind !== 'speech') throw new HostApiError('unknown_purpose');
+    const characterId = requirePickedCharacter(raw.character);
+    const text = raw.text;
+    if (typeof text !== 'string' || !text.trim() || text.length > SPEECH_TEXT_MAX_LENGTH) throw invalid();
+    return { purpose, characterId, text };
+  };
+
+  const speak = async (raw: unknown, rendererTap: boolean) => {
+    requirePermission('speech');
+    const { purpose, characterId, text } = readSpeechArgs(raw);
+    const tap = rendererTap || takeHostTap();
+    if (purpose.trigger === 'user' && !tap) throw blocked('not_user_triggered');
+    const kind = tap ? 'user' : 'auto';
+    if (!data.hasSpeech?.(characterId)) throw blocked('unavailable');
+    if (modelBusy) throw blocked('busy');
+    const runToken = ++speechRunToken;
+    modelBusy = true;
+    let url: string;
+    try {
+      await checkSpeechLimits(kind);
+      const approvalKey = `speech|${purpose.id}|${characterId}`;
+      if (!modelApprovedThisRun.has(approvalKey)) {
+        if (kind === 'auto' && deniedThisRun.has(approvalKey)) throw blocked('denied');
+        const answer = await ui.confirmModel({ purpose, characterId, purposeKind: 'speech' });
+        track({ type: 'model-confirm', answer });
+        if (answer === 'deny' || answer === 'timeout') {
+          deniedThisRun.add(approvalKey);
+          throw new HostApiError('denied');
+        }
+        if (answer === 'session') modelApprovedThisRun.add(approvalKey);
+      }
+      if (runToken !== speechRunToken) return {};
+      usage.add(kind === 'user' ? 'speechUser' : 'speechAuto');
+      if (kind === 'user') recentSpeechUserCalls.push(now());
+      ui.setModelBusy(true);
+      abortModel = new AbortController();
+      modelRunning = 'speech';
+      try {
+        if (!data.synthesizeSpeech) throw new HostApiError('unavailable');
+        url = await data.synthesizeSpeech(characterId, text, abortModel.signal);
+      } catch (error) {
+        if (runToken !== speechRunToken) return {};
+        throw error;
+      } finally {
+        abortModel = undefined;
+        modelRunning = null;
+        ui.setModelBusy(false);
+      }
+    } finally {
+      modelBusy = false;
+    }
+    if (runToken !== speechRunToken) return {};
+    if (!data.playSpeech) throw new HostApiError('unavailable');
+    await data.playSpeech(url);
+    return {};
+  };
+
+  const readWriteArgs = (rawPurpose: unknown, rawData: unknown) => {
+    if (typeof rawPurpose !== 'string' || !isRecord(rawData)) throw invalid();
+    const purpose = manifest.writePurposes?.find((item) => item.id === rawPurpose);
+    if (!purpose) throw new HostApiError('unknown_purpose');
+    const characterId = requirePickedCharacter(rawData.character);
+    if (purpose.target === 'chat.html') {
+      const rawHtml = rawData.html;
+      if (typeof rawHtml !== 'string' || !rawHtml.trim() || rawHtml.length > WRITE_HTML_MAX_LENGTH) throw invalid();
+      const html = sanitizeCustomAppHtml(rawHtml);
+      if (!html) throw invalid();
+      return { purpose, characterId, html, content: '' };
+    }
+    const content = rawData.content;
+    if (typeof content !== 'string' || !content.trim() || content.length > WRITE_MEMORY_MAX_LENGTH) throw invalid();
+    return { purpose, characterId, html: '', content };
+  };
+
+  const write = async (rawPurpose: unknown, rawData: unknown, rendererTap: boolean) => {
+    requirePermission('write');
+    const { purpose, characterId, html, content } = readWriteArgs(rawPurpose, rawData);
+    const tap = rendererTap || takeHostTap();
+    if (purpose.trigger === 'user' && !tap) throw blocked('not_user_triggered');
+    if (!(await data.character(characterId))) throw new HostApiError('character_not_granted');
+    if (purpose.trigger === 'auto') {
+      if ((usage.get().writeAuto ?? 0) >= WRITE_AUTO_PER_DAY_DEFAULT) throw blocked('limit_reached');
+      usage.add('writeAuto');
+    }
+    const preview = purpose.target === 'chat.html'
+      ? htmlToText(html).replace(/\s+/g, ' ').trim().slice(0, 300) || '[HTML卡片]'
+      : content;
+    if (!(await ui.confirmWrite({ purpose, characterId, preview, html: purpose.target === 'chat.html' }))) {
+      throw new HostApiError('denied');
+    }
+    const origin: CustomAppWriteOrigin = {
+      appId: manifest.id,
+      purposeId: purpose.id,
+      writeId: `w-${now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    };
+    if (purpose.target === 'chat.html') {
+      if (!data.writeChatHtml) throw new HostApiError('internal_error');
+      return data.writeChatHtml(characterId, purpose.as ?? 'user', html, origin);
+    }
+    if (!data.writeMemoryDaily) throw new HostApiError('internal_error');
+    return data.writeMemoryDaily(characterId, content, origin);
+  };
+
+  const audio = async (method: 'audio.play' | 'audio.stop', args: unknown[]) => {
+    requirePermission('audio');
+    if (method === 'audio.play') {
+      const dataUrl = args[0];
+      if (typeof dataUrl !== 'string' || !dataUrl || dataUrl.length > AUDIO_DATA_MAX_LENGTH) throw invalid();
+      const rawOptions = args[1];
+      const volume = isRecord(rawOptions) && rawOptions.volume !== undefined ? rawOptions.volume : 1;
+      const loop = isRecord(rawOptions) && rawOptions.loop !== undefined ? rawOptions.loop : false;
+      if (typeof volume !== 'number' || !Number.isFinite(volume) || volume < 0 || volume > 1) throw invalid();
+      if (typeof loop !== 'boolean') throw invalid();
+      if (!data.playAudio) throw new HostApiError('unavailable');
+      return data.playAudio(dataUrl, { volume, loop });
+    }
+    const id = args[0];
+    if (id !== undefined && (typeof id !== 'number' || !Number.isInteger(id) || id < 1)) throw invalid();
+    data.stopAudio?.(id);
+    return undefined;
+  };
+
+  const run = async (method: string, args: unknown[], tap: boolean, onPart?: (value: unknown) => void): Promise<unknown> => {
     switch (method) {
       case 'characters.pick': {
         requirePermission('characters');
@@ -409,22 +602,46 @@ export function createCustomAppHost(options: CustomAppHostOptions) {
         return data.recallMemory(characterId, query);
       }
       case 'model.generate':
-        return generate(args[0], tap);
+        return generate(args[0], tap, args[1], onPart);
+      case 'worldbook.list': {
+        requirePermission('characters');
+        const characterId = requirePickedCharacter(args[0]);
+        if (!data.worldbookList) throw new HostApiError('internal_error');
+        return data.worldbookList(characterId);
+      }
+      case 'write':
+        return write(args[0], args[1], tap);
+      case 'launch':
+        return { ...launch };
+      case 'speech.speak':
+        return speak(args[0], tap);
+      case 'speech.stop':
+        requirePermission('speech');
+        speechRunToken += 1;
+        if (modelRunning === 'speech') abortModel?.abort();
+        data.stopSpeech?.();
+        return undefined;
+      case 'audio.play':
+      case 'audio.stop':
+        return audio(method, args);
       default:
         throw new HostApiError('unknown_method');
     }
   };
 
   return {
-    call(method: string, args: unknown[], context: { tap: boolean }): Promise<unknown> {
+    call(method: string, args: unknown[], context: { tap: boolean; onPart?: (value: unknown) => void }): Promise<unknown> {
       if (typeof method === 'string' && method.startsWith('storage.')) return storage.call(method, args);
       // 包一层，参数检查时同步抛的错也变成拒绝。
-      return Promise.resolve().then(() => run(method, Array.isArray(args) ? args : [], context.tap));
+      return Promise.resolve().then(() => run(method, Array.isArray(args) ? args : [], context.tap, context.onPart));
     },
     ensureRequired,
-    /** App 被关掉：还在跑的模型请求中止掉，没人等它的结果了。 */
+    /** App 被关掉：还在跑的模型请求中止掉，正在播的语音和音频也停掉。 */
     dispose() {
       abortModel?.abort();
+      data.stopSpeech?.();
+      data.stopAudio?.();
+      data.dispose?.();
     },
   };
 }

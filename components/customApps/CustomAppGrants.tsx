@@ -9,6 +9,7 @@ import { getCustomAppModelUsage } from '../../utils/customApps/modelUsage';
 import {
   MEMORY_RECALL_PER_DAY_DEFAULT, MEMORY_RECALL_PER_DAY_STEPS,
   MODEL_AUTO_PER_DAY_DEFAULT, MODEL_AUTO_PER_DAY_STEPS, MODEL_USER_PER_DAY_DEFAULT, MODEL_USER_PER_DAY_STEPS, MODEL_USER_PER_MINUTE_DEFAULT, MODEL_USER_PER_MINUTE_STEPS,
+  SPEECH_AUTO_PER_DAY_DEFAULT, SPEECH_AUTO_PER_DAY_STEPS, SPEECH_USER_PER_DAY_DEFAULT, SPEECH_USER_PER_MINUTE_DEFAULT,
 } from '../../utils/customApps/limits';
 import type { CustomAppGrants as Grants, CustomAppModelLimits } from '../../utils/customApps/types';
 import Switch from '../os/Switch';
@@ -143,6 +144,42 @@ const ModelCard: React.FC<Props> = ({ app, run, requestConfirm }) => {
   );
 };
 
+const SpeechCard: React.FC<Props> = ({ app, run }) => {
+  const used = getCustomAppModelUsage(app.id);
+  return (
+    <section className={`${card} space-y-4`}>
+      <h2 className="text-xs font-bold text-slate-500">语音合成</h2>
+      <LimitRow
+        app={app}
+        run={run}
+        label="自动每天最多"
+        todayUsed={used.speechAuto ?? 0}
+        value={app.modelLimits.speechAutoPerDay ?? SPEECH_AUTO_PER_DAY_DEFAULT}
+        steps={SPEECH_AUTO_PER_DAY_STEPS}
+        limit="speechAutoPerDay"
+      />
+      <LimitRow
+        app={app}
+        run={run}
+        label="手动每天最多"
+        todayUsed={used.speechUser ?? 0}
+        value={app.modelLimits.speechUserPerDay ?? SPEECH_USER_PER_DAY_DEFAULT}
+        steps={MODEL_USER_PER_DAY_STEPS}
+        limit="speechUserPerDay"
+      />
+      <LimitRow
+        app={app}
+        run={run}
+        label="手动每分钟最多"
+        todayUsed={null}
+        value={app.modelLimits.speechUserPerMinute ?? SPEECH_USER_PER_MINUTE_DEFAULT}
+        steps={MODEL_USER_PER_MINUTE_STEPS}
+        limit="speechUserPerMinute"
+      />
+    </section>
+  );
+};
+
 /** 申请了对应权限才出现；一块都不用显示时什么都不画。 */
 const CustomAppGrants: React.FC<Props> = (props) => {
   const { permissions } = props.app;
@@ -151,6 +188,7 @@ const CustomAppGrants: React.FC<Props> = (props) => {
       {READ_PERMISSIONS.some((permission) => permissions.includes(permission)) && <GrantsCard {...props} />}
       {permissions.includes('memory.recall') && <RecallCard {...props} />}
       {permissions.includes('model') && <ModelCard {...props} />}
+      {permissions.includes('speech') && <SpeechCard {...props} />}
     </>
   );
 };

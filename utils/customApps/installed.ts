@@ -29,6 +29,7 @@ export interface CustomAppSummary {
   /** 包里标成必需的权限；没标就是空数组。 */
   requiredPermissions: CustomAppManifest['permissions'];
   modelPurposes: CustomAppManifest['modelPurposes'];
+  writePurposes: NonNullable<CustomAppManifest['writePurposes']>;
   /** app.js 的 UTF-8 字节数。 */
   codeBytes: number;
   /** 已经给出的授权；一项都没给过时是空对象。 */
@@ -74,6 +75,7 @@ const toSummary = (app: InstalledCustomApp): CustomAppSummary => ({
   permissions: app.manifest.permissions,
   requiredPermissions: app.manifest.requiredPermissions ?? [],
   modelPurposes: app.manifest.modelPurposes,
+  writePurposes: app.manifest.writePurposes ?? [],
   codeBytes: utf8Length(app.code),
   grants: app.grants ?? {},
   modelLimits: app.modelLimits ?? {},

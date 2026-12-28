@@ -20,8 +20,8 @@ export interface CustomAppLogEntry {
 export function createHostBridge(options: {
   port: MessagePort;
   workerSource: string;
-  /** tap：这次调用是不是紧跟着一次真实点按，由渲染器认定。 */
-  host: { call(method: string, args: unknown[], context: { tap: boolean }): Promise<unknown> };
+  /** tap：这次调用是不是紧跟着一次真实点按，由渲染器认定。onPart：流式接口中途回传的片段。 */
+  host: { call(method: string, args: unknown[], context: { tap: boolean; onPart?: (value: unknown) => void }): Promise<unknown> };
   onStopped(reason: CustomAppStopReason): void;
   onLog(entry: CustomAppLogEntry): void;
 }): { dispose(): void } {
@@ -48,9 +48,11 @@ export function createHostBridge(options: {
         }
         pending += 1;
         const tap = message.tap === true;
+        const onPart = (value: unknown) => send({ t: 'part', n, value });
+        const streaming = method === 'model.generate' && typeof args[1] === 'object' && args[1] !== null && (args[1] as { stream?: unknown }).stream === true;
         // 先包一层，host.call 同步抛错也走同一条失败路径。
         Promise.resolve()
-          .then(() => host.call(method, args, { tap }))
+          .then(() => host.call(method, args, streaming ? { tap, onPart } : { tap }))
           .then(
             (value) => {
               pending -= 1;

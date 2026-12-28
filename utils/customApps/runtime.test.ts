@@ -201,6 +201,45 @@ describe('sully.storage', () => {
   });
 });
 
+describe('sully 的新接口', () => {
+  it('worldbook.list、write、launch、speech、audio 都按约定的 method 和参数发出', async () => {
+    const api = sully as any;
+    const pending = [
+      api.worldbook.list('c1'),
+      api.write('send-card', { character: 'c1', html: '<b>hi</b>' }),
+      api.launch(),
+      api.speech.speak({ purpose: 'tts-voice', character: 'c1', text: '你好' }),
+      api.speech.stop(),
+      api.audio.play('data:audio/wav;base64,AA==', { volume: 0.5, loop: true }),
+      api.audio.stop(3),
+      api.audio.stop(),
+    ];
+    const calls = ofType('call');
+    expect(calls.map((call) => call.method)).toEqual([
+      'worldbook.list', 'write', 'launch', 'speech.speak', 'speech.stop', 'audio.play', 'audio.stop', 'audio.stop',
+    ]);
+    expect(calls[1].args).toEqual(['send-card', { character: 'c1', html: '<b>hi</b>' }]);
+    expect(calls[5].args).toEqual(['data:audio/wav;base64,AA==', { volume: 0.5, loop: true }]);
+    expect(calls[6].args).toEqual([3]);
+    expect(calls[7].args).toEqual([]);
+    for (const call of calls) deliver({ t: 'ret', n: call.n, ok: true, value: null });
+    await Promise.all(pending);
+  });
+
+  it('model.generate 第二个参数的 onText 收到 part 增量，结束时 resolve', async () => {
+    const api = sully as any;
+    const deltas: string[] = [];
+    const result = api.model.generate({ purpose: 'ask', prompt: 'hi' }, { onText: (delta: string) => deltas.push(delta) });
+    const call = ofType('call')[0];
+    expect(call.args).toEqual([{ purpose: 'ask', prompt: 'hi' }, { stream: true }]);
+    deliver({ t: 'part', n: call.n, value: '你' });
+    deliver({ t: 'part', n: call.n, value: '好' });
+    deliver({ t: 'ret', n: call.n, ok: true, value: { text: '你好' } });
+    await expect(result).resolves.toEqual({ text: '你好' });
+    expect(deltas).toEqual(['你', '好']);
+  });
+});
+
 describe('心跳与日志', () => {
   it('ping 立刻回 pong', () => {
     deliver({ t: 'ping', n: 42 });

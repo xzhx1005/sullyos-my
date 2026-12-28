@@ -18,25 +18,28 @@ const CustomAppModelPill: React.FC = () => {
   if (!current) return null;
 
   const { app, prompt } = current;
+  const isSpeech = prompt.purposeKind === 'speech';
   const characterName = prompt.characterId ? characters.find((item) => item.id === prompt.characterId)?.name : undefined;
   const answer = (value: 'once' | 'session' | 'deny') => answerCustomAppPrompt(current, value);
 
   return (
     <div className="absolute left-0 w-full flex justify-center px-4 z-[66] pointer-events-none"
       style={{ top: 'max(1.75rem, calc(var(--chrome-top, 1.5rem) + 0.25rem))' }}>
-      <div role="alertdialog" aria-label={`「${app.name}」要调用模型`}
+      <div role="alertdialog" aria-label={`「${app.name}」${isSpeech ? '要合成语音' : '要调用模型'}`}
         className="pointer-events-auto w-full max-w-sm rounded-2xl bg-white p-3 shadow-[0_8px_30px_rgba(0,0,0,0.25)] border border-slate-100 animate-fade-in">
         <div className="flex items-center gap-2">
           <CustomAppIcon name={app.name} icon={app.icon} className="w-6 h-6 rounded-md text-xs" />
           <span className="min-w-0 truncate text-sm font-semibold text-slate-800">{app.name}</span>
-          <span className="shrink-0 text-xs text-slate-500">要调用模型</span>
+          <span className="shrink-0 text-xs text-slate-500">{isSpeech ? '要合成语音' : '要调用模型'}</span>
         </div>
         <p className="mt-2 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs text-slate-700 break-words line-clamp-3">{prompt.purpose.label}</p>
         {characterName && (
           <p className="mt-1.5 flex min-w-0 text-xs text-slate-500">
-            <span className="shrink-0">以</span>
-            <span className="min-w-0 truncate">「{characterName}</span>
-            <span className="shrink-0">」的身份</span>
+            {isSpeech ? (
+              <><span className="shrink-0">用</span><span className="min-w-0 truncate">「{characterName}</span><span className="shrink-0">」的声音</span></>
+            ) : (
+              <><span className="shrink-0">以</span><span className="min-w-0 truncate">「{characterName}</span><span className="shrink-0">」的身份</span></>
+            )}
           </p>
         )}
         <div className="mt-2.5 flex gap-2">

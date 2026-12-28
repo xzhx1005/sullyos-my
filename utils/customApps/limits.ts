@@ -4,7 +4,7 @@
 const MB = 1024 * 1024;
 
 /** 当前宿主支持的接口版本；包的 `api` 高于它就拒装。 */
-export const CUSTOM_APP_API_VERSION = 1;
+export const CUSTOM_APP_API_VERSION = 2;
 
 // ---- 包 ----
 /** zip 文件上限，与美化包一致。 */
@@ -73,3 +73,26 @@ export const MODEL_INPUT_MAX_LENGTH = 30_000;
 /** 单次输出的 token 上限，App 可以要得更少。 */
 export const MODEL_OUTPUT_MAX_TOKENS = 4_000;
 export const MODEL_MAX_MESSAGES = 60;
+
+// ---- 语音合成（speech）----
+/** 单次朗读的文本上限。 */
+export const SPEECH_TEXT_MAX_LENGTH = 1000;
+/** 自动触发的每日次数，用户可调。 */
+export const SPEECH_AUTO_PER_DAY_DEFAULT = 50;
+export const SPEECH_USER_PER_MINUTE_DEFAULT = 10;
+export const SPEECH_USER_PER_DAY_DEFAULT = 150;
+export const SPEECH_AUTO_PER_DAY_STEPS = [0, 50, 100, 200, 500, 1000];
+
+// ---- 自带音频（audio）----
+/** 单个 data URL 的长度上限。 */
+export const AUDIO_DATA_MAX_LENGTH = 2 * 1024 * 1024;
+/** 同时播放的音频路数上限。 */
+export const AUDIO_MAX_CHANNELS = 4;
+
+// ---- 写入（write）----
+/** 单次写入的 HTML 卡片源码长度上限。 */
+export const WRITE_HTML_MAX_LENGTH = 200_000;
+/** 单次日度记忆的长度上限。 */
+export const WRITE_MEMORY_MAX_LENGTH = 4000;
+/** 自动触发的写入每日次数上限。 */
+export const WRITE_AUTO_PER_DAY_DEFAULT = 20;

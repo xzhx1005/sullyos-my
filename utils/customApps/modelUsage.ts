@@ -8,7 +8,7 @@ import type { CustomAppModelUsage } from './hostApi';
 
 export const CUSTOM_APP_MODEL_USAGE_KEY = 'sullyos_notice_custom_app_model_usage_v1';
 
-interface Counts { auto: number; user: number; recall?: number }
+interface Counts { auto: number; user: number; recall?: number; speechAuto?: number; speechUser?: number; writeAuto?: number }
 interface Stored { day: string; apps: Record<string, Counts> }
 
 const today = () => {
@@ -26,8 +26,15 @@ function read(): Stored {
     const { day, apps } = value as Record<string, unknown>;
     if (day !== fresh.day || typeof apps !== 'object' || apps === null) return fresh;
     for (const [id, counts] of Object.entries(apps as Record<string, unknown>)) {
-      const { auto, user, recall } = (typeof counts === 'object' && counts !== null ? counts : {}) as Record<string, unknown>;
-      fresh.apps[id] = { auto: count(auto), user: count(user), ...(count(recall) ? { recall: count(recall) } : {}) };
+      const { auto, user, recall, speechAuto, speechUser, writeAuto } = (typeof counts === 'object' && counts !== null ? counts : {}) as Record<string, unknown>;
+      fresh.apps[id] = {
+        auto: count(auto),
+        user: count(user),
+        ...(count(recall) ? { recall: count(recall) } : {}),
+        ...(count(speechAuto) ? { speechAuto: count(speechAuto) } : {}),
+        ...(count(speechUser) ? { speechUser: count(speechUser) } : {}),
+        ...(count(writeAuto) ? { writeAuto: count(writeAuto) } : {}),
+      };
     }
   } catch { /* 当作全新的一天 */ }
   return fresh;

@@ -36,6 +36,7 @@ export type RendererToWorker =
   /** 用户操作。seq 递增，Worker 写回属性时带上它。 */
   | { t: 'ev'; id: string; type: string; detail: RemoteEventDetail; seq: number }
   | HostCallResult
+  | HostCallPart
   | { t: 'ping'; n: number };
 
 /** 宿主接口的返回，主应用 → 渲染器 → Worker 一路原样传。 */
@@ -43,11 +44,19 @@ export type HostCallResult =
   | { t: 'ret'; n: number; ok: true; value: unknown }
   | { t: 'ret'; n: number; ok: false; error: string };
 
+/** 流式接口（model.generate）中途发回的片段。n 和对应的 call 相同。 */
+export interface HostCallPart {
+  t: 'part';
+  n: number;
+  value: unknown;
+}
+
 // ---- 主应用 → 渲染器（经 MessagePort）----
 export type HostToRenderer =
   /** 启动：workerSource 是运行库加 App 代码拼好的整段脚本。 */
   | { t: 'boot'; workerSource: string }
-  | HostCallResult;
+  | HostCallResult
+  | HostCallPart;
 
 // ---- 渲染器 → 主应用（经 MessagePort）----
 export type CustomAppStopReason = 'node-limit' | 'message-rate' | 'worker-error' | 'unresponsive';
@@ -65,11 +74,12 @@ export const PORT_HANDOFF = 'sully-custom-app-port';
 export const HOST_METHODS = [
   'storage.get', 'storage.set', 'storage.remove', 'storage.keys', 'storage.clear', 'storage.usage',
   'characters.pick', 'characters.list', 'user.profile', 'chat.recent', 'memory.recall', 'model.generate',
+  'worldbook.list', 'write', 'launch', 'speech.speak', 'speech.stop', 'audio.play', 'audio.stop',
 ] as const;
 export type HostMethod = (typeof HOST_METHODS)[number];
 
-/** 只有这个接口区分「用户触发」，渲染器只为它消耗点按。 */
-export const TAP_GATED_METHOD: HostMethod = 'model.generate';
+/** 区分「用户触发」的接口，渲染器只为它们消耗点按。 */
+export const TAP_GATED_METHODS: readonly HostMethod[] = ['model.generate', 'speech.speak', 'write'];
 
 /**
  * 宿主接口失败时回给 App 的稳定短码，App 开发者按它判断。

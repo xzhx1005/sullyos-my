@@ -33,6 +33,7 @@ import EmojiImage from './EmojiImage';
 import ChatImage from './ChatImage';
 import McdCard from './McdCard';
 import HtmlCard from './HtmlCard';
+import CustomAppCardButton from '../customApps/CustomAppCardButton';
 import LuckinCard from './LuckinCard';
 import LuckinCheckoutCard from './LuckinCheckoutCard';
 import QixiEventCardView from './QixiEventCard';
@@ -2772,7 +2773,12 @@ const MessageItem = React.memo(({
             );
         }
         // 渲染逻辑抽到共享组件 components/chat/HtmlCard.tsx（群聊共用），行为不变
-        return commonLayout(<HtmlCard html={html} />);
+        return commonLayout(
+            <div className="flex flex-col items-center gap-1.5">
+                <HtmlCard html={html} />
+                <CustomAppCardButton metadata={m.metadata} selectionMode={selectionMode} />
+            </div>
+        );
     }
 
     if (m.type === 'friend_feed_share_card' && m.metadata?.friendFeedShare) {

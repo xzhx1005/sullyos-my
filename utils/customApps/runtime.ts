@@ -403,12 +403,12 @@ listen('unhandledrejection', (event: PromiseRejectionEvent) => {
 
 // ---- 全局对象 sully：调宿主接口 ----
 let callCounter = 0;
-const pendingCalls = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
+const pendingCalls = new Map<number, { resolve(value: unknown): void; reject(error: Error): void; onPart?(value: unknown): void }>();
 
-const callHost = (method: string, args: unknown[]) =>
+const callHost = (method: string, args: unknown[], onPart?: (value: unknown) => void) =>
   new Promise<unknown>((resolve, reject) => {
     const n = ++callCounter;
-    pendingCalls.set(n, { resolve, reject });
+    pendingCalls.set(n, { resolve, reject, onPart });
     post({ t: 'call', n, method, args });
   });
 
@@ -418,6 +418,16 @@ const settleCall = (result: HostCallResult) => {
   pendingCalls.delete(result.n);
   if (result.ok) pending.resolve(result.value);
   else pending.reject(new Error(result.error));
+};
+
+const deliverPart = (part: { n: number; value: unknown }) => {
+  const pending = pendingCalls.get(part.n);
+  if (!pending?.onPart) return;
+  try {
+    pending.onPart(part.value);
+  } catch (error) {
+    log('error', ['onText callback failed:', error]);
+  }
 };
 
 const sully = Object.freeze({
@@ -443,7 +453,27 @@ const sully = Object.freeze({
     recall: (characterId: string, query: string) => callHost('memory.recall', [characterId, query]),
   }),
   model: Object.freeze({
-    generate: (request: unknown) => callHost('model.generate', [request]),
+    generate: (request: unknown, options?: { onText?: (delta: string) => void }) => {
+      const onText = typeof options?.onText === 'function' ? options.onText : undefined;
+      return callHost(
+        'model.generate',
+        onText ? [request, { stream: true }] : [request],
+        onText ? (value) => { if (typeof value === 'string') onText(value); } : undefined,
+      );
+    },
+  }),
+  worldbook: Object.freeze({
+    list: (characterId: string) => callHost('worldbook.list', [characterId]),
+  }),
+  write: (purpose: string, data: unknown) => callHost('write', [purpose, data]),
+  launch: () => callHost('launch', []),
+  speech: Object.freeze({
+    speak: (options: unknown) => callHost('speech.speak', [options]),
+    stop: () => callHost('speech.stop', []),
+  }),
+  audio: Object.freeze({
+    play: (dataUrl: string, options?: unknown) => callHost('audio.play', [dataUrl, options]),
+    stop: (id?: number) => callHost('audio.stop', id === undefined ? [] : [id]),
   }),
 });
 Object.defineProperty(globalThis, 'sully', { value: sully, enumerable: true });
@@ -492,5 +522,6 @@ listen('message', (event: MessageEvent) => {
   if (!message || typeof message !== 'object') return;
   if (message.t === 'ev') dispatchHostEvent(message);
   else if (message.t === 'ret') settleCall(message);
+  else if (message.t === 'part') deliverPart(message);
   else if (message.t === 'ping') post({ t: 'pong', n: message.n });
 });

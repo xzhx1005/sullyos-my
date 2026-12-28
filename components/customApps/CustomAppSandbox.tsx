@@ -13,19 +13,20 @@ import { createCustomAppPromptUi } from '../../utils/customApps/prompts';
 import { customAppModelUsage } from '../../utils/customApps/modelUsage';
 import { getInstalledCustomAppsSnapshot, setCustomAppGrants } from '../../utils/customApps/installed';
 import { STORAGE_DEFAULT_QUOTA_BYTES } from '../../utils/customApps/limits';
-import type { InstalledCustomApp } from '../../utils/customApps/types';
+import type { CustomAppLaunch, InstalledCustomApp } from '../../utils/customApps/types';
 import { useOS } from '../../context/OSContext';
 import { createCustomAppUsageTracker } from '../../utils/customAppAnalytics';
 
 interface Props {
   app: InstalledCustomApp;
+  launch?: CustomAppLaunch;
   onStopped(reason: CustomAppStopReason): void;
   onLog(entry: CustomAppLogEntry): void;
   /** 包里标成必需的权限用户没给全，App 没有启动。 */
   onRequiredDenied(): void;
 }
 
-const CustomAppSandbox: React.FC<Props> = ({ app, onStopped, onLog, onRequiredDenied }) => {
+const CustomAppSandbox: React.FC<Props> = ({ app, launch, onStopped, onLog, onRequiredDenied }) => {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const bridgeRef = useRef<{ dispose(): void } | null>(null);
   const handlers = useRef({ onStopped, onLog, onRequiredDenied });
@@ -66,6 +67,7 @@ const CustomAppSandbox: React.FC<Props> = ({ app, onStopped, onLog, onRequiredDe
       data: createCustomAppHostData({ id: app.id, name }, () => hostState.current),
       ui,
       usage: customAppModelUsage(app.id),
+      launch: launch ?? { source: 'launcher' },
       track: tracker.track,
     });
     bridgeRef.current = startCustomAppSession({

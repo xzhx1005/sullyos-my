@@ -113,4 +113,104 @@ describe('validateManifest', () => {
     expect(errorOf({ ...validRaw(), modelPurposes: purposes })).toContain('最多登记 10 条');
     expect(validateManifest({ ...validRaw(), modelPurposes: purposes.slice(0, 10) }).ok).toBe(true);
   });
+
+  it('api 2：语音合成、音频和写入用途', () => {
+    const raw = {
+      ...validRaw(),
+      api: 2,
+      permissions: ['characters', 'model', 'speech', 'audio', 'write'],
+      modelPurposes: [
+        { id: 'summarize', label: '总结', trigger: 'user' },
+        { id: 'tts-voice', label: '朗读', trigger: 'auto', kind: 'speech' },
+      ],
+      writePurposes: [
+        { id: 'send-card', label: '发卡片', target: 'chat.html', as: 'user', trigger: 'user', openButton: true },
+        { id: 'save-memory', label: '存记忆', target: 'memory.daily', trigger: 'user' },
+      ],
+    };
+    const result = validateManifest(raw);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.manifest.modelPurposes[1].kind).toBe('speech');
+    expect(result.manifest.modelPurposes[0].kind).toBeUndefined();
+    expect(result.manifest.writePurposes).toHaveLength(2);
+    expect(result.manifest.writePurposes?.[0].openButton).toBe(true);
+    expect(result.manifest.writePurposes?.[1].openButton).toBeUndefined();
+  });
+
+  it('api 2 的功能必须把 api 填成 2', () => {
+    expect(errorOf({ ...validRaw(), permissions: ['characters', 'audio'] })).toContain('接口版本');
+    expect(errorOf({
+      ...validRaw(),
+      permissions: ['characters', 'speech'],
+      modelPurposes: [{ id: 'tts', label: '朗读', trigger: 'auto', kind: 'speech' }],
+    })).toContain('接口版本');
+    expect(errorOf({
+      ...validRaw(),
+      permissions: ['characters', 'write'],
+      writePurposes: [{ id: 'save', label: '存记忆', target: 'memory.daily', trigger: 'user' }],
+    })).toContain('接口版本');
+  });
+
+  it('语音、音频、写入不能标成必需的权限', () => {
+    const raw = { ...validRaw(), api: 2, permissions: ['characters', 'speech', 'audio', 'write'], modelPurposes: [{ id: 'tts', label: '朗读', trigger: 'auto', kind: 'speech' }], writePurposes: [{ id: 'save', label: '存记忆', target: 'memory.daily', trigger: 'user' }] };
+    for (const item of ['speech', 'audio', 'write']) {
+      expect(errorOf({ ...raw, requiredPermissions: [item] })).toContain('不能标成必需');
+    }
+  });
+
+  it('语音用途要配 speech 权限，写入用途要配 write 权限', () => {
+    expect(errorOf({
+      ...validRaw(),
+      api: 2,
+      permissions: ['characters', 'model'],
+      modelPurposes: [
+        { id: 'summarize', label: '总结', trigger: 'user' },
+        { id: 'tts', label: '朗读', trigger: 'auto', kind: 'speech' },
+      ],
+    })).toContain('speech');
+    expect(errorOf({
+      ...validRaw(),
+      api: 2,
+      permissions: ['characters', 'model', 'speech'],
+      modelPurposes: [{ id: 'summarize', label: '总结', trigger: 'user' }],
+    })).toContain('speech');
+    expect(errorOf({
+      ...validRaw(),
+      api: 2,
+      permissions: ['characters', 'write'],
+      modelPurposes: [],
+    })).toContain('write');
+    expect(validateManifest({
+      ...validRaw(),
+      api: 2,
+      permissions: ['characters', 'write'],
+      modelPurposes: [],
+      writePurposes: [{ id: 'save', label: '存记忆', target: 'memory.daily', trigger: 'user' }],
+    }).ok).toBe(true);
+    expect(errorOf({
+      ...validRaw(),
+      api: 2,
+      permissions: ['characters'],
+      modelPurposes: [],
+      writePurposes: [{ id: 'save', label: '存记忆', target: 'memory.daily', trigger: 'user' }],
+    })).toContain('write');
+  });
+
+  it('写入用途的字段校验', () => {
+    const base = { ...validRaw(), api: 2, permissions: ['characters', 'write'], modelPurposes: [] };
+    expect(errorOf({ ...base, writePurposes: [{ id: 'card', label: '发卡片', target: 'chat.html', trigger: 'user' }] })).toContain('as');
+    expect(errorOf({ ...base, writePurposes: [{ id: 'card', label: '发卡片', target: 'chat.html', as: 'user', trigger: 'user', openButton: 'yes' }] })).toContain('openButton');
+    expect(errorOf({ ...base, writePurposes: [{ id: 'mem', label: '存记忆', target: 'memory.daily', as: 'user', trigger: 'user' }] })).toContain('as');
+    expect(errorOf({ ...base, writePurposes: [{ id: 'mem', label: '存记忆', target: 'memory.daily', trigger: 'user', openButton: true }] })).toContain('openButton');
+    expect(errorOf({ ...base, writePurposes: [{ id: 'mem', label: '存记忆', target: 'memory.daily', trigger: 'user', openButton: false }] })).toContain('openButton');
+    expect(errorOf({ ...base, writePurposes: [{ id: 'other', label: '别的', target: 'notes', trigger: 'user' }] })).toContain('target');
+    expect(errorOf({ ...base, writePurposes: [{ id: 'mem', label: '存记忆', target: 'memory.daily', trigger: 'user' }, { id: 'mem', label: '重复', target: 'memory.daily', trigger: 'user' }] })).toContain('重复');
+    expect(validateManifest({ ...base, writePurposes: [{ id: 'card', label: '发卡片', target: 'chat.html', as: 'user', trigger: 'user', openButton: false }] }).ok).toBe(true);
+  });
+
+  it('用途 kind 只能填 chat 或 speech', () => {
+    expect(errorOf({ ...validRaw(), modelPurposes: [{ ...validRaw().modelPurposes[0], kind: 'vision' }] })).toContain('kind');
+    expect(validateManifest({ ...validRaw(), modelPurposes: [{ ...validRaw().modelPurposes[0], kind: 'chat' }] }).ok).toBe(true);
+  });
 });

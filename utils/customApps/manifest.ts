@@ -1,6 +1,6 @@
 // manifest.json 的校验。规则见 docs/custom-apps.md「App 包」。
 import { CUSTOM_APP_API_VERSION } from './limits';
-import { CUSTOM_APP_PERMISSIONS, type CustomAppManifest, type CustomAppModelPurpose, type CustomAppPermission } from './types';
+import { CUSTOM_APP_PERMISSIONS, type CustomAppManifest, type CustomAppModelPurpose, type CustomAppPermission, type CustomAppWritePurpose, type CustomAppWriteTarget } from './types';
 
 export type ManifestValidation = { ok: true; manifest: CustomAppManifest } | { ok: false; error: string };
 
@@ -44,8 +44,10 @@ function readRequiredPermissions(value: unknown, permissions: CustomAppPermissio
   const required = new Set<CustomAppPermission>();
   for (const item of value) {
     if (!(permissions as unknown[]).includes(item)) throw new ManifestError(`必需的权限（requiredPermissions）里的每一项都要先写进 permissions：${quote(item)}`);
-    // 调模型每次都要用户当场确认，不能在启动时一次给掉
-    if (item === 'model') throw new ManifestError('调模型（model）不能标成必需的权限');
+    // 调模型、语音、音频和写入都要用户当场确认或受次数限制，不能在启动时一次给掉
+    if (item === 'model' || item === 'speech' || item === 'audio' || item === 'write') {
+      throw new ManifestError(`${item} 不能标成必需的权限`);
+    }
     required.add(item as CustomAppPermission);
   }
   // 聊天和记忆是按角色给的，标成必需的意思是「挑角色时连它一起给」，所以得有挑角色这一项
@@ -60,15 +62,42 @@ function readModelPurposes(value: unknown): CustomAppModelPurpose[] {
   if (!Array.isArray(value)) throw new ManifestError('调模型的用途（modelPurposes）要写成列表');
   if (value.length > MAX_MODEL_PURPOSES) throw new ManifestError(`调模型的用途（modelPurposes）最多登记 ${MAX_MODEL_PURPOSES} 条`);
   const seenIds = new Set<string>();
-  return value.map((item: unknown, index) => {
+  return value.map((item: unknown, index): CustomAppModelPurpose => {
     const at = `第 ${index + 1} 条调模型的用途`;
     if (typeof item !== 'object' || item === null || Array.isArray(item)) throw new ManifestError(`${at}要写成 { id, label, trigger } 的形式`);
-    const { id, label, trigger } = item as Record<string, unknown>;
+    const { id, label, trigger, kind } = item as Record<string, unknown>;
     if (typeof id !== 'string' || !PURPOSE_ID_PATTERN.test(id)) throw new ManifestError(`${at}的 id 只能用 1–32 位小写字母、数字和横线`);
     if (seenIds.has(id)) throw new ManifestError(`调模型的用途 id「${id}」重复了`);
     seenIds.add(id);
     if (trigger !== 'user' && trigger !== 'auto') throw new ManifestError(`${at}的 trigger 只能填 user 或 auto`);
-    return { id, label: readText(label, `${at}的说明（label）`, 1, 40, true), trigger };
+    if (kind !== undefined && kind !== 'chat' && kind !== 'speech') throw new ManifestError(`${at}的 kind 只能填 chat 或 speech`);
+    return { id, label: readText(label, `${at}的说明（label）`, 1, 40, true), trigger, ...(kind === 'speech' ? { kind: 'speech' as const } : {}) };
+  });
+}
+
+function readWritePurposes(value: unknown): CustomAppWritePurpose[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new ManifestError('写入的用途（writePurposes）要写成列表');
+  if (value.length > MAX_MODEL_PURPOSES) throw new ManifestError(`写入的用途（writePurposes）最多登记 ${MAX_MODEL_PURPOSES} 条`);
+  const seenIds = new Set<string>();
+  return value.map((item: unknown, index): CustomAppWritePurpose => {
+    const at = `第 ${index + 1} 条写入用途`;
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) throw new ManifestError(`${at}要写成 { id, label, target, trigger } 的形式`);
+    const { id, label, target, trigger, as, openButton } = item as Record<string, unknown>;
+    if (typeof id !== 'string' || !PURPOSE_ID_PATTERN.test(id)) throw new ManifestError(`${at}的 id 只能用 1–32 位小写字母、数字和横线`);
+    if (seenIds.has(id)) throw new ManifestError(`写入用途 id「${id}」重复了`);
+    seenIds.add(id);
+    if (trigger !== 'user' && trigger !== 'auto') throw new ManifestError(`${at}的 trigger 只能填 user 或 auto`);
+    if (target !== 'memory.daily' && target !== 'chat.html') throw new ManifestError(`${at}的 target 只能填 memory.daily 或 chat.html`);
+    const text = readText(label, `${at}的说明（label）`, 1, 40, true);
+    if (target === 'chat.html') {
+      if (as !== 'user' && as !== 'character') throw new ManifestError(`${at}写进私聊时 as 只能填 user 或 character`);
+      if (openButton !== undefined && typeof openButton !== 'boolean') throw new ManifestError(`${at}的 openButton 只能填 true 或 false`);
+      return { id, label: text, target: target as CustomAppWriteTarget, as, trigger, ...(openButton === true ? { openButton: true as const } : {}) };
+    }
+    if (as !== undefined) throw new ManifestError(`${at}写日度记忆时不能填 as`);
+    if (openButton !== undefined) throw new ManifestError(`${at}只有 chat.html 能填 openButton`);
+    return { id, label: text, target: 'memory.daily', trigger };
   });
 }
 
@@ -88,10 +117,26 @@ function buildManifest(raw: unknown): CustomAppManifest {
   const permissions = readPermissions(source.permissions);
   const requiredPermissions = readRequiredPermissions(source.requiredPermissions, permissions);
   const modelPurposes = readModelPurposes(source.modelPurposes);
+  const writePurposes = readWritePurposes(source.writePurposes);
+  const usesApi2 = permissions.some((item) => item === 'speech' || item === 'audio' || item === 'write')
+    || modelPurposes.some((item) => item.kind === 'speech')
+    || writePurposes.length > 0;
+  if (api < 2 && usesApi2) throw new ManifestError('用到的接口需要把接口版本（api）填成 2');
+  const chatPurposes = modelPurposes.filter((item) => item.kind !== 'speech');
+  const speechPurposes = modelPurposes.filter((item) => item.kind === 'speech');
   const wantsModel = permissions.includes('model');
-  if (wantsModel && modelPurposes.length === 0) throw new ManifestError('申请了调模型（model）权限，就要在 modelPurposes 里登记至少一条用途');
-  if (!wantsModel && modelPurposes.length > 0) throw new ManifestError('登记了调模型的用途，却没有申请调模型（model）权限');
-  return { id: source.id, name, version, author, description, api, permissions, requiredPermissions, modelPurposes };
+  const wantsSpeech = permissions.includes('speech');
+  const wantsWrite = permissions.includes('write');
+  if (wantsModel && chatPurposes.length === 0) throw new ManifestError('申请了调模型（model）权限，就要在 modelPurposes 里登记至少一条用途');
+  if (!wantsModel && chatPurposes.length > 0) throw new ManifestError('登记了调模型的用途，却没有申请调模型（model）权限');
+  if (wantsSpeech && speechPurposes.length === 0) throw new ManifestError('申请了语音合成（speech）权限，就要在 modelPurposes 里登记至少一条 kind 为 speech 的用途');
+  if (!wantsSpeech && speechPurposes.length > 0) throw new ManifestError('登记了语音合成的用途，却没有申请语音合成（speech）权限');
+  if (wantsWrite && writePurposes.length === 0) throw new ManifestError('申请了写入（write）权限，就要在 writePurposes 里登记至少一条用途');
+  if (!wantsWrite && writePurposes.length > 0) throw new ManifestError('登记了写入用途，却没有申请写入（write）权限');
+  return {
+    id: source.id, name, version, author, description, api, permissions, requiredPermissions, modelPurposes,
+    ...(writePurposes.length > 0 ? { writePurposes } : {}),
+  };
 }
 
 /** 校验 manifest.json 解析出的值，返回只含契约字段的干净对象；未知字段丢掉。 */

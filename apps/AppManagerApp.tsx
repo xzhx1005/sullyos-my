@@ -89,7 +89,7 @@ const InstallPage: React.FC<{ pkg: CustomAppPackage; existing?: CustomAppSummary
         <Description text={manifest.description} />
         <section className={card}>
           <h2 className={sectionTitle}>它会用到</h2>
-          <CustomAppPermissions permissions={manifest.permissions} requiredPermissions={manifest.requiredPermissions} modelPurposes={manifest.modelPurposes} />
+          <CustomAppPermissions permissions={manifest.permissions} requiredPermissions={manifest.requiredPermissions} modelPurposes={manifest.modelPurposes} writePurposes={manifest.writePurposes} />
         </section>
         <button onClick={onViewSource} className={rowButton}>
           查看源码 <CaretRight size={16} className="text-slate-400" />
@@ -232,7 +232,7 @@ const DetailPage: React.FC<{ app: CustomAppSummary; onViewSource: () => void; on
 
       <section className={card}>
         <h2 className={sectionTitle}>申请的权限</h2>
-        <CustomAppPermissions permissions={app.permissions} requiredPermissions={app.requiredPermissions} modelPurposes={app.modelPurposes} />
+        <CustomAppPermissions permissions={app.permissions} requiredPermissions={app.requiredPermissions} modelPurposes={app.modelPurposes} writePurposes={app.writePurposes} />
       </section>
 
       <CustomAppGrants app={app} run={run} requestConfirm={requestConfirm} />

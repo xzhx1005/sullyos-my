@@ -4,6 +4,8 @@
 // 设计见 docs/custom-apps.md；devGuide.test.ts 钉着文档的覆盖面和示例的可用性。
 import { MAX_PENDING_CALLS } from './hostBridge';
 import {
+  AUDIO_DATA_MAX_LENGTH,
+  AUDIO_MAX_CHANNELS,
   CHAT_RECENT_DEFAULT,
   CHAT_RECENT_MAX,
   CUSTOM_APP_API_VERSION,
@@ -24,12 +26,16 @@ import {
   RENDER_MAX_MESSAGES_PER_SECOND,
   RENDER_MAX_NODES,
   RENDER_MAX_STRING_LENGTH,
+  SPEECH_AUTO_PER_DAY_DEFAULT,
+  SPEECH_TEXT_MAX_LENGTH,
   STORAGE_DEFAULT_QUOTA_BYTES,
   STORAGE_KEY_MAX_LENGTH,
   STORAGE_VALUE_MAX_BYTES,
   STORAGE_WRITE_WINDOW_MS,
   STORAGE_WRITES_PER_WINDOW,
   USER_TAP_WINDOW_MS,
+  WRITE_HTML_MAX_LENGTH,
+  WRITE_MEMORY_MAX_LENGTH,
 } from './limits';
 import { PACKAGE_ICON_NAMES } from './package';
 import { HOST_ERROR_CODES, type HostErrorCode } from './protocol';
@@ -69,29 +75,34 @@ export const HOST_ERROR_HELP: Record<HostErrorCode, string> = {
   rate_limited: `存储写得太频繁（set、remove、clear 合计每 ${seconds(STORAGE_WRITE_WINDOW_MS)}最多 ${STORAGE_WRITES_PER_WINDOW} 次）`,
   invalid_argument: '参数的类型或形状不对',
   permission_not_declared: 'manifest 的 permissions 里没申请这项权限',
-  denied: '用户拒绝了；调模型时也可能是确认一直没人点',
+  denied: '用户拒绝了；调模型或语音合成时也可能是确认一直没人点，或写入确认被拒绝',
   character_not_granted: '这个角色不是用户挑给本 App 的，或者已经被删除',
-  unknown_purpose: 'purpose 不是 modelPurposes 里登记过的 id',
+  unknown_purpose: 'purpose 不是对应用途列表里登记过的 id，或用途类型不对',
   not_user_triggered: '用途登记的 trigger 是 user，这次调用前却没有对应的点按',
-  busy: '已经有一个模型请求在跑（等确认也算），或者角色选择器正开着',
-  limit_reached: '碰到调模型或召回记忆的次数上限',
+  busy: '已经有一个模型请求或语音合成在跑（等确认也算），或者角色选择器正开着，或者音频播放已满',
+  limit_reached: '碰到调模型、语音合成、召回记忆或自动写入的次数上限',
   input_too_long: `system 加全部消息超过 ${MODEL_INPUT_MAX_LENGTH} 字`,
   no_api: '用户还没配置可用的对话 API',
-  model_failed: '模型请求失败、返回空，或者 App 关闭时请求被中止',
-  unavailable: '这项能力在用户这边没开（例如没开记忆宫殿、没配向量模型）',
+  model_failed: '模型请求或语音合成失败、返回空，或者 App 关闭时请求被中止',
+  unavailable: '这项能力在用户这边没开（例如没开记忆宫殿、没配向量模型或语音服务）',
 };
 
 /** 每项权限管哪个接口。新加权限不补这里就编译不过。 */
 const PERMISSION_HELP: Record<CustomAppPermission, string> = {
-  characters: '让用户挑角色：sully.characters.pick / list',
+  characters: '让用户挑角色、读角色挂载的世界书：sully.characters.pick / list、sully.worldbook.list',
   'user.profile': '用户的名字和人设：sully.user.profile',
   'chat.read': '某个角色最近的私聊：sully.chat.recent',
   'memory.recall': '召回某个角色的记忆：sully.memory.recall',
   model: '调模型：sully.model.generate',
+  speech: '用角色音色合成并播放语音：sully.speech.speak / stop',
+  audio: '播放 App 自带的音频：sully.audio.play / stop',
+  write: '往私聊发卡片、写日度记忆：sully.write',
 };
 
-/** 能标成必需的权限：调模型每次都要用户当场确认，不能在启动时一次给掉。 */
-const REQUIRABLE_PERMISSIONS = CUSTOM_APP_PERMISSIONS.filter((permission) => permission !== 'model');
+/** 能标成必需的权限：调模型、语音、音频和写入每次都要用户当场确认，不能在启动时一次给掉。 */
+const REQUIRABLE_PERMISSIONS = CUSTOM_APP_PERMISSIONS.filter((permission) => (
+  permission !== 'model' && permission !== 'speech' && permission !== 'audio' && permission !== 'write'
+));
 
 /** 文档里的完整示例：能通过包的校验，也能在运行库里跑起来（pipeline.test.ts 钉着）。 */
 export const CUSTOM_APP_SAMPLE: { manifest: CustomAppManifest; code: string } = {
@@ -248,7 +259,7 @@ app.js 作为一段经典脚本在 Web Worker 里运行，宿主事先在同一�
 - 不能联网：fetch、XMLHttpRequest、WebSocket、importScripts 全部被拦；外链的图片、字体、样式表也加载不了。
 - 没有 localStorage、sessionStorage、IndexedDB、cookie，要存的东西用 sully.storage。
 - 没有 alert、confirm、prompt、window.open，也不能跳转页面。提示和确认用页面元素自己画。
-- 没有声音、震动和系统通知，提醒只能显示在屏幕上。
+- 没有震动和系统通知，提醒只能显示在屏幕上；声音只能用 sully.speech 和 sully.audio 播（要申请对应权限）。
 - 用原生写法，不要内嵌压缩过的第三方库。
 - 界面挂在 document.body 下。document.head 只接受 <style>，别的标签会被丢掉。
 - innerHTML 里的标签都写上结束标签（input、br、img 这类单标签除外）。Worker 里的解析器只会替你补 </option>、</li>、</p> 这几种，别的漏写会把后面的内容套进前一个元素里。
@@ -311,7 +322,8 @@ app.js 作为一段经典脚本在 Web Worker 里运行，宿主事先在同一�
 - api：填 ${CUSTOM_APP_API_VERSION}。
 - permissions：要申请的权限，从第 7 节的名单里选；一项都不用就写 []。
 - requiredPermissions：可选，见第 7 节。
-- modelPurposes：调模型的用途，最多 ${R.purposesMax} 条，每条 { "id": 1–${R.purposeIdMax} 位小写字母、数字和横线, "label": 给用户看的说明，单行，最多 ${R.labelMax} 字, "trigger": "user" 或 "auto" }。申请了 model 就至少登记一条，没申请就写 []。
+- modelPurposes：调模型的用途，最多 ${R.purposesMax} 条，每条 { "id": 1–${R.purposeIdMax} 位小写字母、数字和横线, "label": 给用户看的说明，单行，最多 ${R.labelMax} 字, "trigger": "user" 或 "auto", "kind": 可选，填 "speech" 表示语音合成，归 speech 权限管 }。申请了 model 或 speech 就至少各登记一条对应用途，没申请就写 []。
+- writePurposes：写入用途，最多 ${R.purposesMax} 条，每条 { "id", "label", "target": "memory.daily" 或 "chat.html", "trigger": "user" 或 "auto", "as": "user" 或 "character"（只有 chat.html 要填）, "openButton": 可选布尔（只有 chat.html 能填，true 时私聊卡片下面显示打开按钮）}。申请了 write 就至少登记一条。
 
 ## 6. sully 接口
 
@@ -329,6 +341,7 @@ app.js 作为一段经典脚本在 Web Worker 里运行，宿主事先在同一�
 挑角色（characters）：
 - sully.characters.pick() → 弹出宿主的角色选择器 → { id, name, avatar, persona }；用户取消返回 null。avatar 是 data:image 内嵌图片，没头像时是空串（用名字首字兜底）；persona 是角色设定。选择器已开着时抛 busy。
 - sully.characters.list() → 以前挑给本 App、现在还在的角色数组，每项的形状和 pick 的返回值相同，不弹窗；刚用 pick 挑的角色也在里面。打开 App 时先用它找回上次的角色，没有再让用户点按钮挑。
+- sully.worldbook.list(characterId) → [{ book, title, keywords, constant, content }]，角色挂载的、当前场景生效的世界书条目，正文不展开 {{user}} 这类宏。
 - 下面几个接口的角色参数只认用户挑过的角色 id，别的一律抛 character_not_granted。
 
 用户资料（user.profile）：
@@ -352,7 +365,28 @@ app.js 作为一段经典脚本在 Web Worker 里运行，宿主事先在同一�
   - maxTokens：可选，正整数，最多 ${MODEL_OUTPUT_MAX_TOKENS}
   - system 加全部消息不超过 ${MODEL_INPUT_MAX_LENGTH} 字
 - 会抛：invalid_argument、unknown_purpose、input_too_long、character_not_granted、not_user_triggered、busy、limit_reached、denied、no_api、model_failed
+- 第二个参数可传 { onText(delta) }，模型流式返回时逐段回调正文；没开流式时结束时一次给完。
 - 宿主不会替你把聊天记录、记忆放进请求：要用就先调 chat.recent、memory.recall，把结果写进 messages 或 system。请求不带工具，模型也不能联网搜索。
+
+语音合成（speech）：
+- sully.speech.speak({ purpose, character, text }) → 合成并播放，播完（或被停掉）才返回；text 最长 ${SPEECH_TEXT_MAX_LENGTH} 字。purpose 是 modelPurposes 里 kind 为 speech 的 id，character 是挑过的角色 id，用他的音色。第一次用时在顶部胶囊确认，可选「这次打开期间都同意」。自动触发默认每天 ${SPEECH_AUTO_PER_DAY_DEFAULT} 次（应用管理可调）。同时只能合成一段，再调抛 busy。
+- sully.speech.stop() → 立即停掉正在播的语音，正在等的 speak 立刻返回
+- 会抛：invalid_argument、unknown_purpose、character_not_granted、not_user_triggered、busy、limit_reached、denied、unavailable、model_failed
+
+音频（audio）：
+- sully.audio.play(dataUrl, { volume, loop }) → 编号；dataUrl 是 data:audio/wav（也支持 mp3、ogg、m4a、webm、flac、aac）;base64，最长 ${AUDIO_DATA_MAX_LENGTH} 字符；volume 0–1，loop 布尔。同时最多 ${AUDIO_MAX_CHANNELS} 路，满了抛 busy。
+- sully.audio.stop(id) → 停掉指定的一路；不传 id 停全部
+- 会抛：invalid_argument、busy、unavailable
+
+写入（write）：
+- sully.write(purposeId, data) → { id }；每次写入都会弹确认框，用户拒绝抛 denied。purposeId 是 writePurposes 里登记过的 id。
+  - target 为 chat.html：data = { character, html }，把一张 HTML 卡片发到和这个角色的私聊（最长 ${WRITE_HTML_MAX_LENGTH} 字符，宿主会去掉脚本、表单和外链）
+  - target 为 memory.daily：data = { character, content }，往角色日度记忆加一条（最长 ${WRITE_MEMORY_MAX_LENGTH} 字）
+- trigger 为 user 的用途要在点按处理函数里直接调，否则抛 not_user_triggered
+- 会抛：invalid_argument、unknown_purpose、character_not_granted、not_user_triggered、denied、limit_reached
+
+打开来源：
+- sully.launch() → { source: 'launcher' } 或从私聊卡片打开时的 { source: 'card', writeId }
 
 ## 7. 权限与必需权限
 
@@ -362,7 +396,7 @@ ${permissionList}
 - 只申请真正用到的，安装页会列出全部。
 - 授权在第一次用到时才问。用户随时可以在应用管理里收回，所以每个调用都要准备好被拒绝：catch 住 denied，换成不需要这项数据的玩法，别反复调。
 - requiredPermissions 把离了就没法用的几项标成必需。宿主在 App 代码运行前先问齐，有一项不给就不启动，所以 App 跑起来时这几项一定有，不用写被拒绝的退路。
-  - 只能标 ${REQUIRABLE_PERMISSIONS.join('、')} 里已经写进 permissions 的项；model 不能标。
+  - 只能标 ${REQUIRABLE_PERMISSIONS.join('、')} 里已经写进 permissions 的项；model、speech、audio、write 不能标。
   - 标了 characters：启动前用户至少挑好一个角色，启动后用 sully.characters.list() 拿。
   - 标了 chat.read 或 memory.recall，就必须同时申请 characters；用户挑角色时这几项随角色一起给。
 - 没标必需的照常是用到时才问，可能被拒绝。

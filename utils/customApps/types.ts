@@ -1,7 +1,7 @@
 // 自定义 App 的数据形状。设计见 docs/custom-apps.md。
 
 /** 包可以申请的权限，和「开放接口」表一一对应。 */
-export const CUSTOM_APP_PERMISSIONS = ['characters', 'user.profile', 'chat.read', 'memory.recall', 'model'] as const;
+export const CUSTOM_APP_PERMISSIONS = ['characters', 'user.profile', 'chat.read', 'memory.recall', 'model', 'speech', 'audio', 'write'] as const;
 export type CustomAppPermission = (typeof CUSTOM_APP_PERMISSIONS)[number];
 
 export interface CustomAppModelPurpose {
@@ -10,6 +10,21 @@ export interface CustomAppModelPurpose {
   label: string;
   /** user：用户点了才触发；auto：App 自动触发。 */
   trigger: 'user' | 'auto';
+  /** 缺省是 chat（调模型）；speech 是语音合成，归 speech 权限管。 */
+  kind?: 'speech';
+}
+
+export type CustomAppWriteTarget = 'memory.daily' | 'chat.html';
+
+export interface CustomAppWritePurpose {
+  id: string;
+  label: string;
+  target: CustomAppWriteTarget;
+  /** 写进私聊时的身份，只有 chat.html 有。 */
+  as?: 'user' | 'character';
+  trigger: 'user' | 'auto';
+  /** 在私聊卡片下面显示「打开」按钮，只有 chat.html 有。 */
+  openButton?: true;
 }
 
 export interface CustomAppManifest {
@@ -27,6 +42,8 @@ export interface CustomAppManifest {
    */
   requiredPermissions?: CustomAppPermission[];
   modelPurposes: CustomAppModelPurpose[];
+  /** 写入用途；没申请 write 权限时没有这一项。 */
+  writePurposes?: CustomAppWritePurpose[];
 }
 
 /** 从 zip 里读出并校验过的包。 */
@@ -61,6 +78,22 @@ export interface CustomAppModelLimits {
   userPerMinute?: number;
   /** 单独召回记忆的每日次数。和调模型的上限存在一起，随同一行进出备份。 */
   recallPerDay?: number;
+  /** 语音合成的次数上限。 */
+  speechAutoPerDay?: number;
+  speechUserPerDay?: number;
+  speechUserPerMinute?: number;
+}
+
+/** 宿主传给 App 的打开来源。 */
+export type CustomAppLaunch = { source: 'launcher' } | { source: 'card'; writeId: string };
+
+/** `sully.worldbook.list()` 交给 App 的一条世界书条目。 */
+export interface CustomAppWorldbookEntry {
+  book: string;
+  title: string;
+  keywords: string[];
+  constant: boolean;
+  content: string;
 }
 
 /** `sully.characters.pick()` 交给 App 的角色资料。 */

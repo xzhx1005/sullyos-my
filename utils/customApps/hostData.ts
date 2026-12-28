@@ -14,9 +14,13 @@ import { MemoryNodeDB } from '../memoryPalace/db';
 import { injectMemoryPalace } from '../memoryPalace/pipeline';
 import { normalizeMessageContent } from '../messageFormat';
 import { extractContent, safeFetchJson } from '../safeApi';
+import { splitInlineThinking } from '../assistantThinking';
+import { canSynthesizeSpeech, cleanTextForTtsProvider, synthesizeSpeech } from '../ttsRouter';
 import type { CustomAppHostData, CustomAppModelRequest } from './hostApi';
 import { HostApiError } from './protocol';
-import type { CustomAppChatMessage } from './types';
+import type { CustomAppChatMessage, CustomAppWorldbookEntry } from './types';
+import { disposeCustomAppAudio, playCustomAppAudio, playSpeech, stopCustomAppAudio, stopSpeech } from './hostAudio';
+import { saveCustomAppChatHtml, saveCustomAppDailyMemory } from './writes';
 
 export interface CustomAppHostState {
   characters: CharacterProfile[];
@@ -34,6 +38,9 @@ const SAFE_AVATAR = /^data:image\/(png|jpeg|gif|webp|avif)[;,]/;
 const MEDIA_VALUE = /^\s*(blobref:|data:|blob:)/i;
 const EMBEDDED_MEDIA = /(?:blobref:|blob:)\S+|data:[\w.+-]+\/[\w.+-]+[;,]\S*/gi;
 const RECALL_MAX_ITEMS = 20;
+
+/** 流式回调里只给模型正文，思考标签和未写完的标签不给。 */
+const visibleStreamText = (fullText: string) => splitInlineThinking(fullText).content.trim();
 
 /** 一条私聊转成给 App 的文字：非文字换占位，切掉双语译文，绝不带出图片令牌和内嵌数据。 */
 function chatMessageText(message: Message, charName: string): string {
@@ -156,6 +163,17 @@ export function createCustomAppHostData(app: { id: string; name: string }, getSt
         ? await buildCharacterMessages(char, request)
         : [...(request.system ? [{ role: 'system', content: request.system }] : []), ...request.messages];
       if (request.signal.aborted) throw new HostApiError('model_failed');
+      const onText = request.onText;
+      const streaming = !!onText && api.stream === true;
+      let sent = '';
+      const forward = (visible: string) => {
+        if (!onText) return;
+        if (visible.length > sent.length && visible.startsWith(sent)) {
+          const delta = visible.slice(sent.length);
+          sent = visible;
+          onText(delta);
+        }
+      };
       let text = '';
       try {
         // 不带 tools：App 的请求不挂 MCP 工具和联网搜索
@@ -163,7 +181,7 @@ export function createCustomAppHostData(app: { id: string; name: string }, getSt
           method: 'POST',
           signal: request.signal,
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (api.apiKey || 'sk-none') },
-          body: JSON.stringify({ model: api.model, messages, temperature: api.temperature, max_tokens: request.maxTokens, stream: false }),
+          body: JSON.stringify({ model: api.model, messages, temperature: api.temperature, max_tokens: request.maxTokens, stream: streaming }),
         }, 0, 0, {
           appId: 'custom-app',
           // 名字来自包，带上后缀：叫「记忆宫殿」「聊天」的包在调用记录里不会被当成内置 App
@@ -171,13 +189,72 @@ export function createCustomAppHostData(app: { id: string; name: string }, getSt
           ...(char ? { charId: char.id, charName: char.name } : {}),
           // 用途由宿主加固定前缀：包里的 label 原样当 purpose，作者能让它被本机生成统计认成别的 App
           purpose: `自定义 App · ${request.purpose.label}`,
-        });
+        }, streaming ? { onDelta: (_delta, fullText) => forward(visibleStreamText(fullText)) } : undefined);
         text = extractContent(data);
       } catch {
         throw new HostApiError('model_failed');
       }
       if (!text) throw new HostApiError('model_failed');
+      if (onText) {
+        const visible = visibleStreamText(text);
+        if (streaming) forward(visible);
+        else if (visible) onText(visible);
+      }
       return text;
+    },
+
+    async worldbookList(characterId) {
+      const char = requireCharacter(characterId);
+      return ContextBuilder.inspectWorldbooks(char, PLACEHOLDER_USER, [], 'apps.customApps')
+        .filter(({ book, status }) => (status === 'waiting' || status === 'probability' || status === 'readable') && !(book.constant === false && !book.key?.length))
+        .map(({ book }): CustomAppWorldbookEntry => ({
+          book: book.category || '',
+          title: book.title,
+          keywords: book.key ?? [],
+          constant: book.constant ?? !book.key?.length,
+          // 原文：{{user}} 这类宏不展开，展开要用用户名字，那属于用户资料的授权
+          content: book.content,
+        }));
+    },
+
+    hasSpeech(characterId) {
+      const char = findCharacter(characterId);
+      return !!char && canSynthesizeSpeech(char, getState().apiConfig);
+    },
+
+    async synthesizeSpeech(characterId, text, signal) {
+      const char = requireCharacter(characterId);
+      const { apiConfig } = getState();
+      if (!canSynthesizeSpeech(char, apiConfig)) throw new HostApiError('unavailable');
+      const cleaned = cleanTextForTtsProvider(text, apiConfig).trim();
+      if (!cleaned) throw new HostApiError('model_failed');
+      try {
+        return await synthesizeSpeech(cleaned, char, apiConfig, {
+          languageBoost: char.chatVoiceLang,
+          groupId: apiConfig.minimaxGroupId,
+          signal,
+        });
+      } catch {
+        throw new HostApiError('model_failed');
+      }
+    },
+
+    playSpeech: (url) => playSpeech(url),
+    stopSpeech: () => stopSpeech(),
+
+    async writeChatHtml(characterId, as, html, origin) {
+      return saveCustomAppChatHtml({ characterId, as, html, origin });
+    },
+
+    async writeMemoryDaily(characterId, content, origin) {
+      return saveCustomAppDailyMemory({ characterId, content, origin });
+    },
+
+    playAudio: (dataUrl, options) => playCustomAppAudio(dataUrl, options),
+    stopAudio: (id) => stopCustomAppAudio(id),
+
+    dispose() {
+      disposeCustomAppAudio();
     },
   };
 }

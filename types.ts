@@ -919,6 +919,8 @@ export interface MemoryFragment {
   mood?: string;
   /** Only new automatic archives carry a palace link; summary remains an offline/legacy fallback. */
   palaceMemoryId?: string;
+  /** 由自定义 App 写入时标来源。 */
+  initiatedBy?: { appId: string; purposeId: string; writeId?: string };
 }
 
 export interface SpriteConfig {

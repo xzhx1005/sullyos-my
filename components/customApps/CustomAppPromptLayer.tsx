@@ -16,7 +16,7 @@ export const CharacterAvatar: React.FC<{ name: string; avatar?: string; classNam
   : <div className={`${className} bg-slate-200 text-slate-600 font-bold flex items-center justify-center shrink-0`}>{customAppInitial(name)}</div>;
 
 type PromptOf<K extends CustomAppPrompt['kind']> = PendingCustomAppPrompt & { prompt: { kind: K } };
-type LayerPrompt = PromptOf<'pick' | 'grant' | 'over-limit'>;
+type LayerPrompt = PromptOf<'pick' | 'grant' | 'write' | 'over-limit'>;
 
 const button = 'flex-1 py-2.5 rounded-xl text-sm font-bold active:scale-95 transition-transform';
 const secondary = `${button} bg-slate-100 text-slate-600`;
@@ -37,6 +37,7 @@ const CustomAppPromptLayer: React.FC<{ appId: string; unreviewed: boolean }> = (
     if (!current) return false;
     if (current.prompt.kind === 'pick') answerCustomAppPrompt(current as PromptOf<'pick'>, null);
     else if (current.prompt.kind === 'grant') answerCustomAppPrompt(current as PromptOf<'grant'>, false);
+    else if (current.prompt.kind === 'write') answerCustomAppPrompt(current as PromptOf<'write'>, false);
     else answerCustomAppPrompt(current as PromptOf<'over-limit'>, false);
     return true;
   };
@@ -89,6 +90,25 @@ const CustomAppPromptLayer: React.FC<{ appId: string; unreviewed: boolean }> = (
         <button onClick={() => answer(true)} className={primary}>允许</button>
       </>
     );
+  } else if (prompt.kind === 'write') {
+    const answer = (allow: boolean) => answerCustomAppPrompt(current as PromptOf<'write'>, allow);
+    const targetText = prompt.purpose.target === 'chat.html'
+      ? `以${prompt.purpose.as === 'character' ? '角色' : '你'}的身份发一张卡片到和「${characterName(prompt.characterId)}」的私聊`
+      : `写进「${characterName(prompt.characterId)}」的日度记忆`;
+    body = (
+      <>
+        <p className="text-base font-bold text-slate-800 break-words">想写入你的数据</p>
+        <p className="mt-1 text-xs text-slate-500 break-words">{targetText}</p>
+        <p className="mt-1 text-xs text-slate-500 break-words">用途：{prompt.purpose.label}</p>
+        <div className="mt-2 max-h-[30vh] overflow-y-auto rounded-lg bg-slate-100 px-2.5 py-2 text-xs text-slate-700 whitespace-pre-wrap break-words">{prompt.preview}</div>
+      </>
+    );
+    actions = (
+      <>
+        <button onClick={() => answer(false)} className={secondary}>拒绝</button>
+        <button onClick={() => answer(true)} className={primary}>{prompt.purpose.target === 'chat.html' ? '发送' : '写入'}</button>
+      </>
+    );
   } else {
     const answer = (go: boolean) => answerCustomAppPrompt(current as PromptOf<'over-limit'>, go);
     body = (
@@ -111,11 +131,11 @@ const CustomAppPromptLayer: React.FC<{ appId: string; unreviewed: boolean }> = (
         <div className="mb-3 flex items-center gap-2">
           <CustomAppIcon name={app.name} icon={app.icon} className="w-7 h-7 rounded-lg text-sm" />
           <span className="min-w-0 truncate text-sm font-semibold text-slate-600">{app.name}</span>
-          {unreviewed && prompt.kind === 'grant' && (
+          {unreviewed && (prompt.kind === 'grant' || prompt.kind === 'write') && (
             <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">未经审核</span>
           )}
           {/* 包里标成必需的：启动前问，拒绝或取消就退出 App */}
-          {prompt.kind !== 'over-limit' && prompt.required && (
+          {'required' in prompt && prompt.required && (
             <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">必需</span>
           )}
         </div>

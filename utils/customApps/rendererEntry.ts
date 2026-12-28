@@ -5,7 +5,7 @@
 // 造节点的逻辑全在 renderer.ts。Worker 发来的每一条都当不可信输入，逐字段检查形状后才转出去。
 
 import { HEARTBEAT_INTERVAL_MS, HEARTBEAT_TIMEOUT_MS, RENDER_MAX_MESSAGES_PER_SECOND, USER_TAP_WINDOW_MS } from './limits';
-import { PORT_HANDOFF, TAP_GATED_METHOD, type CustomAppStopReason, type HostToRenderer, type RendererToHost, type RendererToWorker } from './protocol';
+import { PORT_HANDOFF, TAP_GATED_METHODS, type CustomAppStopReason, type HostToRenderer, type RendererToHost, type RendererToWorker } from './protocol';
 import { createRenderer } from './renderer';
 import { createTapGate } from './tapGate';
 
@@ -97,8 +97,8 @@ function boot(workerSource: string) {
         const { n, method, args } = message;
         // 只转这三个字段，Worker 多塞的东西不带过去。method 在不在开放名单里由主应用判断。
         if (typeof n !== 'number' || typeof method !== 'string' || !Array.isArray(args)) break;
-        // tap 由这里填，Worker 自己带来的同名字段不转。一次点按只抵一次调模型，别的接口不消耗它。
-        if (method === TAP_GATED_METHOD && tapGate.take()) toHost({ t: 'call', n, method, args, tap: true });
+        // tap 由这里填，Worker 自己带来的同名字段不转。一次点按只抵一次用户触发的调用，别的接口不消耗它。
+        if ((TAP_GATED_METHODS as readonly string[]).includes(method) && tapGate.take()) toHost({ t: 'call', n, method, args, tap: true });
         else toHost({ t: 'call', n, method, args });
         break;
       }
@@ -154,7 +154,7 @@ function onHostMessage(event: MessageEvent) {
   if (data.t === 'boot') {
     // 只启动一次。
     if (!worker && typeof data.workerSource === 'string') boot(data.workerSource);
-  } else if (data.t === 'ret') {
+  } else if (data.t === 'ret' || data.t === 'part') {
     toWorker(data);
   }
 }

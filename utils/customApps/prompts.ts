@@ -5,13 +5,14 @@
 import { useSyncExternalStore } from 'react';
 import type { CustomAppCharacterPermission, CustomAppGrantRequest, CustomAppHostUi } from './hostApi';
 import { PROMPT_TIMEOUT_MS } from './limits';
-import type { CustomAppModelPurpose } from './types';
+import type { CustomAppModelPurpose, CustomAppWritePurpose } from './types';
 
 export type CustomAppPrompt =
   /** bundle：挑了就一起授权的按角色权限。required：启动前的必需项，不给就不启动。 */
   | { kind: 'pick'; bundle: CustomAppCharacterPermission[]; required: boolean }
   | { kind: 'grant'; request: CustomAppGrantRequest; required: boolean }
-  | { kind: 'model'; purpose: CustomAppModelPurpose; characterId?: string }
+  | { kind: 'model'; purpose: CustomAppModelPurpose; characterId?: string; purposeKind?: 'chat' | 'speech' }
+  | { kind: 'write'; purpose: CustomAppWritePurpose; characterId: string; preview: string; html: boolean }
   | { kind: 'over-limit'; limit: 'rate' | 'daily' };
 
 /** 每种确认的答复；dismissed 是没人答时的结果（超时、App 被关掉），一律等于拒绝。 */
@@ -19,9 +20,10 @@ interface PromptAnswers {
   pick: string | null;
   grant: boolean;
   model: 'once' | 'session' | 'deny' | 'timeout';
+  write: boolean;
   'over-limit': boolean;
 }
-const DISMISSED: PromptAnswers = { pick: null, grant: false, model: 'deny', 'over-limit': false };
+const DISMISSED: PromptAnswers = { pick: null, grant: false, model: 'deny', write: false, 'over-limit': false };
 
 /** 发起确认的 App。名字和图标来自不可信的包，界面上只当文本显示、图标只进 <img src>。 */
 export interface CustomAppPromptOwner {
@@ -125,7 +127,8 @@ export function createCustomAppPromptUi(app: CustomAppPromptOwner, notify: (text
     confirmGrant: (request, required) => ask({ kind: 'grant', request, required }),
     confirmModel: (request) => ask({ kind: 'model', ...request }),
     confirmOverLimit: (limit) => ask({ kind: 'over-limit', limit }),
-    notifyAutoLimit: () => notify(`「${app.name}」今天自动调模型的次数用完了`),
+    notifyAutoLimit: (kind) => notify(kind === 'speech' ? `「${app.name}」今天自动语音合成的次数用完了` : `「${app.name}」今天自动调模型的次数用完了`),
+    confirmWrite: (request) => ask({ kind: 'write', ...request }),
     setModelBusy: (next) => { if (!disposed) setBusy(next); },
     dispose() {
       disposed = true;

@@ -32,7 +32,10 @@ import { startBeautyUsage, stopBeautyUsage, stopBeautyForThemeChange } from '../
 import { FEEDBACK_INVITATION_KEY, hasPriorFeedbackInstallEvidence, initializeFeedbackInvitation, suppressFeedbackInvitation } from '../utils/feedbackInvitation';
 import { decorationSelection } from '../utils/decorationPriority';
 import { resetLayoutsForLegacyOrder, withoutCustomAppEntries } from '../utils/launcherLayout';
-import type { CustomAppPackage } from '../utils/customApps/types';
+import type { CustomAppLaunch, CustomAppPackage } from '../utils/customApps/types';
+import { CUSTOM_APP_DATA_CHANGED_EVENT, type CustomAppDataChange } from '../utils/customApps/events';
+import { primeCustomAppAudio } from '../utils/customApps/hostAudio';
+import { getInstalledCustomAppsSnapshot } from '../utils/customApps/installed';
 import { needsSquareImageMigration, squareImageMigrationPatch } from '../utils/launcherSquareImageMigration';
 import { isDevDebugAvailable } from '../utils/devDebug';
 import { saveCompanionCustomAction, type CompanionCustomAction } from '../utils/companionWardrobe';
@@ -556,7 +559,9 @@ interface OSContextType {
 
   // 自定义 App（docs/custom-apps.md）：运行页按这个标识取包；不是自定义 App 时为 null 或上一次打开的那个
   activeCustomAppId: string | null;
-  openCustomApp: (id: string) => void;
+  /** 这次打开的来源，sully.launch() 原样返回。 */
+  customAppLaunch: CustomAppLaunch | null;
+  openCustomApp: (id: string, launch?: CustomAppLaunch) => void;
   // 带参数打开应用管理：传自定义 App 的标识就直接停在它的详情页，应用管理挂载时取走
   appManagerFocusId: string | null;
   openAppManager: (customAppId?: string) => void;
@@ -1094,6 +1099,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   // 聊天「见面」按钮 → 见面：记录目标角色，DateApp 挂载后消费一次并自动进入见面
   const [dateAutoStartCharId, setDateAutoStartCharId] = useState<string | null>(null);
   const [activeCustomAppId, setActiveCustomAppId] = useState<string | null>(null);
+  const [customAppLaunch, setCustomAppLaunch] = useState<CustomAppLaunch | null>(null);
   const [appManagerFocusId, setAppManagerFocusId] = useState<string | null>(null);
   const [appManagerInstallPackage, setAppManagerInstallPackage] = useState<CustomAppPackage | null>(null);
 
@@ -2895,6 +2901,25 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           }));
       };
 
+      // 自定义 App 写进角色日度记忆：写库已在事务里完成，这里只把新增的那一条搬回内存。
+      const customAppDataChangedHandler = (event: Event) => {
+          const detail = ((event as CustomEvent).detail || {}) as CustomAppDataChange;
+          if (detail.kind !== 'memory.added' || !detail.charId || !detail.memory) return;
+          setCharacters(prev => prev.map(character => {
+              if (character.id !== detail.charId) return character;
+              const memories = character.memories || [];
+              if (memories.some((item) => item.id === detail.memory.id)) return character;
+              const next = normalizeCharacterImpression({ ...character, memories: [...memories, detail.memory] });
+              markAmsgStateDirty({
+                  char: next,
+                  userProfile: userProfileRef.current,
+                  groups: groupsRef.current,
+                  realtimeConfig: realtimeConfigRef.current,
+              });
+              return next;
+          }));
+      };
+
       const phoneGenerationHandler = (event: Event) => {
           const { charId, generation } = (event as CustomEvent<{ charId: string; generation: PhoneGeneration }>).detail;
           setCharacters(previous => previous.map(character => {
@@ -2948,6 +2973,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       window.addEventListener(LINKED_ARCHIVE_DELETED, linkedArchiveDeletedHandler);
       window.addEventListener('char-music-profile-updated', musicProfileSyncHandler);
       window.addEventListener(MEMORY_AUTO_ARCHIVE_SYNC_EVENT, memoryAutoArchiveSyncHandler);
+      window.addEventListener(CUSTOM_APP_DATA_CHANGED_EVENT, customAppDataChangedHandler);
       return () => {
           window.removeEventListener(PHONE_GENERATION_COMMITTED, phoneGenerationHandler);
           window.removeEventListener(PHONE_EVIDENCE_SYNCED, phoneEvidenceSyncHandler);
@@ -2956,6 +2982,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           window.removeEventListener(LINKED_ARCHIVE_DELETED, linkedArchiveDeletedHandler);
           window.removeEventListener('char-music-profile-updated', musicProfileSyncHandler);
           window.removeEventListener(MEMORY_AUTO_ARCHIVE_SYNC_EVENT, memoryAutoArchiveSyncHandler);
+          window.removeEventListener(CUSTOM_APP_DATA_CHANGED_EVENT, customAppDataChangedHandler);
       };
   }, []);
 
@@ -5813,9 +5840,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     setActiveApp(AppID.Date);
   };
   const consumeDateAutoStart = () => setDateAutoStartCharId(null);
-  const openCustomApp = (id: string) => {
+  const openCustomApp = (id: string, launch?: CustomAppLaunch) => {
     if (!packageHas('customApps')) return;
     setActiveCustomAppId(id);
+    setCustomAppLaunch(launch ?? { source: 'launcher' });
+    // 在用户点开 App 的这一下里同步解锁音频，iOS 上之后合成好的语音才播得出来。
+    const installed = getInstalledCustomAppsSnapshot().apps.find((item) => item.id === id);
+    if (installed) primeCustomAppAudio(installed.permissions);
     openApp(AppID.CustomApp);
   };
   // 从运行页菜单跳进应用管理：带上这个自定义 App，应用管理挂载时直接停在它的详情页
@@ -5980,6 +6011,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     openDateWithChar,
     consumeDateAutoStart,
     activeCustomAppId,
+    customAppLaunch,
     openCustomApp,
     appManagerFocusId,
     openAppManager,

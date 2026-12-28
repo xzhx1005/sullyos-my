@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createCustomAppHost, type CustomAppHostUi, type CustomAppModelRequest } from './hostApi';
 import { MEMORY_RECALL_PER_DAY_DEFAULT, MEMORY_RECALL_PER_MINUTE, MODEL_AUTO_PER_DAY_DEFAULT, MODEL_INPUT_MAX_LENGTH, MODEL_OUTPUT_MAX_TOKENS, MODEL_USER_PER_MINUTE_DEFAULT } from './limits';
-import type { CustomAppGrants, CustomAppManifest, CustomAppPermission } from './types';
+import type { CustomAppGrants, CustomAppLaunch, CustomAppManifest, CustomAppPermission } from './types';
 
 const ALL: CustomAppPermission[] = ['characters', 'user.profile', 'chat.read', 'memory.recall', 'model'];
 
@@ -11,38 +11,55 @@ function setup(overrides: {
   required?: CustomAppPermission[];
   grants?: CustomAppGrants;
   ui?: Partial<CustomAppHostUi>;
-  usage?: { auto: number; user: number; recall?: number };
-  modelLimits?: { autoPerDay?: number; userPerDay?: number; userPerMinute?: number; recallPerDay?: number };
+  usage?: { auto: number; user: number; recall?: number; speechAuto?: number; speechUser?: number; writeAuto?: number };
+  modelLimits?: { autoPerDay?: number; userPerDay?: number; userPerMinute?: number; recallPerDay?: number; speechAutoPerDay?: number; speechUserPerDay?: number; speechUserPerMinute?: number };
+  purposes?: CustomAppManifest['modelPurposes'];
+  writePurposes?: CustomAppManifest['writePurposes'];
+  launch?: CustomAppLaunch;
+  data?: Record<string, unknown>;
 } = {}) {
   const manifest: CustomAppManifest = {
-    id: 'test.app', name: '测试', version: '1', author: '小明', description: '', api: 1,
+    id: 'test.app', name: '测试', version: '1', author: '小明', description: '', api: 2,
     permissions: overrides.permissions ?? ALL,
     requiredPermissions: overrides.required,
-    modelPurposes: [
+    modelPurposes: overrides.purposes ?? [
       { id: 'ask', label: '回答问题', trigger: 'user' },
       { id: 'tick', label: '定时总结', trigger: 'auto' },
     ],
+    ...(overrides.writePurposes ? { writePurposes: overrides.writePurposes } : {}),
   };
   let saved: CustomAppGrants = overrides.grants ?? {};
   let time = 1_000_000;
-  const counts: { auto: number; user: number; recall?: number } = { auto: 0, user: 0, ...overrides.usage };
+  const counts: { auto: number; user: number; recall?: number; speechAuto?: number; speechUser?: number; writeAuto?: number } = { auto: 0, user: 0, ...overrides.usage };
   const ui = {
     pickCharacter: vi.fn(async (): Promise<string | null> => 'c1'),
     confirmGrant: vi.fn(async () => true),
     confirmModel: vi.fn(async (): Promise<'once' | 'session' | 'deny' | 'timeout'> => 'once'),
     confirmOverLimit: vi.fn(async () => false),
     notifyAutoLimit: vi.fn(),
+    confirmWrite: vi.fn(async () => true),
     setModelBusy: vi.fn(),
     ...overrides.ui,
   };
-  const data = {
+  const baseData = {
     character: vi.fn(async (id: string) => (id === 'gone' ? null : { id, name: `角色${id}`, avatar: '', persona: '设定' })),
     userProfile: vi.fn(async () => ({ name: '小明', persona: '人设' })),
     recentChat: vi.fn(async () => [{ role: 'user' as const, text: '你好', time: 1 }]),
     recallMemory: vi.fn(async () => ['一条记忆']),
     hasModelApi: vi.fn((_characterId?: string) => true),
     generate: vi.fn(async (_request: CustomAppModelRequest) => '生成的文字'),
+    worldbookList: vi.fn(async () => []),
+    writeChatHtml: vi.fn(async () => ({ id: 'w-1' })),
+    writeMemoryDaily: vi.fn(async () => ({ id: 'w-1' })),
+    hasSpeech: vi.fn(() => true),
+    synthesizeSpeech: vi.fn(async () => 'blob:speech'),
+    playSpeech: vi.fn(async () => {}),
+    stopSpeech: vi.fn(),
+    playAudio: vi.fn(async () => 1),
+    stopAudio: vi.fn(),
+    dispose: vi.fn(),
   };
+  const data = { ...baseData, ...(overrides.data as Partial<typeof baseData> | undefined) };
   const storage = { call: vi.fn(async () => 'stored') };
   const track = vi.fn();
   const host = createCustomAppHost({
@@ -54,10 +71,11 @@ function setup(overrides: {
     data,
     ui,
     usage: { get: () => ({ ...counts }), add: (kind) => { counts[kind] = (counts[kind] ?? 0) + 1; } },
+    launch: overrides.launch,
     track,
     now: () => time,
   });
-  const call = (method: string, args: unknown[] = [], tap = false) => host.call(method, args, { tap });
+  const call = (method: string, args: unknown[] = [], tap = false, onPart?: (value: unknown) => void) => host.call(method, args, { tap, onPart });
   return { call, ui, data, storage, counts, track, ensureRequired: host.ensureRequired, dispose: host.dispose, grants: () => saved, advance: (ms: number) => { time += ms; } };
 }
 
@@ -504,5 +522,176 @@ describe('召回记忆的次数', () => {
     await generate(ctx, { purpose: 'ask', prompt: 'hi' }, true);
     await recall(ctx);
     expect(ctx.counts).toEqual({ auto: 0, user: 1, recall: 1 });
+  });
+});
+
+describe('流式调模型', () => {
+  it('传 stream 选项时把 onText 交给数据层并转发增量', async () => {
+    const ctx = setup({ data: { generate: vi.fn(async (request: CustomAppModelRequest) => { request.onText?.('你'); request.onText?.('好'); return '你好'; }) } });
+    const parts: unknown[] = [];
+    await expect(ctx.call('model.generate', [{ purpose: 'ask', prompt: 'hi' }, { stream: true }], true, (part) => parts.push(part))).resolves.toEqual({ text: '你好' });
+    expect(parts).toEqual(['你', '好']);
+  });
+
+  it('没传 stream 选项时不带 onText', async () => {
+    let seen: CustomAppModelRequest | undefined;
+    const ctx = setup({ data: { generate: vi.fn(async (request: CustomAppModelRequest) => { seen = request; return '好'; }) } });
+    await ctx.call('model.generate', [{ purpose: 'ask', prompt: 'hi' }], true, () => {});
+    expect(seen?.onText).toBeUndefined();
+  });
+
+  it('语音用途不能拿去调模型', async () => {
+    const ctx = setup({
+      permissions: ['characters', 'model', 'speech'],
+      purposes: [{ id: 'tts-voice', label: '朗读', trigger: 'auto', kind: 'speech' }],
+    });
+    await expect(ctx.call('model.generate', [{ purpose: 'tts-voice', prompt: 'hi' }], true)).rejects.toThrow('unknown_purpose');
+  });
+});
+
+describe('世界书和打开来源', () => {
+  it('worldbook.list 按角色给，需要挑过的角色', async () => {
+    const entry = { book: '设定', title: '世界', keywords: ['魔法'], constant: false, content: '正文' };
+    const ctx = setup({ grants: { characters: ['c1'] }, data: { worldbookList: vi.fn(async () => [entry]) } });
+    await expect(ctx.call('worldbook.list', ['c1'])).resolves.toEqual([entry]);
+    expect(ctx.data.worldbookList).toHaveBeenCalledWith('c1');
+    await expect(ctx.call('worldbook.list', ['c2'])).rejects.toThrow('character_not_granted');
+    const none = setup({ permissions: ['user.profile'] });
+    await expect(none.call('worldbook.list', ['c1'])).rejects.toThrow('permission_not_declared');
+  });
+
+  it('launch 返回打开来源，默认是桌面', async () => {
+    await expect(setup().call('launch')).resolves.toEqual({ source: 'launcher' });
+    await expect(setup({ launch: { source: 'card', writeId: 'w-9' } }).call('launch')).resolves.toEqual({ source: 'card', writeId: 'w-9' });
+  });
+});
+
+describe('语音合成', () => {
+  const speechSetup = (overrides: Parameters<typeof setup>[0] = {}) => setup({
+    permissions: ['characters', 'speech'],
+    purposes: [{ id: 'tts-voice', label: '朗读', trigger: 'auto', kind: 'speech' }],
+    grants: { characters: ['c1'] },
+    ...overrides,
+  });
+
+  it('合成后播放，用完释放忙碌状态并计数', async () => {
+    const ctx = speechSetup();
+    await expect(ctx.call('speech.speak', [{ purpose: 'tts-voice', character: 'c1', text: '你好' }])).resolves.toEqual({});
+    expect(ctx.data.synthesizeSpeech).toHaveBeenCalledWith('c1', '你好', expect.any(AbortSignal));
+    expect(ctx.data.playSpeech).toHaveBeenCalledWith('blob:speech');
+    expect(ctx.counts.speechAuto).toBe(1);
+    expect(ctx.ui.setModelBusy).toHaveBeenLastCalledWith(false);
+  });
+
+  it('没申请权限、用途不对、角色没挑过、没语音服务都拒绝', async () => {
+    const none = setup({ permissions: ['characters'] });
+    await expect(none.call('speech.speak', [{ purpose: 'tts-voice', character: 'c1', text: '你好' }])).rejects.toThrow('permission_not_declared');
+    await expect(speechSetup().call('speech.speak', [{ purpose: 'ask', character: 'c1', text: '你好' }])).rejects.toThrow('unknown_purpose');
+    await expect(speechSetup().call('speech.speak', [{ purpose: 'tts-voice', character: 'c2', text: '你好' }])).rejects.toThrow('character_not_granted');
+    await expect(speechSetup({ data: { hasSpeech: vi.fn(() => false) } }).call('speech.speak', [{ purpose: 'tts-voice', character: 'c1', text: '你好' }])).rejects.toThrow('unavailable');
+  });
+
+  it('确认一次选会话，之后不再弹；拒绝后自动触发不再问', async () => {
+    const ctx = speechSetup({ ui: { confirmModel: vi.fn(async () => 'session' as const) } });
+    await ctx.call('speech.speak', [{ purpose: 'tts-voice', character: 'c1', text: '一' }]);
+    await ctx.call('speech.speak', [{ purpose: 'tts-voice', character: 'c1', text: '二' }]);
+    expect(ctx.ui.confirmModel).toHaveBeenCalledTimes(1);
+    expect(ctx.ui.confirmModel).toHaveBeenCalledWith(expect.objectContaining({ purposeKind: 'speech', characterId: 'c1' }));
+
+    const denied = speechSetup({ ui: { confirmModel: vi.fn(async () => 'deny' as const) } });
+    await expect(denied.call('speech.speak', [{ purpose: 'tts-voice', character: 'c1', text: '一' }])).rejects.toThrow('denied');
+    await expect(denied.call('speech.speak', [{ purpose: 'tts-voice', character: 'c1', text: '二' }])).rejects.toThrow('denied');
+    expect(denied.ui.confirmModel).toHaveBeenCalledTimes(1);
+  });
+
+  it('自动触发有每日上限，用完后只提示一次', async () => {
+    const ctx = speechSetup({ modelLimits: { speechAutoPerDay: 1 } });
+    await ctx.call('speech.speak', [{ purpose: 'tts-voice', character: 'c1', text: '一' }]);
+    await expect(ctx.call('speech.speak', [{ purpose: 'tts-voice', character: 'c1', text: '二' }])).rejects.toThrow('limit_reached');
+    await expect(ctx.call('speech.speak', [{ purpose: 'tts-voice', character: 'c1', text: '三' }])).rejects.toThrow('limit_reached');
+    expect(ctx.ui.notifyAutoLimit).toHaveBeenCalledTimes(1);
+    expect(ctx.ui.notifyAutoLimit).toHaveBeenCalledWith('speech');
+  });
+
+  it('speech.stop 停掉播放，并让正在等的 speak 立刻返回', async () => {
+    let finish!: () => void;
+    const ctx = speechSetup({ data: { playSpeech: vi.fn(() => new Promise<void>((resolve) => { finish = resolve; })) } });
+    const playing = ctx.call('speech.speak', [{ purpose: 'tts-voice', character: 'c1', text: '你好' }]);
+    await vi.waitFor(() => expect(ctx.data.playSpeech).toHaveBeenCalled());
+    await expect(ctx.call('speech.stop')).resolves.toBeUndefined();
+    expect(ctx.data.stopSpeech).toHaveBeenCalled();
+    finish();
+    await expect(playing).resolves.toEqual({});
+  });
+
+  it('合成期间被 stop 掉，不播放也照常返回', async () => {
+    let finish!: (url: string) => void;
+    const ctx = speechSetup({ data: { synthesizeSpeech: vi.fn(() => new Promise<string>((resolve) => { finish = resolve; })) } });
+    const playing = ctx.call('speech.speak', [{ purpose: 'tts-voice', character: 'c1', text: '你好' }]);
+    await vi.waitFor(() => expect(ctx.data.synthesizeSpeech).toHaveBeenCalled());
+    await ctx.call('speech.stop');
+    finish('blob:speech');
+    await expect(playing).resolves.toEqual({});
+    expect(ctx.data.playSpeech).not.toHaveBeenCalled();
+  });
+});
+
+describe('音频', () => {
+  const dataUrl = 'data:audio/wav;base64,UklGRg==';
+
+  it('播放和停止都转给数据层，校验参数和权限', async () => {
+    const ctx = setup({ permissions: ['audio'] });
+    await expect(ctx.call('audio.play', [dataUrl, { volume: 0.5, loop: true }])).resolves.toBe(1);
+    expect(ctx.data.playAudio).toHaveBeenCalledWith(dataUrl, { volume: 0.5, loop: true });
+    await ctx.call('audio.stop', [1]);
+    expect(ctx.data.stopAudio).toHaveBeenCalledWith(1);
+    await ctx.call('audio.stop', []);
+    expect(ctx.data.stopAudio).toHaveBeenCalledWith(undefined);
+    await expect(ctx.call('audio.play', [123])).rejects.toThrow('invalid_argument');
+    await expect(ctx.call('audio.play', [dataUrl, { volume: 2, loop: false }])).rejects.toThrow('invalid_argument');
+    await expect(ctx.call('audio.play', [dataUrl, { volume: 1, loop: 'yes' }])).rejects.toThrow('invalid_argument');
+    await expect(setup().call('audio.play', [dataUrl])).rejects.toThrow('permission_not_declared');
+  });
+
+  it('同时播放满了把 busy 传出来', async () => {
+    const ctx = setup({ permissions: ['audio'], data: { playAudio: vi.fn(async () => { throw new Error('busy'); }) } });
+    await expect(ctx.call('audio.play', [dataUrl])).rejects.toThrow('busy');
+  });
+});
+
+describe('写入', () => {
+  const writePurposes: NonNullable<CustomAppManifest['writePurposes']> = [
+    { id: 'send-card', label: '发卡片', target: 'chat.html', as: 'user', trigger: 'user', openButton: true },
+    { id: 'save-memory', label: '存记忆', target: 'memory.daily', trigger: 'user' },
+  ];
+  const writeSetup = (overrides: Parameters<typeof setup>[0] = {}) => setup({ permissions: ['characters', 'write'], writePurposes, grants: { characters: ['c1'] }, ...overrides });
+
+  it('chat.html 先清理再确认，再落库', async () => {
+    const ctx = writeSetup();
+    await expect(ctx.call('write', ['send-card', { character: 'c1', html: '<div style="color:red" onclick="x()"><script>alert(1)</script>你好<img src="https://x/y.png"></div>' }], true)).resolves.toEqual({ id: 'w-1' });
+    expect(ctx.ui.confirmWrite).toHaveBeenCalledWith(expect.objectContaining({ characterId: 'c1', html: true, preview: '你好' }));
+    const html = (ctx.data.writeChatHtml as ReturnType<typeof vi.fn>).mock.calls[0][2] as string;
+    expect(html).not.toContain('script');
+    expect(html).not.toContain('onclick');
+    expect(html).not.toContain('https://');
+    expect(html).toContain('color:red');
+    expect((ctx.data.writeChatHtml as ReturnType<typeof vi.fn>).mock.calls[0][3]).toMatchObject({ appId: 'test.app', purposeId: 'send-card' });
+  });
+
+  it('memory.daily 落库，内容为空或超长拒绝', async () => {
+    const ctx = writeSetup();
+    await expect(ctx.call('write', ['save-memory', { character: 'c1', content: '今天很开心' }], true)).resolves.toEqual({ id: 'w-1' });
+    expect(ctx.data.writeMemoryDaily).toHaveBeenCalledWith('c1', '今天很开心', expect.objectContaining({ purposeId: 'save-memory' }));
+    await expect(ctx.call('write', ['save-memory', { character: 'c1', content: '   ' }], true)).rejects.toThrow('invalid_argument');
+  });
+
+  it('权限、用途、角色、点按、确认都挡住', async () => {
+    await expect(setup().call('write', ['send-card', { character: 'c1', html: '<b>hi</b>' }], true)).rejects.toThrow('permission_not_declared');
+    await expect(writeSetup().call('write', ['nope', { character: 'c1', html: '<b>hi</b>' }], true)).rejects.toThrow('unknown_purpose');
+    await expect(writeSetup().call('write', ['send-card', { character: 'c2', html: '<b>hi</b>' }], true)).rejects.toThrow('character_not_granted');
+    await expect(writeSetup().call('write', ['send-card', { character: 'c1', html: '<b>hi</b>' }], false)).rejects.toThrow('not_user_triggered');
+    const denied = writeSetup({ ui: { confirmWrite: vi.fn(async () => false) } });
+    await expect(denied.call('write', ['send-card', { character: 'c1', html: '<b>hi</b>' }], true)).rejects.toThrow('denied');
+    expect(denied.data.writeChatHtml).not.toHaveBeenCalled();
   });
 });
