@@ -1,24 +1,31 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, BookOpen, Books, CaretLeft, CaretRight, ListBullets, SpinnerGap, Trash, X } from '@phosphor-icons/react';
+import { ArrowLeft, BookOpen, Books, CaretLeft, CaretRight, ChatCircleDots, GearSix, SpinnerGap, Trash, X } from '@phosphor-icons/react';
 import { useOS } from '../context/OSContext';
-import type { StoryTheaterEntry, StoryTheaterMask } from '../types';
+import type { StoryExtrasReality, StoryTheaterEntry, StoryTheaterMask } from '../types';
 import { DB } from '../utils/db';
 import { buildStoryExtrasSections, isStoryInExtras, type StoryExtrasSection } from '../utils/storyExtras';
 import { normalizeStoryTheater, resolveStoryTheaterMask, storyTheaterThreadId } from '../utils/storyTheater';
-import { affinityInputsFromMessage, StoryOutput } from '../components/date/story/StoryTheaterSession';
+import ExtrasReading from '../components/date/story/ExtrasReading';
 import { StoryTheaterThemeProvider } from '../components/date/story/StoryTheaterTheme';
 import { useModalOpenMarker } from '../utils/modalOpenMarker';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import { deleteStoryTheaterData } from '../utils/storyTheaterDeletion';
+import {
+    buildExtrasActorContext,
+    buildExtrasReviewMessages,
+    EXTRAS_REALITY_LABELS,
+    extractExtrasStoryBlocks,
+    resolveExtrasReality,
+} from '../utils/extrasReading';
 
 interface ReaderProps {
     entry: StoryTheaterEntry;
     masks: StoryTheaterMask[];
     onBack: () => void;
+    onEntryChange: (entry: StoryTheaterEntry) => Promise<void>;
 }
 
 const EXTRAS_READER_STYLE = {
-    '--meeting-font-size': '20px',
     '--story-bg': 'var(--meeting-paper)',
     '--story-surface': 'var(--meeting-paper)',
     '--story-raised': 'var(--meeting-paper)',
@@ -26,17 +33,53 @@ const EXTRAS_READER_STYLE = {
     '--story-muted': 'var(--meeting-muted)',
 } as React.CSSProperties;
 
-const ExtrasReader: React.FC<ReaderProps> = ({ entry, masks, onBack }) => {
-    const { characters, userProfile } = useOS();
+interface ExtrasReaderSettings {
+    fontSize: number;
+    lineHeight: number;
+}
+
+const EXTRAS_SETTINGS_STORAGE_KEY = 'sully_extras_reader_settings';
+const DEFAULT_EXTRAS_READER_SETTINGS: ExtrasReaderSettings = { fontSize: 20, lineHeight: 2 };
+const clampExtrasFontSize = (value: number) => Math.min(30, Math.max(15, Math.round(value)));
+const clampExtrasLineHeight = (value: number) => Math.min(2.8, Math.max(1.5, Math.round(value * 10) / 10));
+
+const loadExtrasReaderSettings = (): ExtrasReaderSettings => {
+    try {
+        const raw = localStorage.getItem(EXTRAS_SETTINGS_STORAGE_KEY);
+        if (!raw) return DEFAULT_EXTRAS_READER_SETTINGS;
+        const parsed = JSON.parse(raw);
+        return {
+            fontSize: clampExtrasFontSize(Number(parsed?.fontSize) || DEFAULT_EXTRAS_READER_SETTINGS.fontSize),
+            lineHeight: clampExtrasLineHeight(Number(parsed?.lineHeight) || DEFAULT_EXTRAS_READER_SETTINGS.lineHeight),
+        };
+    } catch {
+        return DEFAULT_EXTRAS_READER_SETTINGS;
+    }
+};
+
+const ExtrasReader: React.FC<ReaderProps> = ({ entry, masks, onBack, onEntryChange }) => {
+    const { characters, userProfile, apiConfig, memoryPalaceConfig, remoteVectorConfig, addToast } = useOS();
+    const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
     const [sections, setSections] = useState<StoryExtrasSection[] | null>(null);
     const [loadError, setLoadError] = useState('');
     const [sectionIndex, setSectionIndex] = useState(0);
-    const [showDirectory, setShowDirectory] = useState(false);
+    const [settingsOpen, setSettingsOpen] = useState(false);
+    const [readerSettings, setReaderSettings] = useState<ExtrasReaderSettings>(loadExtrasReaderSettings);
+    const [reviewOpen, setReviewOpen] = useState(false);
+    const [reviewing, setReviewing] = useState(false);
+    const reviewLockRef = useRef(false);
     const mainRef = useRef<HTMLElement>(null);
+    const entryRef = useRef(entry);
+    useEffect(() => {
+        if (!entryRef.current || entry.updatedAt >= entryRef.current.updatedAt) entryRef.current = entry;
+    }, [entry]);
     const actors = useMemo(() => characters.filter(character => entry.characterIds.includes(character.id)), [characters, entry.characterIds]);
+    const actor = actors[0];
     const mask = useMemo(() => resolveStoryTheaterMask(entry.mask, userProfile, characters, masks), [characters, entry.mask, masks, userProfile]);
     const current = sections?.[sectionIndex];
-    useModalOpenMarker(showDirectory);
+    const reality = resolveExtrasReality(entry);
+    const review = entry.extrasReview;
+    useModalOpenMarker(settingsOpen || reviewOpen);
 
     const load = useCallback(async () => {
         setSections(null);
@@ -57,12 +100,116 @@ const ExtrasReader: React.FC<ReaderProps> = ({ entry, masks, onBack }) => {
         if (mainRef.current) mainRef.current.scrollTop = 0;
     }, [sectionIndex]);
 
-    return <div className='meeting-reading relative h-full w-full flex flex-col bg-stone-100 text-slate-800' data-reading-preset='paper' style={EXTRAS_READER_STYLE}>
+    const updateReaderSettings = useCallback((patch: Partial<ExtrasReaderSettings>) => {
+        setReaderSettings(currentSettings => {
+            const next = {
+                fontSize: clampExtrasFontSize(patch.fontSize ?? currentSettings.fontSize),
+                lineHeight: clampExtrasLineHeight(patch.lineHeight ?? currentSettings.lineHeight),
+            };
+            try { localStorage.setItem(EXTRAS_SETTINGS_STORAGE_KEY, JSON.stringify(next)); } catch { /* 本地偏好写入失败时仍生效本次阅读 */ }
+            return next;
+        });
+    }, []);
+
+    const changeReality = useCallback(async (nextReality: StoryExtrasReality) => {
+        const latest = entryRef.current;
+        if (resolveExtrasReality(latest) === nextReality) return;
+        const previous = latest;
+        const next = { ...latest, extrasReality: nextReality, updatedAt: Date.now() };
+        entryRef.current = next;
+        try {
+            await onEntryChange(next);
+            addToast?.(`已切换为「${EXTRAS_REALITY_LABELS[nextReality]}」，之后的共读会按这个口吻回复`, 'success');
+        } catch (error: any) {
+            entryRef.current = previous;
+            addToast?.(`保存失败：${error?.message || error}`, 'error');
+        }
+    }, [addToast, onEntryChange]);
+
+    const generateReview = useCallback(async () => {
+        if (reviewing || reviewLockRef.current) return;
+        const latest = entryRef.current;
+        if (!actor) { addToast?.('找不到这篇番外的角色', 'error'); return; }
+        if (!apiConfig?.baseUrl || !apiConfig?.model) { addToast?.('还没有配置主对话 API', 'error'); return; }
+        const storySections = (sections || []).map((item, index) => ({
+            number: index + 1,
+            text: extractExtrasStoryBlocks(item.message.content).join('\n\n'),
+        })).filter(item => item.text.trim());
+        if (storySections.length === 0) { addToast?.('这篇番外还没有可读的正文', 'error'); return; }
+        reviewLockRef.current = true;
+        setReviewing(true);
+        try {
+            const { buildExtrasCompanionContext, requestExtrasCompletion } = await import('../utils/extrasReadingApi');
+            const companionContext = await buildExtrasCompanionContext({
+                entry: latest,
+                actor,
+                maskName: mask.name,
+                userProfile,
+                query: `${latest.title}\n${latest.premise}`,
+                embedding: memoryPalaceConfig?.embedding,
+                remoteVectorConfig,
+            });
+            const messages = buildExtrasActorContext({
+                companionContext,
+                messages: buildExtrasReviewMessages({
+                    entry: latest,
+                    actorName: actor.name,
+                    identityName: mask.name,
+                    reality: resolveExtrasReality(latest),
+                    sections: storySections,
+                }),
+            });
+            const text = await requestExtrasCompletion({
+                apiConfig,
+                messages,
+                charId: actor.id,
+                charName: actor.name,
+                purpose: '番外整篇评论',
+            });
+            const now = Date.now();
+            const currentEntry = entryRef.current;
+            const next = {
+                ...currentEntry,
+                extrasReview: {
+                    text,
+                    characterId: actor.id,
+                    characterName: actor.name,
+                    createdAt: currentEntry.extrasReview?.createdAt || now,
+                    updatedAt: now,
+                },
+                updatedAt: now,
+            };
+            entryRef.current = next;
+            await onEntryChange(next);
+            addToast?.('整篇评论写好了', 'success');
+        } catch (error: any) {
+            addToast?.(`整篇评论生成失败：${error?.message || error}`, 'error');
+        } finally {
+            reviewLockRef.current = false;
+            setReviewing(false);
+        }
+    }, [actor, addToast, apiConfig, mask.name, memoryPalaceConfig?.embedding, onEntryChange, remoteVectorConfig, reviewing, sections, userProfile]);
+
+    const confirmRewriteReview = useCallback(async () => {
+        const ok = await requestConfirm({
+            title: '重写整篇评论？',
+            message: '现在的整篇评论会被新写的内容覆盖。',
+            confirmText: '重写',
+            variant: 'danger',
+        });
+        if (ok) await generateReview();
+    }, [generateReview, requestConfirm]);
+
+    return <div className='meeting-reading relative h-full w-full flex flex-col bg-stone-100 text-slate-800' data-reading-preset='paper' style={{ ...EXTRAS_READER_STYLE, '--meeting-font-size': `${readerSettings.fontSize}px`, '--meeting-line-height': String(readerSettings.lineHeight) } as React.CSSProperties}>
         <header className='meeting-story-header story-safe-header shrink-0 border-b border-slate-200 bg-stone-100/95'>
             <div className='h-16 px-4 flex items-center gap-3'>
                 <button type='button' onClick={onBack} className='w-9 h-9 shrink-0 rounded-full grid place-items-center' aria-label='返回番外列表'><ArrowLeft size={20} /></button>
-                <div className='min-w-0 flex-1'><div className='text-[9px] tracking-[.2em] font-bold text-violet-500'>完结番外 · 只读</div><h1 className='font-serif font-semibold truncate'>{entry.title}</h1></div>
-                <button type='button' disabled={!current} onClick={() => setShowDirectory(true)} className='h-9 shrink-0 px-3 rounded-full border border-slate-200 bg-white text-[10px] font-bold text-violet-600 flex items-center gap-1.5 disabled:opacity-30' aria-label='打开节目录'><ListBullets size={16} />节目录</button>
+                <div className='min-w-0 flex-1'>
+                    <div className='text-[9px] tracking-[.2em] font-bold text-violet-500'>完结番外 · 只读</div>
+                    <h1 className='font-serif font-semibold truncate'>{entry.title}</h1>
+                </div>
+                <button type='button' disabled={!current} onClick={() => setReviewOpen(true)} className='h-9 shrink-0 px-3 rounded-full border border-slate-200 bg-white text-[10px] font-bold text-violet-600 flex items-center gap-1.5 disabled:opacity-30' aria-label='打开整篇评论'><ChatCircleDots size={15} />整篇评论</button>
+                <button type='button' onClick={() => setSettingsOpen(true)} className='w-9 h-9 shrink-0 rounded-full border border-slate-200 bg-white grid place-items-center text-violet-600' aria-label='打开阅读设置'><GearSix size={16} /></button>
             </div>
         </header>
 
@@ -76,7 +223,7 @@ const ExtrasReader: React.FC<ReaderProps> = ({ entry, masks, onBack }) => {
                 </div>
                 <article key={current.id} className='space-y-8'>
                     {current.userMessage && <section className='meeting-user-turn pl-4 border-l-2 border-violet-300'><div className='meeting-user-label text-[9px] tracking-[.16em] font-bold text-violet-500'>你写下</div><p className='meeting-prose mt-2 text-sm leading-7 text-slate-600 whitespace-pre-wrap'>{current.userMessage.content}</p></section>}
-                    <StoryOutput content={current.message.content} affinityInputs={affinityInputsFromMessage(current.message, actors)} forceReading />
+                    <ExtrasReading entry={entry} section={current} sectionNumber={sectionIndex + 1} sectionCount={sections.length} actors={actors} identityName={mask.name} onEntryChange={onEntryChange} />
                 </article>
             </div> : null}
         </main>
@@ -89,22 +236,60 @@ const ExtrasReader: React.FC<ReaderProps> = ({ entry, masks, onBack }) => {
             </nav>
         </footer>}
 
-        {showDirectory && sections && <div className='fixed inset-0 z-[75] flex items-end bg-slate-900/30' onClick={() => setShowDirectory(false)} role='presentation'>
-            <div className='story-safe-sheet flex max-h-[65vh] w-full flex-col rounded-t-3xl bg-stone-100 px-5 pt-4 shadow-2xl' onClick={event => event.stopPropagation()} role='dialog' aria-modal='true' aria-labelledby='extras-directory-title'>
+        {settingsOpen && <div className='fixed inset-0 z-[75] flex items-end bg-slate-900/30' onClick={() => setSettingsOpen(false)} role='presentation'>
+            <div className='story-safe-sheet flex max-h-[72vh] w-full flex-col rounded-t-3xl bg-stone-100 px-5 pt-4 pb-5 shadow-2xl' onClick={event => event.stopPropagation()} role='dialog' aria-modal='true' aria-labelledby='extras-settings-title'>
                 <div className='mx-auto mb-3 h-1 w-9 rounded-full bg-slate-300' />
-                <div className='flex items-center justify-between gap-4 pb-2'>
-                    <div><div className='text-[9px] tracking-[.18em] font-bold text-violet-500'>节目录</div><p id='extras-directory-title' className='mt-1 text-xs text-slate-500'>共 {sections.length} 节</p></div>
-                    <button type='button' onClick={() => setShowDirectory(false)} className='w-8 h-8 rounded-full grid place-items-center text-slate-400' aria-label='关闭节目录'><X size={16} /></button>
+                <div className='flex items-start justify-between gap-4 pb-3'>
+                    <div><div className='text-[9px] tracking-[.18em] font-bold text-violet-500'>阅读设置</div><h2 id='extras-settings-title' className='mt-1 font-serif text-base font-semibold'>{entry.title}</h2></div>
+                    <button type='button' onClick={() => setSettingsOpen(false)} className='w-8 h-8 rounded-full grid place-items-center text-slate-400' aria-label='关闭阅读设置'><X size={16} /></button>
                 </div>
-                <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-slate-200'>
-                    {sections.map((section, index) => <button type='button' key={section.id} onClick={() => { setSectionIndex(index); setShowDirectory(false); }} className={`w-full py-3.5 flex items-center gap-3 text-left border-b border-slate-200 ${index === sectionIndex ? 'text-violet-700' : 'text-slate-700'}`}>
-                        <span className='min-w-0 flex-1 text-xs font-semibold'>第 {index + 1} 节</span>
-                        {index === sectionIndex && <span className='shrink-0 text-[9px] text-violet-500'>正在阅读</span>}
-                        <CaretRight size={13} className='shrink-0 text-slate-300' />
-                    </button>)}
+                <div className='border-t border-slate-200 pt-4 space-y-4'>
+                    <div className='flex items-center justify-between gap-4'>
+                        <div><div className='text-xs font-semibold text-slate-700'>字号</div><div className='text-[10px] text-slate-400'>正文文字大小</div></div>
+                        <div className='flex items-center gap-2'>
+                            <button type='button' disabled={readerSettings.fontSize <= 15} onClick={() => updateReaderSettings({ fontSize: readerSettings.fontSize - 1 })} className='w-9 h-9 rounded-full border border-slate-200 bg-white text-sm font-bold text-slate-600 disabled:opacity-30' aria-label='减小字号'>A-</button>
+                            <span className='w-12 text-center text-xs font-bold text-slate-700'>{readerSettings.fontSize}px</span>
+                            <button type='button' disabled={readerSettings.fontSize >= 30} onClick={() => updateReaderSettings({ fontSize: readerSettings.fontSize + 1 })} className='w-9 h-9 rounded-full border border-slate-200 bg-white text-sm font-bold text-slate-600 disabled:opacity-30' aria-label='增大字号'>A+</button>
+                        </div>
+                    </div>
+                    <div className='flex items-center justify-between gap-4'>
+                        <div><div className='text-xs font-semibold text-slate-700'>行距</div><div className='text-[10px] text-slate-400'>正文行与行之间的距离</div></div>
+                        <div className='flex items-center gap-2'>
+                            <button type='button' disabled={readerSettings.lineHeight <= 1.5} onClick={() => updateReaderSettings({ lineHeight: readerSettings.lineHeight - 0.1 })} className='w-9 h-9 rounded-full border border-slate-200 bg-white text-sm font-bold text-slate-600 disabled:opacity-30' aria-label='减小行距'>-</button>
+                            <span className='w-12 text-center text-xs font-bold text-slate-700'>{readerSettings.lineHeight.toFixed(1)}</span>
+                            <button type='button' disabled={readerSettings.lineHeight >= 2.8} onClick={() => updateReaderSettings({ lineHeight: readerSettings.lineHeight + 0.1 })} className='w-9 h-9 rounded-full border border-slate-200 bg-white text-sm font-bold text-slate-600 disabled:opacity-30' aria-label='增大行距'>+</button>
+                        </div>
+                    </div>
+                    <div className='flex items-center justify-between gap-4 border-t border-slate-200 pt-4'>
+                        <div><div className='text-xs font-semibold text-slate-700'>真实 / 架空</div><div className='text-[10px] text-slate-400'>只影响之后的共读口吻</div></div>
+                        <div className='flex items-center gap-1.5'>
+                            {(['real', 'fiction'] as const).map(option => <button key={option} type='button' onClick={() => void changeReality(option)} aria-pressed={reality === option} className={`h-9 px-4 rounded-full border text-xs font-bold ${reality === option ? (option === 'real' ? 'border-rose-300 bg-rose-50 text-rose-600' : 'border-violet-300 bg-violet-50 text-violet-600') : 'border-slate-200 bg-white text-slate-500'}`}>{EXTRAS_REALITY_LABELS[option]}</button>)}
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>}
+
+        {reviewOpen && <div className='fixed inset-0 z-[75] flex items-end bg-slate-900/30' onClick={() => { if (!reviewing) setReviewOpen(false); }} role='presentation'>
+            <div className='story-safe-sheet flex max-h-[78vh] w-full flex-col rounded-t-3xl bg-stone-100 px-5 pt-4 shadow-2xl' onClick={event => event.stopPropagation()} role='dialog' aria-modal='true' aria-labelledby='extras-review-title'>
+                <div className='mx-auto mb-3 h-1 w-9 rounded-full bg-slate-300' />
+                <div className='flex items-start justify-between gap-4 pb-3'>
+                    <div><div className='text-[9px] tracking-[.18em] font-bold text-violet-500'>整篇评论</div><h2 id='extras-review-title' className='mt-1 font-serif text-base font-semibold'>{entry.title}</h2></div>
+                    <button type='button' disabled={reviewing} onClick={() => setReviewOpen(false)} className='w-8 h-8 rounded-full grid place-items-center text-slate-400 disabled:opacity-30' aria-label='关闭整篇评论'><X size={16} /></button>
+                </div>
+                <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-slate-200 py-4'>
+                    {review
+                        ? <><div className='text-[10px] text-slate-400'>{review.characterName} · {new Date(review.updatedAt).toLocaleString('zh-CN')}</div><p className='mt-3 font-serif text-[15px] leading-8 text-slate-800 whitespace-pre-wrap'>{review.text}</p></>
+                        : <p className='py-10 text-center text-xs text-slate-400'>{actor ? '还没有整篇评论' : '找不到这篇番外的角色'}</p>}
+                </div>
+                <div className='shrink-0 pt-3 border-t border-slate-200'>
+                    {review
+                        ? <button type='button' disabled={reviewing || !actor} onClick={() => void confirmRewriteReview()} className='w-full h-11 rounded-2xl bg-slate-900 text-white text-xs font-bold disabled:opacity-40'>{reviewing ? '正在读完整篇…' : '重写整篇评论'}</button>
+                        : <button type='button' disabled={reviewing || !actor} onClick={() => void generateReview()} className='w-full h-11 rounded-2xl bg-slate-900 text-white text-xs font-bold disabled:opacity-40'>{reviewing ? '正在读完整篇…' : `请${actor?.name || '角色'}写整篇评论`}</button>}
+                </div>
+            </div>
+        </div>}
+        {confirmDialog}
     </div>;
 };
 
@@ -157,9 +342,15 @@ const ExtrasAppContent: React.FC = () => {
         }
     }, [addToast, deletingId, remoteVectorConfig, requestConfirm]);
 
+    const persistExtrasEntry = useCallback(async (next: StoryTheaterEntry) => {
+        const normalized = normalizeStoryTheater(next);
+        await DB.saveStoryTheater(normalized);
+        setEntries(current => current ? current.map(item => item.id === normalized.id ? normalized : item) : current);
+    }, []);
+
     useEffect(() => { void load(); }, [load]);
     const selected = entries?.find(entry => entry.id === selectedId);
-    if (selected) return <ExtrasReader key={selected.id} entry={selected} masks={masks} onBack={() => setSelectedId(null)} />;
+    if (selected) return <ExtrasReader key={selected.id} entry={selected} masks={masks} onBack={() => setSelectedId(null)} onEntryChange={persistExtrasEntry} />;
 
     return <div className='h-full w-full flex flex-col bg-stone-100 text-slate-800'>
         <header className='story-safe-header shrink-0 border-b border-slate-200 bg-stone-100/95'>
@@ -176,7 +367,7 @@ const ExtrasAppContent: React.FC = () => {
                         return <div key={entry.id} className='py-2 flex items-center gap-2'>
                             <button type='button' disabled={Boolean(deletingId)} onClick={() => setSelectedId(entry.id)} className='min-w-0 flex-1 py-3 flex items-center gap-4 text-left disabled:opacity-40'>
                                 <span className='w-11 h-11 shrink-0 rounded-2xl bg-violet-100 text-violet-600 grid place-items-center'><BookOpen size={21} /></span>
-                                <span className='min-w-0 flex-1'><strong className='block font-serif text-base font-semibold truncate'>{entry.title}</strong><span className='block mt-1 text-[10px] text-slate-400 truncate'>{cast.map(character => character.name).join('、') || '原剧情角色'} · 完结于 {new Date(entry.completedAt || entry.updatedAt).toLocaleDateString('zh-CN')}</span></span>
+                                <span className='min-w-0 flex-1'><strong className='block font-serif text-base font-semibold truncate'>{entry.title}</strong><span className='block mt-1 text-[10px] text-slate-400 truncate'>{cast.map(character => character.name).join('、') || '原剧情角色'} · {EXTRAS_REALITY_LABELS[resolveExtrasReality(entry)]} · 完结于 {new Date(entry.completedAt || entry.updatedAt).toLocaleDateString('zh-CN')}</span></span>
                                 <CaretRight size={16} className='shrink-0 text-slate-300' />
                             </button>
                             <button type='button' disabled={Boolean(deletingId)} onClick={() => void deleteEntry(entry)} className='w-10 h-10 shrink-0 rounded-full grid place-items-center text-rose-500 active:bg-rose-50 disabled:opacity-30' title={`删除番外 ${entry.title}`} aria-label={`删除番外 ${entry.title}`}>

@@ -242,6 +242,11 @@ export const normalizeStoryTheater = (entry: StoryTheaterEntry): StoryTheaterEnt
         forceUserLastMessage: entry.forceUserLastMessage === true,
         omitSamplingParams: entry.omitSamplingParams === true,
         completedAt: typeof entry.completedAt === 'number' && Number.isFinite(entry.completedAt) && entry.completedAt > 0 ? entry.completedAt : undefined,
+        extrasReality: entry.extrasReality === 'real' || entry.extrasReality === 'fiction' ? entry.extrasReality : undefined,
+        extrasLineNotes: Array.isArray(entry.extrasLineNotes)
+            ? entry.extrasLineNotes.filter(note => note && typeof note.id === 'string' && typeof note.quote === 'string' && Array.isArray(note.thread))
+            : undefined,
+        extrasReview: entry.extrasReview && typeof entry.extrasReview.text === 'string' ? entry.extrasReview : undefined,
         createdAt: Number(entry.createdAt) || Date.now(),
         updatedAt: Number(entry.updatedAt) || Number(entry.createdAt) || Date.now(),
     };

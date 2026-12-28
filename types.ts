@@ -2591,6 +2591,38 @@ export interface StoryTheaterMask {
     updatedAt: number;
 }
 
+export type StoryExtrasReality = 'real' | 'fiction';
+
+export interface StoryExtrasThreadMessage {
+    id: string;
+    role: 'reader' | 'companion';
+    text: string;
+    createdAt: number;
+    /** 读者消息已保存但模型回复失败，可原地重试。 */
+    failed?: boolean;
+}
+
+export interface StoryExtrasLineNote {
+    id: string;
+    sectionId: number;
+    blockIndex: number;
+    start: number;
+    end: number;
+    quote: string;
+    context: string;
+    thread: StoryExtrasThreadMessage[];
+    createdAt: number;
+    updatedAt: number;
+}
+
+export interface StoryExtrasReview {
+    text: string;
+    characterId: string;
+    characterName: string;
+    createdAt: number;
+    updatedAt: number;
+}
+
 /**
  * 一条可反复进入的剧情。演员与世界书只保存 id/沙盒选择，不反写外部挂载配置。
  * 消息正文复用 messages 表，charId 使用 `story-theater:${id}` 独立线程；仅显式开启时镜像到角色记忆流。
@@ -2630,6 +2662,12 @@ export interface StoryTheaterEntry {
     omitSamplingParams?: boolean;
     /** 完结并收入番外的时间；缺省表示仍在剧情列表中。正文仍保留在原消息线程。 */
     completedAt?: number;
+    /** 番外共读的真实/架空标签；缺省跟随 writesToCharacterMemory，只影响共读口吻。 */
+    extrasReality?: StoryExtrasReality;
+    /** 番外单句共读线程，一句一条。 */
+    extrasLineNotes?: StoryExtrasLineNote[];
+    /** 番外整篇评论（角色读后感），每篇一份。 */
+    extrasReview?: StoryExtrasReview;
     createdAt: number;
     updatedAt: number;
 }

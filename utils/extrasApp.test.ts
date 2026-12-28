@@ -12,7 +12,8 @@ const mocks = vi.hoisted(() => ({ addToast: vi.fn(), closeApp: vi.fn() }));
 
 vi.mock('@phosphor-icons/react', () => ({
     ArrowLeft: () => null, BookOpen: () => null, Books: () => null, CaretLeft: () => null,
-    CaretRight: () => null, ListBullets: () => null, SpinnerGap: () => null, Trash: () => null, X: () => null,
+    CaretRight: () => null, ChatCircleDots: () => null, GearSix: () => null, ListBullets: () => null,
+    PaperPlaneTilt: () => null, SpinnerGap: () => null, Trash: () => null, X: () => null,
 }));
 vi.mock('../context/OSContext', () => ({
     useOS: () => ({
@@ -32,7 +33,7 @@ vi.mock('../components/date/story/StoryTheaterSession', () => ({
     affinityInputsFromMessage: () => [],
 }));
 vi.mock('./db', () => ({
-    DB: { getStoryTheaters: vi.fn(), getStoryTheaterMasks: vi.fn(), getMessagesByCharId: vi.fn() },
+    DB: { getStoryTheaters: vi.fn(), getStoryTheaterMasks: vi.fn(), getMessagesByCharId: vi.fn(), saveStoryTheater: vi.fn() },
 }));
 vi.mock('./storyTheaterDeletion', () => ({ deleteStoryTheaterData: vi.fn() }));
 
@@ -55,6 +56,7 @@ const dialogButton = (text: string) => Array.from(document.body.querySelectorAll
 
 beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     vi.mocked(DB.getStoryTheaters).mockResolvedValue([entry]);
     vi.mocked(DB.getStoryTheaterMasks).mockResolvedValue([]);
     vi.mocked(DB.getMessagesByCharId).mockResolvedValue([
@@ -101,5 +103,35 @@ describe('番外旧书纸页阅读', () => {
         expect(host.querySelector('main')?.classList.contains('meeting-reading-page')).toBe(true);
         expect(host.querySelector('[data-force-reading="true"]')?.textContent).toContain('雨落在旧站台上。');
         expect(host.textContent).toContain('走进车站。');
+    });
+
+    it('阅读设置可调字号行距并切换真实/架空，整篇评论入口可打开', async () => {
+        vi.mocked(DB.saveStoryTheater).mockResolvedValue(undefined);
+        await mount();
+        expect(host.textContent).toContain('架空');
+        const openButton = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent?.includes('车站来信'))!;
+        await act(async () => { openButton.click(); });
+
+        expect(host.querySelector('[aria-label="打开节目录"]')).toBeNull();
+        const settingsButton = host.querySelector<HTMLButtonElement>('[aria-label="打开阅读设置"]')!;
+        await act(async () => { settingsButton.click(); });
+
+        const realButton = dialogButton('真实');
+        await act(async () => { realButton.click(); });
+        expect(DB.saveStoryTheater).toHaveBeenCalledWith(expect.objectContaining({ id: entry.id, extrasReality: 'real' }));
+        expect(dialogButton('真实').getAttribute('aria-pressed')).toBe('true');
+
+        const reader = host.querySelector<HTMLElement>('[data-reading-preset="paper"]')!;
+        await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="增大字号"]')!.click(); });
+        expect(reader.style.getPropertyValue('--meeting-font-size')).toBe('21px');
+        await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="增大行距"]')!.click(); });
+        expect(reader.style.getPropertyValue('--meeting-line-height')).toBe('2.1');
+        expect(localStorage.getItem('sully_extras_reader_settings')).toContain('"fontSize":21');
+
+        await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="关闭阅读设置"]')!.click(); });
+        const reviewButton = host.querySelector<HTMLButtonElement>('[aria-label="打开整篇评论"]')!;
+        await act(async () => { reviewButton.click(); });
+        expect(host.textContent).toContain('还没有整篇评论');
+        expect(host.textContent).toContain('请测试角色写整篇评论');
     });
 });

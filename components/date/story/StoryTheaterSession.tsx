@@ -208,7 +208,13 @@ const StorySceneRelationships: React.FC<{ inputs: StoryAffinityInput[] }> = ({ i
     })}</div>
 </div>;
 
-export const StoryOutput: React.FC<{ content: string; onChoose?: (text: string) => void; affinityInputs: StoryAffinityInput[]; forceReading?: boolean }> = ({ content, onChoose, affinityInputs, forceReading = false }) => {
+export const StoryOutput: React.FC<{
+    content: string;
+    onChoose?: (text: string) => void;
+    affinityInputs: StoryAffinityInput[];
+    forceReading?: boolean;
+    renderStoryBlock?: (block: { text: string }, storyIndex: number) => React.ReactNode;
+}> = ({ content, onChoose, affinityInputs, forceReading = false, renderStoryBlock }) => {
     const {theme} = useOS();
     const reading = forceReading || meetingAppearance(theme.storyAppearance).id !== 'none';
     const blocks = parseStoryDisplayBlocks(content);
@@ -283,7 +289,7 @@ export const StoryOutput: React.FC<{ content: string; onChoose?: (text: string) 
             return <section key={index} className='pl-4 border-l-2 border-slate-300'><div className='text-[10px] font-bold text-slate-500'>{block.title || '附加信息'}</div><div className='mt-2'><LabeledRows lines={lines} /></div></section>;
         })}
     </div>;
-    return reading ? <div><div className='meeting-prose'>{blocks.filter(block=>block.kind==='story').map((block,index)=><p key={index}>{block.text}</p>)}</div>{(blocks.some(block=>block.kind!=='story')||relationship)&&<details className='mt-5 text-slate-500'><summary className='cursor-pointer text-xs py-2'>场景与补充</summary>{rendered}</details>}</div> : rendered;
+    return reading ? <div><div className='meeting-prose'>{blocks.filter(block=>block.kind==='story').map((block,index)=>renderStoryBlock ? <React.Fragment key={index}>{renderStoryBlock(block,index)}</React.Fragment> : <p key={index}>{block.text}</p>)}</div>{(blocks.some(block=>block.kind!=='story')||relationship)&&<details className='mt-5 text-slate-500'><summary className='cursor-pointer text-xs py-2'>场景与补充</summary>{rendered}</details>}</div> : rendered;
 };
 
 const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, onEdit, onOpenVectorMemory, onOpenArchives, onEntryChange }) => {
