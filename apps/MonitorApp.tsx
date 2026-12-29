@@ -23,7 +23,9 @@ import {
     formatMonitorCamLabel,
     generateMonitorEmptyRoomPair,
     getMonitorEmptyPeriod,
+    getMonitorSlotWindowAt,
     hasMonitorEmptyImage,
+    isMonitorRecordInSlotWindow,
     normalizeMonitorSettings,
     resolveMonitorEmptyImage,
     requestMonitorTalk,
@@ -182,6 +184,7 @@ const MonitorApp: React.FC = () => {
     useEffect(() => {
         if (!activeChar) { setSchedule(null); setScheduleLoaded(true); return; }
         let cancelled = false;
+        setSchedule(null);
         setScheduleLoaded(false);
         getDailyScheduleForChar(activeChar)
             .then(result => { if (!cancelled) setSchedule(result); })
@@ -212,14 +215,33 @@ const MonitorApp: React.FC = () => {
         [records, activeChar],
     );
 
+    // 过了当前日程时段后，实时监控里的照片与对讲都清空，历史只留在回放中。
+    const currentSlotWindow = useMemo(
+        () => getMonitorSlotWindowAt(schedule?.slots, activeChar, nowTick),
+        [schedule, activeChar, nowTick],
+    );
+
+    const slotKeyOfRecord = useCallback((record: MonitorRecord): string => {
+        if (record.slotKey) return record.slotKey;
+        if (schedule && activeChar && record.dateKey === schedule.date) {
+            return getMonitorSlotWindowAt(schedule.slots, activeChar, record.capturedAt).key;
+        }
+        return `${record.dateKey}|legacy`;
+    }, [schedule, activeChar]);
+
+    const liveCharRecords = useMemo(
+        () => charRecords.filter(record => isMonitorRecordInSlotWindow(record, currentSlotWindow)),
+        [charRecords, currentSlotWindow],
+    );
+
     const latestShotByRoom = useMemo(() => {
         const map = new Map<string, MonitorRecord>();
-        for (const record of charRecords) {
+        for (const record of liveCharRecords) {
             if (record.kind !== 'shot' || !record.imageRef) continue;
             if (!map.has(record.roomId)) map.set(record.roomId, record);
         }
         return map;
-    }, [charRecords]);
+    }, [liveCharRecords]);
 
     const selectedRoom = useMemo(
         () => rooms.find(room => room.id === selectedRoomId) || null,
@@ -376,13 +398,15 @@ const MonitorApp: React.FC = () => {
                 schedule,
                 settings,
                 recentMessages,
-                lastScene: findLastRoomScene(records, room.id),
+                lastScene: findLastRoomScene(liveCharRecords, room.id),
                 extraRequirement: options.extraRequirement,
                 signal: controller.signal,
             });
             if (controller.signal.aborted) return null;
+            const recordBase = createMonitorRecordBase({ id: createLocalId(), char: activeChar, room, location, kind: 'shot', presence: options.presence });
             const record: MonitorRecord = {
-                ...createMonitorRecordBase({ id: createLocalId(), char: activeChar, room, location, kind: 'shot', presence: options.presence }),
+                ...recordBase,
+                ...(schedule ? { slotKey: getMonitorSlotWindowAt(schedule.slots, activeChar, recordBase.capturedAt).key } : {}),
                 imageRef: result.token,
                 scene: result.scene,
                 text: result.summary,
@@ -472,8 +496,8 @@ const MonitorApp: React.FC = () => {
         setTalkError(null);
         try {
             const recentMessages = await DB.getRecentMessagesByCharId(activeChar.id, 8).catch(() => []);
-            const talkHistory = records
-                .filter(item => item.kind === 'talk' && item.charId === activeChar.id && item.roomId === room.id)
+            const talkHistory = liveCharRecords
+                .filter(item => item.kind === 'talk' && item.roomId === room.id)
                 .sort((a, b) => a.capturedAt - b.capturedAt)
                 .slice(-6)
                 .map(item => ({ userText: item.userText, reply: item.text }));
@@ -487,14 +511,16 @@ const MonitorApp: React.FC = () => {
                 presence,
                 schedule,
                 recentMessages,
-                lastScene: findLastRoomScene(records, room.id),
+                lastScene: findLastRoomScene(liveCharRecords, room.id),
                 userText: text,
                 talkHistory,
                 signal: controller.signal,
             });
             if (controller.signal.aborted) return;
+            const recordBase = createMonitorRecordBase({ id: createLocalId(), char: activeChar, room, location, kind: 'talk', presence });
             const record: MonitorRecord = {
-                ...createMonitorRecordBase({ id: createLocalId(), char: activeChar, room, location, kind: 'talk', presence }),
+                ...recordBase,
+                ...(schedule ? { slotKey: getMonitorSlotWindowAt(schedule.slots, activeChar, recordBase.capturedAt).key } : {}),
                 userText: text,
                 text: result.displayText,
                 speechText: result.speechText,
@@ -678,8 +704,8 @@ const MonitorApp: React.FC = () => {
         );
     };
 
-    const renderTalkSection = (roomId: string, room: MonitorRoom | null) => {
-        const history = charRecords
+    const renderTalkSection = (roomId: string, room: MonitorRoom | null, historyRecords: MonitorRecord[]) => {
+        const history = historyRecords
             .filter(record => record.kind === 'talk' && record.roomId === roomId)
             .sort((a, b) => a.capturedAt - b.capturedAt);
         return (
@@ -995,7 +1021,7 @@ const MonitorApp: React.FC = () => {
                                 </div>
                             </section>
 
-                            {renderTalkSection(selectedRoom.id, selectedRoom)}
+                            {renderTalkSection(selectedRoom.id, selectedRoom, liveCharRecords)}
 
                             <section className="rounded-2xl bg-white border border-slate-200/70 shadow-sm p-4 space-y-3">
                                 <div className="flex items-center justify-between gap-2">
@@ -1067,7 +1093,13 @@ const MonitorApp: React.FC = () => {
                 {activeChar && tab === 'replay' && replayDetail && (() => {
                     const record = replayDetail;
                     const room = replayDetailRoom;
-                    const fallbackImage = latestShotByRoom.get(record.roomId)?.imageRef || (room ? emptyImageOf(room) : null) || null;
+                    const detailSlotKey = slotKeyOfRecord(record);
+                    const detailRecords = charRecords.filter(item => slotKeyOfRecord(item) === detailSlotKey);
+                    const fallbackImage = detailRecords
+                        .filter(item => item.kind === 'shot' && item.roomId === record.roomId && item.imageRef)
+                        .sort((a, b) => b.capturedAt - a.capturedAt)[0]?.imageRef
+                        || (room ? emptyImageOf(room) : null)
+                        || null;
                     const image = record.kind === 'shot' && record.imageRef ? record.imageRef : fallbackImage;
                     return (
                         <div className="px-4 py-4 space-y-3">
@@ -1157,7 +1189,7 @@ const MonitorApp: React.FC = () => {
                                 </div>
                             </section>
 
-                            {renderTalkSection(record.roomId, room)}
+                            {renderTalkSection(record.roomId, room, detailRecords)}
                         </div>
                     );
                 })()}

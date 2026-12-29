@@ -41,6 +41,7 @@ import { safeFetchJson } from './safeApi';
 import { readAssistantMessage, splitInlineThinking } from './assistantThinking';
 import { resolveCharacterUser } from './userPersona';
 import { getCurrentScheduleSlotIndex, getScheduleDateKey, getScheduleWallClock } from './scheduleTime';
+import { resolveCharTimeZone, wallClockToTimestamp } from './timezone';
 import { voiceLanguagePromptLabel } from './voiceLanguage';
 import {
     canSynthesizeSpeech,
@@ -614,7 +615,7 @@ export function buildMonitorCaptureMessages(input: MonitorSceneContextInput): Ar
         '只输出两行，不要解释、不要引号、不要 Markdown、不要编号：',
         '第一行以「画面：」开头，写这一瞬间摄像头拍到的具体画面：人物在做什么、表情动作、衣着、周围环境、光线、镜头构图，不要出现任何文字或水印。',
         `第二行以「摘要：」开头，用不超过 ${SUMMARY_LIMIT} 字概括这一幕（以后续拍时当「上次画面」参考）。`,
-        '镜头必须严格保持固定监控摄像头机位与构图：沿用机位信息里的安装位置与视角（如墙角高处俯拍、广角全景），与房间空镜的视角、高度、焦段、构图一致；不要电影感特写、不要平视人像角度、不要换机位或大幅变焦，人物必须处在这个固定机位的取景范围内。',
+        '镜头沿用固定监控摄像头机位的安装位置与拍摄方向（如墙角高处俯拍），但抓拍时以画面中的人物为中心拉近 2 倍（约 2 倍变焦）：人物位于画面中心并占据主体，形成更近的中近景，同时仍能看出同一房间的布局与陈设；不要电影感特写、不要平视人像角度、不要更换机位或改变拍摄方向。',
         '光线、明暗与窗外天色必须严格匹配提供的当前角色当地时间与时段（夜晚就是夜晚：窗外漆黑或夜景、室内靠灯光；白天才是自然日光），不要出现时间错乱。',
         `画面描述不超过 ${SCENE_LIMIT} 字，紧贴当前日程与机位，不要改变人物的根本外观。`,
     ].join('\n');
@@ -695,9 +696,9 @@ function buildReferencePlan(params: {
         : params.char.name;
     if (hasRoomRef) {
         const roomIndex = chosen.findIndex(item => item.kind === 'room');
-        extra.push(`镜头必须是固定的监控摄像头机位：严格保持与图${roomIndex + 1}空镜相同的拍摄角度、高度、焦段与构图，只能在这个固定机位里让人物自然出现，不要换成电影特写、平视人像角度或别的机位。`);
+        extra.push(`镜头沿用图${roomIndex + 1}空镜的固定监控摄像头机位、拍摄方向与房间布局，但抓拍时以${who}为中心拉近 2 倍（约 2 倍变焦），人物位于画面中心并占据主体；保持同一房间的陈设与视角关系，不要换成电影特写、平视人像角度或别的机位方向。`);
     } else {
-        extra.push('镜头必须是固定的监控摄像头机位：广角、略高机位、能看到房间主要区域的全景构图，不要电影感特写、不要平视人像角度、不要换机位。');
+        extra.push(`镜头是固定的监控摄像头机位：略高机位，抓拍时以${who}为中心拉近 2 倍（约 2 倍变焦），人物位于画面中心并占据主体，同时保留房间主要区域与陈设；不要电影感特写、不要平视人像角度、不要换机位方向。`);
     }
     if (params.daylight) {
         extra.push(`当前时间是${params.daylight.label}，光线与天色必须符合：${params.daylight.guidance}。不要照搬参考图或空镜里的光线时段，晚上必须是夜晚灯光与暗环境，不能拍成白天。`);
@@ -999,3 +1000,81 @@ export function findLastRoomScene(records: MonitorRecord[], roomId: string): str
         .sort((a, b) => b.capturedAt - a.capturedAt)[0];
     return latest?.scene;
 }
+
+/** 监控实时画面与对讲所属的日程时段窗口（按角色当地墙上时间计算）。 */
+export interface MonitorSlotWindow {
+    /** 当前日程在 slots 中的下标；开始第一段日程之前为 -1。 */
+    index: number;
+    /** 当前时段起止的真实时间戳（左闭右开）。 */
+    startAt: number;
+    endAt: number;
+    /** 当前时段开始时刻 HH:MM；开始第一段日程之前为 null。 */
+    startTime: string | null;
+    /** 同一角色当天同一时段的稳定标识，用于回放内隔离。 */
+    key: string;
+}
+
+const formatWallDateKey = (date: Date): string => {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
+
+/**
+ * 计算某一时刻所属的日程时段窗口。
+ * 传入当天日程 slots（角色当地日期与 timestamp 对应）；没有日程时退化为角色当地整天。
+ */
+export function getMonitorSlotWindowAt(
+    slots: ScheduleSlot[] | null | undefined,
+    char?: Pick<CharacterProfile, 'customTimezoneEnabled' | 'customTimezone'> | null,
+    timestamp: number = Date.now(),
+): MonitorSlotWindow {
+    const base = new Date(timestamp);
+    const wall = getScheduleWallClock(char, base);
+    const dateKey = getScheduleDateKey(char, base);
+    const tz = resolveCharTimeZone(char);
+    const dayStartAt = wallClockToTimestamp(`${dateKey} 00:00:00`, tz);
+    const nextDateKey = formatWallDateKey(new Date(wall.getFullYear(), wall.getMonth(), wall.getDate() + 1));
+    const dayEndAt = wallClockToTimestamp(`${nextDateKey} 00:00:00`, tz);
+    const parsed = (slots || [])
+        .map((slot, index) => ({ slot, index, minutes: clockToMinutes(slot?.startTime) }))
+        .filter((item): item is { slot: ScheduleSlot; index: number; minutes: number } => item.minutes !== null)
+        .sort((a, b) => a.minutes - b.minutes);
+    if (parsed.length === 0) {
+        return { index: -1, startAt: dayStartAt, endAt: dayEndAt, startTime: null, key: `${dateKey}|all` };
+    }
+    const currentMinutes = wall.getHours() * 60 + wall.getMinutes();
+    let activePos = -1;
+    for (let i = parsed.length - 1; i >= 0; i--) {
+        if (currentMinutes >= parsed[i].minutes) { activePos = i; break; }
+    }
+    if (activePos < 0) {
+        const first = parsed[0];
+        const firstStartAt = wallClockToTimestamp(`${dateKey} ${first.slot.startTime}:00`, tz);
+        return {
+            index: -1,
+            startAt: dayStartAt,
+            endAt: Number.isFinite(firstStartAt) && firstStartAt > dayStartAt ? firstStartAt : dayEndAt,
+            startTime: null,
+            key: `${dateKey}|pre`,
+        };
+    }
+    const current = parsed[activePos];
+    const startAt = wallClockToTimestamp(`${dateKey} ${current.slot.startTime}:00`, tz);
+    const next = parsed[activePos + 1];
+    let endAt = next
+        ? wallClockToTimestamp(`${dateKey} ${next.slot.startTime}:00`, tz)
+        : dayEndAt;
+    if (!Number.isFinite(endAt) || endAt <= startAt) endAt = dayEndAt;
+    return {
+        index: current.index,
+        startAt: Number.isFinite(startAt) ? startAt : dayStartAt,
+        endAt,
+        startTime: current.slot.startTime,
+        key: `${dateKey}|${current.slot.startTime}`,
+    };
+}
+
+export const isMonitorRecordInSlotWindow = (
+    record: Pick<MonitorRecord, 'capturedAt'>,
+    window: MonitorSlotWindow,
+): boolean => record.capturedAt >= window.startAt && record.capturedAt < window.endAt;

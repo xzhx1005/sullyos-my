@@ -107,11 +107,12 @@ describe('forFirePack —— 打包时刻的状态一律不烤进模板', () => 
         expect(await withMsgs(true)).not.toContain('系统提示｜模式切换');
     });
 
-    it('生活记录：摘要数据留着，代记工具说明不进', async () => {
+    it('生活记录：摘要数据留着，角色代记取消后不再附带代记工具说明', async () => {
         const char = baseChar({ id: 'char-fp-life', lifeRecordEnabled: true });
         const normal = await build(char, false);
         expect(normal).toContain('的生活记录（潜意识背景）');
-        expect(normal).toContain('代记工具');
+        expect(normal).not.toContain('代记工具');
+        expect(normal).not.toContain('[[LIFE:');
 
         const packed = await build(char, true);
         expect(packed).toContain('的生活记录（潜意识背景）');
@@ -119,7 +120,7 @@ describe('forFirePack —— 打包时刻的状态一律不烤进模板', () => 
         expect(packed).not.toContain('[[LIFE:');
     });
 
-    it('生活记录的否决反馈不进、也不被消费掉（它是读完就清的一次性内容）', async () => {
+    it('生活记录代记已取消：否决反馈不再注入', async () => {
         const charId = `char-fp-fb-${Date.now()}`;
         const char = baseChar({ id: charId, name: '阿一', lifeRecordEnabled: true });
         await DB.saveLifeRecord({
@@ -130,11 +131,8 @@ describe('forFirePack —— 打包时刻的状态一律不烤进模板', () => 
             reviewStatus: 'rejected', pendingFeedback: true,
         } as any);
 
-        // 打包这一轮不该看到，也不该把 pendingFeedback 清掉
         expect(await build(char, true)).not.toContain('记录反馈');
-
-        // 用户下次真正聊天时还在
-        expect(await build(char, false)).toContain('记录反馈');
+        expect(await build(char, false)).not.toContain('记录反馈');
     }, 20000);
 });
 

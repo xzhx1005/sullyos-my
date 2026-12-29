@@ -8,7 +8,6 @@ import { IS_IOS_PACKAGE } from './iosPackage';
 import { CharacterProfile, CharPlaylistSong, type Task } from '../types';
 import { sanitizeForBubble } from './sanitize';
 import { extractTransferCommands } from './transferFormat';
-import { executeLifeDirectives } from './lifeRecords';
 import { contractTimestamp, deviceContractMinute, deviceContractTimeZone } from './contractAppointments';
 import { getLocalDateKey, parseLocalDateKey } from './localDate';
 import { extractContractDirectives } from './contractDirective';
@@ -602,20 +601,9 @@ export const ChatParser = {
         }
         content = content.replace(scheduleRegex, '').trim();
 
-        // LIFE — 生活记录代记（生理期/药盒/记账/锻炼）。开关校验、去重、写库、落 life_card
-        // 都在 lifeRecords.ts 里；这里只负责取角色档案。取不到就只剥 tag（静默丢弃）。
+        // 角色代记功能已取消：旧消息或模型偶尔吐出的 LIFE 标签一律静默剥掉，不再写库。
         if (content.includes('[[LIFE:')) {
-            try {
-                const chars = await replyStep(async () => DB.getAllCharacters());
-                const charProfile = chars.find(c => c.id === charId);
-                content = charProfile
-                    ? await replyStep(async () => executeLifeDirectives(content, charProfile, addToast, messageTimestamp, inheritMeta, replyRun))
-                    : content.replace(/\[\[LIFE:[^\]]*\]\]/g, '').trim();
-            } catch (e) {
-                replyRun?.check();
-                console.error('[LifeRecord] parse failed:', e);
-                content = content.replace(/\[\[LIFE:[^\]]*\]\]/g, '').trim();
-            }
+            content = content.replace(/\[\[LIFE:[^\]]*\]\]/g, '').trim();
         }
 
         // RECALL tag removal (handling done in main loop logic, but cleaning here just in case)

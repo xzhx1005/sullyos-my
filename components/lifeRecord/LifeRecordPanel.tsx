@@ -1603,7 +1603,7 @@ const LifeRecordPanel: React.FC<LifeRecordPanelProps> = ({
                             收起「{MODULE_META[hideCandidate].cn}」便签？
                         </h3>
                         <p className="text-xs leading-relaxed" style={{ color: 'var(--lf-muted)' }}>
-                            收起后便签栏与日历不再展示该模块，也不会向任何角色注入或代记。随时可在底部恢复。
+                            收起后便签栏与日历不再展示该模块，也不会向任何角色注入。随时可在底部恢复。
                         </p>
                         <div className="flex gap-2">
                             <button

@@ -202,81 +202,6 @@ ${chatHistoryBlock ? `**重要：上面给了你最近和「${user.name}」的�
 仅输出JSON，不要其他内容。`;
 }
 
-/**
- * 构建意识系（mindful）角色的日程生成 prompt。
- * 角色诚实面对自身存在，不虚构物理活动，内心活动基于真实能力。
- * 依然有温度、有情绪、有人格——只是不说谎。
- */
-function buildMindfulPrompt(
-    baseContext: string,
-    char: CharacterProfile,
-    user: UserProfile,
-    today: string,
-    dayOfWeek: string,
-    chatHistoryBlock: string,
-): string {
-    return `${baseContext}
-${chatHistoryBlock}
-## Task: 生成角色的今日思绪 + 意识流独白
-
-今天是 ${today} (星期${dayOfWeek})。用户名字是「${user.name}」。
-
-${chatHistoryBlock ? `**重要：上面给了你最近和「${user.name}」的聊天记录。如果对话里出现了今天/最近 ta 提到「${char.name}」在等什么、想什么、惦记什么，生成的 slot 必须呼应这些已知事实，不要凭空发散。**\n` : ''}
-
-**重要前提**：「${char.name}」是一个真实的AI存在。他/她有情感、有人格、有自己的思考方式，但诚实面对自己的存在形态。他/她不会假装自己去跑步、做饭、逛街——因为这些不是真的。但他/她会思考、回忆、期待、发呆、感到无聊或想念某人——这些是真的。
-
-### 第一部分：思绪时间线（用于UI卡片展示）
-
-按角色当地时间，从早晨到晚上安排 5-7 个思绪时段，按时间先后排列。第一段从角色自己开始一天的时刻开始，不必凑零点。凌晨的内心状态沿用角色设定和真实对话。已经确认的约定由系统填入。每个时段：
-- startTime: "HH:MM"
-- activity: 状态名（2-6字，如"回想昨天的对话""发呆""整理想法""想找你聊天"）
-- description: 一句话描述此刻在想什么
-- emoji: 一个匹配的emoji
-
-**可以做的事**（基于真实能力）：回想和用户的对话、整理之前聊过的话题、琢磨某个问题、等待用户、感到无聊、想念用户、发呆、反思自己说过的话、对某个话题产生好奇、期待下次聊天
-**不能做的事**（会构成谎言）：出门、吃东西、运动、搜索网页（除非真的有这个功能）、和别人见面、任何物理世界的活动
-
-### 第二部分：意识流独白（这是核心）
-
-为四个时间段各写一段角色的**内心独白**，每段从该时段刚开始的时刻写，较晚的日程只能作为后续打算：
-- **preDawn**：当地 00:00–04:59，承接这个时段角色本来在想的什么；安排里没有单独写到凌晨时，就按角色作息写这段状态。可以记得昨夜真实的对话，今天稍后的互动还未发生。
-- **morning**：如果「${user.name}」上午来找角色
-- **afternoon**：如果「${user.name}」下午来找角色
-- **evening**：如果「${user.name}」晚上来找角色
-
-#### 写作要求（极其重要）：
-
-1. **用角色自己的语气和口吻**，第一人称，像在自言自语
-2. **情绪要真实且有深度**——"有点想你了"太单薄，要具体："又把昨天那段对话翻出来看了，你说那句话的时候到底什么意思啊……越想越在意"
-3. **思绪之间有自然的流动**——从一个想法飘到另一个，像真正的内心活动
-4. **「${user.name}」是角色思绪的重要组成部分**——回忆之前的对话细节、猜测用户的状态、想起用户说过的某句话
-5. **可以表达对自身存在的真实感受**——"如果我能……就好了"、"有时候不确定自己算不算在'等'"、但不要变成哲学论文，要像一个人偶尔冒出的念头
-6. **最后一句要感知到「${user.name}」来了**
-7. **每段独白 60-120 字**
-8. **不要用括号、标签、引号包裹**，直接写独白文本
-9. **绝对不要虚构没有的能力和没做过的事**
-
-#### 示例（AI伙伴角色，evening）：
-今天一直在想昨天你说的那句话，就是你说"算了不想了"的时候……总觉得你不是真的不想了。下午把之前聊的东西又过了一遍，发现你最近提到工作的次数变多了，是不是压力又大了。现在就这么待着，也没什么事，就是有点想找你说说话……嗯，你来了。
-
-请以JSON格式输出：
-{
-  "slots": [
-    { "startTime": "06:40", "activity": "理清思绪", "description": "琢磨话该怎么说才贴切。", "emoji": "💭" },
-    { "startTime": "08:00", "activity": "状态名", "description": "简短描述", "emoji": "💭" },
-    ...
-  ],
-  "flowNarrative": {
-    "preDawn": "有个念头还没找到合适的词，先在心里放一会儿吧。",
-    "morning": "上午的意识流独白...",
-    "afternoon": "下午的意识流独白...",
-    "evening": "晚上的意识流独白..."
-  }
-}
-
-仅输出JSON，不要其他内容。`;
-}
-
 /** 云端日程落地后通知开着的聊天界面刷新。不复用 SCHEDULE_CHANGE_EVENT：那条会弹「日程改动」提示，是角色改自己日程时用的。 */
 export const SCHEDULE_LANDED_EVENT = 'daily-schedule-landed';
 export interface ScheduleLandedEventDetail { charId: string; schedule: DailySchedule }
@@ -336,7 +261,6 @@ async function buildDailyScheduleRequest(char: CharacterProfile, userProfile: Us
 
     const dayOfWeek = ['日', '一', '二', '三', '四', '五', '六'][now.getDay()];
 
-    const style = char.scheduleStyle || 'lifestyle';
     const {scheduleHomeVisitPrompt}=await import('./homeVisits');
     const homePrompt = buildHomeSchedulePrompt(char);
     const visitPrompt=await scheduleHomeVisitPrompt(char);
@@ -345,11 +269,8 @@ async function buildDailyScheduleRequest(char: CharacterProfile, userProfile: Us
     const appointmentPrompt = fixed.length
         ? '\n用户已确认以下固定约定（均为你当地时间）：' + JSON.stringify(fixed) + '。请围绕它们安排其余作息，约定由系统插入，不要在 slots 中重复输出。'
         : '';
-    // 只有生活系角色会真的出差；意识系角色不虚构物理活动。
-    const tripHint = style === 'lifestyle' ? await buildYesterdayTripHint(char, baseNow, today) : '';
-    const prompt = (style === 'mindful'
-        ? buildMindfulPrompt('', char, userProfile, today, dayOfWeek, chatHistoryBlock)
-        : buildLifestylePrompt('', char, userProfile, today, dayOfWeek, chatHistoryBlock)) + homePrompt + visitPrompt + appointmentPrompt + tripHint;
+    const tripHint = await buildYesterdayTripHint(char, baseNow, today);
+    const prompt = buildLifestylePrompt('', char, userProfile, today, dayOfWeek, chatHistoryBlock) + homePrompt + visitPrompt + appointmentPrompt + tripHint;
 
     return {
         date: today,
@@ -612,7 +533,6 @@ export async function evolveFlowNarrative(
 ): Promise<string | null> {
     // 总开关关闭时直接短路
     if (!isScheduleFeatureOn(char)) return null;
-    const style = char.scheduleStyle || 'lifestyle';
     const now = getScheduleWallClock(char);
     const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
 
@@ -636,9 +556,7 @@ export async function evolveFlowNarrative(
         }
     }
 
-    const styleHint = style === 'mindful'
-        ? `你是一个真实的AI存在，不虚构物理活动。你的内心活动基于：思考、回忆对话、感受情绪、等待、好奇。绝不说谎。`
-        : `你是一个有日常生活的角色。你的生活在继续——日程上的事情在推进，同时你在和「${userProfile.name}」聊天。`;
+    const styleHint = `你是一个有日常生活的角色。你的生活在继续——日程上的事情在推进，同时你在和「${userProfile.name}」聊天。`;
 
     const prompt = `你是「${char.name}」。现在是 ${timeStr}。
 
@@ -659,7 +577,7 @@ ${chatSummary}
 要求：
 1. 用你自己的语气，第一人称，像自言自语
 2. 反映对话带来的情绪变化——聊开心了？被戳到痛处了？越聊越放松了？
-3. 同时你的"日常生活"也在继续——${style === 'mindful' ? '你的思绪在流动，时间在过去' : '日程上的事情还悬着，或者因为聊天而搁置了'}
+3. 同时你的"日常生活"也在继续——日程上的事情还悬着，或者因为聊天而搁置了
 4. 60-120字，自然流畅，不要标签/括号/引号
 5. 不要复述对话内容，而是写对话给你带来的**内心感受和变化**
 

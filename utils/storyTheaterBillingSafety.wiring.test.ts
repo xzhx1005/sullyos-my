@@ -40,6 +40,16 @@ describe('story theater billing safety wiring', () => {
         expect(interceptorSource).not.toContain('回退原请求重发');
     });
 
+    it('streams story completions so long generations do not die on a silent connection', () => {
+        const completionSource = sliceBetween(storySource, 'const callCompletion = useCallback', 'const saveCentralAndMirrors =');
+
+        // 剧情单轮可能生成上万 token；非流式长时间无字节返回会被网关/iOS 断连，
+        // 上游已扣费但前端拿不到正文。固定发流式，由 safeResponseJson 拼回完整结果。
+        expect(completionSource).toContain('stream: true');
+        expect(completionSource).toContain('stream_options: { include_usage: true }');
+        expect(completionSource).not.toContain('stream: false');
+    });
+
     it('labels story requests and wires same-endpoint evidence into CORS diagnostics', () => {
         const interceptorSource = sliceBetween(osContextSource, 'const patchedFetch = async', 'window.fetch = patchedFetch;');
 

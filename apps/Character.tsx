@@ -1617,7 +1617,7 @@ ${isInitialGeneration ? `
                            <div className="bg-white rounded-3xl p-4 shadow-sm border border-slate-100 space-y-4">
                                <div>
                                    <label className="text-[10px] font-bold text-rose-500 uppercase tracking-widest block">生活记录注入</label>
-                                    <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">把你在桌面「生活记录」App 里的锻炼、待办、生理期、自定义日常与奶茶杯数作为潜意识背景注入给该角色（还会带上上个月的一句话小结）；你明确说出相关事实时，TA 还能帮你顺手记一笔（聊天里会出卡片，可确认 / 否决）。</p>
+                                    <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">把你在桌面「生活记录」App 里的锻炼、待办、生理期、自定义日常与奶茶杯数作为潜意识背景注入给该角色（还会带上上个月的一句话小结）。</p>
                                </div>
 
                                {/* 总开关 */}
@@ -1625,7 +1625,7 @@ ${isInitialGeneration ? `
                                    <div className="flex items-center justify-between gap-3">
                                        <div className="min-w-0">
                                            <p className="text-xs font-bold text-slate-700">总开关</p>
-                                           <p className="text-[10px] text-slate-400 mt-0.5 leading-relaxed">默认关。关闭时不注入任何生活记录内容，连代记指令的用法都不会教给角色。</p>
+                                           <p className="text-[10px] text-slate-400 mt-0.5 leading-relaxed">默认关。关闭时不注入任何生活记录内容。</p>
                                        </div>
                                         <Switch
                                             aria-label="生活记录注入总开关"
@@ -1639,9 +1639,9 @@ ${isInitialGeneration ? `
                                <div className={`border-t border-slate-100 pt-3 space-y-3 ${formData.lifeRecordEnabled ? '' : 'opacity-40 pointer-events-none'}`}>
                                    {([
                                        ['lifeRecordMilkTeaEnabled', 'milkTea', '奶茶', '本月杯数 + 上月小结里的奶茶数字'],
-                                       ['lifeRecordExerciseEnabled', 'exercise', '锻炼与手环', '今日 / 本周锻炼、手环步数 + 代记「做了 xx 运动」'],
+                                       ['lifeRecordExerciseEnabled', 'exercise', '锻炼与手环', '今日 / 本周锻炼、手环步数'],
                                        ['lifeRecordTodoEnabled', 'todo', '待办', '可了解用户本地今天的未完成排期与时段'],
-                                       ['lifeRecordPeriodEnabled', 'period', '生理期', '经期状态 / 周期预测 + 代记「来了 / 结束了」'],
+                                       ['lifeRecordPeriodEnabled', 'period', '生理期', '经期状态 / 周期预测'],
                                        ['lifeRecordCustomEnabled', 'custom', '自定义日常', '仅注入你在自定义模块里显式勾选「角色可感知」的项目'],
                                    ] as const).filter(([, moduleKey]) => !hiddenLifeModules.includes(moduleKey)).map(([field, , label, desc]) => (
                                        <div key={field} className="flex items-center justify-between gap-3">

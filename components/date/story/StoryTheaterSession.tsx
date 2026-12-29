@@ -658,7 +658,16 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         const response = await fetch(`${dialogueApi.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${dialogueApi.apiKey}` },
-            body: JSON.stringify({ model: dialogueApi.model, messages: payload, stream: false, ...generationSettings }),
+            // 剧情正文单轮可能生成上万 token、耗时数分钟。固定走流式传输，避免非流式时连接
+            // 长时间没有任何字节返回而被网关或 iOS 掐断（上游已生成计费，前端却拿不到正文）。
+            // 响应由 safeResponseJson 统一把 SSE 拼回完整 completion，调用方无感。
+            body: JSON.stringify({
+                model: dialogueApi.model,
+                messages: payload,
+                stream: true,
+                stream_options: { include_usage: true },
+                ...generationSettings,
+            }),
             __sullyMeta: { appId: 'date', appName: '见面', ...theaterCharMeta, purpose },
         } as RequestInit);
         const data = await safeResponseJson(response);

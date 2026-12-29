@@ -157,7 +157,7 @@ interface ChatModalsProps {
     onScheduleDelete?: (index: number) => void;
     onScheduleReroll?: () => void;
     onScheduleCoverChange?: (dataUrl: string) => void;
-    onScheduleStyleChange?: (style: 'lifestyle' | 'mindful') => void;
+
     onPlayTheater?: (index: number) => void;
     // Schedule master toggle
     isScheduleFeatureEnabled?: boolean;
@@ -181,7 +181,7 @@ interface ChatModalsProps {
         waterlineAlreadyAhead: boolean;
     } | null;
     onForceVectorize?: () => void;
-    // Emotion (embedded under schedule modal, synced on/off with scheduleStyle)
+    // Emotion (embedded under schedule modal)
     apiPresets?: ApiPreset[];
     onAddApiPreset?: (name: string, config: APIConfig) => void;
     onSaveEmotion?: (config: { enabled: boolean }) => void;
@@ -304,7 +304,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
     chatVoiceEnabled, chatVoiceAutoPlay, onToggleChatVoiceAutoPlay, chatVoiceLang, onSetChatVoiceLang,
     onGenerateVoice, voiceAvailable, onDownloadVoice, voiceDownloadable, voiceCollectable, onToggleVoiceFavorite, voiceFavorited,
     scheduleData, isScheduleGenerating, onScheduleEdit, onScheduleDelete, onScheduleReroll, onScheduleCoverChange,
-    onScheduleStyleChange, onPlayTheater,
+    onPlayTheater,
     isScheduleFeatureEnabled, onToggleScheduleFeature,
     emotionEnabled, onToggleEmotionEnabled,
     isMemoryPalaceEnabled, isVectorizing, vectorizePendingCount, vectorizeProgress,
@@ -1243,46 +1243,6 @@ const ChatModals: React.FC<ChatModalsProps> = ({
 
                     {isScheduleFeatureEnabled && (
                         <>
-                            {/* Schedule Style Selector */}
-                            {onScheduleStyleChange && (
-                                <div className="mb-4">
-                                    {!activeCharacter?.scheduleStyle && (
-                                        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 mb-3">
-                                            <p className="text-xs text-amber-700 font-bold mb-1">请选择日程风格</p>
-                                            <p className="text-[11px] text-amber-600 leading-relaxed">
-                                                不同风格会影响角色的内心独白生成方式。选择后会自动重新生成今日日程。
-                                            </p>
-                                        </div>
-                                    )}
-                                    <div className="flex gap-2">
-                                        <button
-                                            onClick={() => onScheduleStyleChange('lifestyle')}
-                                            disabled={isScheduleGenerating}
-                                            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all border ${
-                                                (activeCharacter?.scheduleStyle || 'lifestyle') === 'lifestyle'
-                                                    ? 'bg-primary/10 border-primary/40 text-primary'
-                                                    : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'
-                                            }`}
-                                        >
-                                            <span className="block text-sm mb-0.5">生活系</span>
-                                            <span className="block text-[10px] opacity-70 font-normal">虚构日常 · 跑步做饭逛街</span>
-                                        </button>
-                                        <button
-                                            onClick={() => onScheduleStyleChange('mindful')}
-                                            disabled={isScheduleGenerating}
-                                            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all border ${
-                                                activeCharacter?.scheduleStyle === 'mindful'
-                                                    ? 'bg-primary/10 border-primary/40 text-primary'
-                                                    : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'
-                                            }`}
-                                        >
-                                            <span className="block text-sm mb-0.5">意识系</span>
-                                            <span className="block text-[10px] opacity-70 font-normal">真实内心 · 不虚构不说谎</span>
-                                        </button>
-                                    </div>
-                                </div>
-                            )}
-
                             <ScheduleCard
                                 schedule={scheduleData || null}
                                 character={activeCharacter}

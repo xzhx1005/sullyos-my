@@ -174,7 +174,7 @@ describe('其余打脏入口接线', () => {
     for (const [start, end, expected] of [
       ['const handleScheduleEdit', 'const handleScheduleDelete', 'markAmsgStateDirty('],
       ['const handleScheduleDelete', 'const handleScheduleCoverChange', 'markAmsgStateDirty('],
-      ['const generateDailySchedule', 'const handleScheduleStyleChange', 'markAmsgStateDirty('],
+      ['const generateDailySchedule', 'const handleToggleScheduleFeature', 'markAmsgStateDirty('],
       // 生活记录注入所有开了开关的角色 → ForAll
       ['const handleResolveLifeRecord', 'const handleManualTrigger', 'markAmsgStateDirtyForAll('],
     ] as const) {

@@ -11,7 +11,9 @@ import {
     buildMonitorSharePayload,
     findLastRoomScene,
     getMonitorEmptyPeriod,
+    getMonitorSlotWindowAt,
     hasMonitorEmptyImage,
+    isMonitorRecordInSlotWindow,
     isMonitorTheaterFresh,
     normalizeMonitorSettings,
     parseMonitorCaptureReply,
@@ -402,6 +404,33 @@ describe('监控提示词与分享', () => {
             { id: 'c', roomId: 'bedroom', kind: 'shot' as const, scene: '别处', capturedAt: 9 },
         ] as any;
         expect(findLastRoomScene(records, 'living')).toBe('新的');
+    });
+
+    it('监控按时段切分实时窗口，跨过时段后旧画面与对讲不再属于当前窗口', () => {
+        const shanghaiAt = (hour: number, minute = 0) => new Date(Date.UTC(2026, 0, 1, hour - 8, minute));
+        const slots = [
+            { startTime: '08:00', activity: '早餐' },
+            { startTime: '12:00', activity: '午饭' },
+            { startTime: '20:00', activity: '休息' },
+        ];
+        const morning = getMonitorSlotWindowAt(slots, shanghaiChar, shanghaiAt(9, 30).getTime());
+        expect(morning.key).toBe('2026-01-01|08:00');
+        expect(morning.startAt).toBe(shanghaiAt(8, 0).getTime());
+        expect(morning.endAt).toBe(shanghaiAt(12, 0).getTime());
+
+        const preSlot = getMonitorSlotWindowAt(slots, shanghaiChar, shanghaiAt(7, 30).getTime());
+        expect(preSlot.key).toBe('2026-01-01|pre');
+        expect(preSlot.startAt).toBe(shanghaiAt(0, 0).getTime());
+        expect(preSlot.endAt).toBe(shanghaiAt(8, 0).getTime());
+
+        const evening = getMonitorSlotWindowAt(slots, shanghaiChar, shanghaiAt(23, 30).getTime());
+        expect(evening.key).toBe('2026-01-01|20:00');
+        expect(evening.endAt).toBe(new Date(Date.UTC(2026, 0, 1, 16, 0)).getTime());
+
+        const oldShot = { capturedAt: shanghaiAt(9, 30).getTime() };
+        const newShot = { capturedAt: shanghaiAt(12, 10).getTime() };
+        expect(isMonitorRecordInSlotWindow(oldShot, morning)).toBe(true);
+        expect(isMonitorRecordInSlotWindow(newShot, morning)).toBe(false);
     });
 });
 

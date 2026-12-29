@@ -3741,11 +3741,10 @@ export interface CharacterProfile {
   musicProfile?: CharMusicProfile;
 
   /**
-   * 日程风格：
-   * - 'lifestyle'（生活系，默认）：虚构角色，拥有日常物理生活（晨跑、做饭、逛街……）
-   * - 'mindful'（意识系）：角色诚实面对自身存在，内心活动基于真实能力（回忆对话、整理想法、等待用户……），不虚构物理行为
+   * 日程风格：仅保留 'lifestyle'（生活系，默认）。
+   * 旧数据里残留的 'mindful' 在运行时按生活系处理，不再单独分类。
    */
-  scheduleStyle?: 'lifestyle' | 'mindful';
+  scheduleStyle?: 'lifestyle';
 
   /**
    * 日程 / 情绪 Buff 总开关。
@@ -4696,6 +4695,8 @@ export interface MonitorRecord {
     capturedAt: number;
     /** 抓拍当时角色所在地的日期 key（YYYY-MM-DD），回放按日期分组。 */
     dateKey: string;
+    /** 抓拍/对讲时所属的日程时段标识；过了当前时段后实时监控会清空，只在回放中按时段保留。 */
+    slotKey?: string;
     /** 抓拍画面（blobref 令牌）。 */
     imageRef?: string;
     /** 抓拍时的画面描述（也作为该房间下次抓拍的「上次画面摘要」）。 */

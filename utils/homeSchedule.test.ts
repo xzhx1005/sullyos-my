@@ -19,7 +19,7 @@ describe('home schedule positions', () => {
         expect(buildHomeSchedulePrompt(char)).toContain('"id":"study"');
         expect(buildHomeSchedulePrompt({...char, homeDefinition: undefined})).toBe('');
     });
-    it.each(['lifestyle', 'mindful'] as const)('generates and persists room IDs for %s schedules', async scheduleStyle => {
+    it('generates and persists room IDs for lifestyle schedules', async () => {
         vi.spyOn(DB, 'getScheduleCoverImage').mockResolvedValue(undefined as any);
         vi.spyOn(DB, 'getEmojis').mockResolvedValue([]);
         const save = vi.spyOn(DB, 'saveDailySchedule').mockResolvedValue(undefined);
@@ -28,7 +28,7 @@ describe('home schedule positions', () => {
             {startTime: '14:00', activity: '外出', homePosition: {kind: 'away'}},
         ]})}}]}), {headers: {'Content-Type': 'application/json'}}));
         vi.stubGlobal('fetch', fetch);
-        const result = await generateDailyScheduleForChar({...char, scheduleStyle}, {name: 'U'} as UserProfile, config, true);
+        const result = await generateDailyScheduleForChar({...char, scheduleStyle: 'lifestyle'}, {name: 'U'} as UserProfile, config, true);
         expect(hasHomeSchedulePositions(result, char)).toBe(true);
         expect(result?.slots[0]).toMatchObject({startTime: '09:00', activity: '直播'});
         const legacy = { startTime: '00:00', activity: '自由安排', unplanned: true } as any;

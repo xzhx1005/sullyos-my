@@ -300,7 +300,6 @@ export function collectCharSettings(
         见面深挖引导: anyOn(x => x.dateStyleConfig?.digDeeper, true),
         // ── 选择：当前活跃角色选了哪个 ──
         思考链风格: c.thinkingChainStyle ?? 'echo',
-        日程风格: c.scheduleStyle ?? 'lifestyle',
         认知风格: c.personalityStyle ?? '没设',
         原文读取策略: c.contextRangeMode ?? 'manual',
         见面写作风格: presetOrCustom(c.dateStyleConfig?.style, ['cinematic', 'plain', 'lyrical', 'playful', 'intense', 'syrup', 'dark_comedy', 'suspense', 'drama', 'slice_of_life'], 'cinematic'),

@@ -2180,32 +2180,17 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         }
     };
 
-    const handleScheduleStyleChange = async (style: 'lifestyle' | 'mindful') => {
-        // 正在生成时不换：旧风格那份晚落地会盖掉新风格的
-        if (!char || isScheduleGenerating) return;
-        if (scheduleData?.slots?.length && char.scheduleStyle !== style) {
-            if (!(await requestConfirm({
-                title: '切换日程风格并重新生成？',
-                message: '今日已生成的日程将被替换。',
-                confirmText: '确认切换',
-                variant: 'warning',
-            }))) return;
-        }
-        // 只换日程风格：情绪评估开关独立，不再随风格切换强制打开
-        updateCharacter(char.id, { scheduleStyle: style });
-        const updatedChar = { ...char, scheduleStyle: style };
-        if (!isScheduleFeatureOn(updatedChar)) return;
-        // 与手动重新生成同一条路：同样过闸门、同样打脏云端状态
-        await generateDailySchedule(updatedChar, true);
-    };
-
     // 日程 / 情绪 buff 总开关
     // 关闭：清空前台 scheduleData，同时清空可能已缓存的 buff 注入（防止继续污染下一轮 prompt）
     // 打开：若还没生成今日日程，立即生成一次
     const handleToggleScheduleFeature = async () => {
         if (!char) return;
         const nextEnabled = !isScheduleFeatureOn(char);
-        const patch: any = { scheduleFeatureEnabled: nextEnabled };
+        const patch: any = {
+            scheduleFeatureEnabled: nextEnabled,
+            // 仅保留生活系；开启时自动标记，旧数据里的 mindful 也统一按生活系处理
+            ...(nextEnabled ? { scheduleStyle: 'lifestyle' } : {}),
+        };
         if (!nextEnabled) {
             // 关闭日程时情绪评估也被闸门 (isScheduleFeatureOn && emotionConfig?.enabled) 挡下；
             // 顺手把已注入的 buff 清空，避免上一轮残留继续注入。情绪开关本身保留用户原值，
@@ -2220,15 +2205,13 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             return;
         }
         addToast('日程已开启', 'success');
-        // 打开后立刻尝试生成（若今日未生成且已选风格）
+        // 打开后立刻尝试生成（若今日未生成）
         const updatedChar = { ...char, ...patch };
-        if (updatedChar.scheduleStyle) {
-            const existing = await getDailyScheduleForChar(updatedChar).catch(() => null);
-            if (existing?.generatedAt) {
-                setScheduleData(existing);
-            } else {
-                generateDailySchedule(updatedChar, false);
-            }
+        const existing = await getDailyScheduleForChar(updatedChar).catch(() => null);
+        if (existing?.generatedAt) {
+            setScheduleData(existing);
+        } else {
+            generateDailySchedule(updatedChar, false);
         }
     };
 
@@ -4416,7 +4399,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 onScheduleDelete={handleScheduleDelete}
                 onScheduleReroll={() => generateDailySchedule(char, true)}
                 onScheduleCoverChange={handleScheduleCoverChange}
-                onScheduleStyleChange={handleScheduleStyleChange}
                 onPlayTheater={handlePlayTheater}
                 isScheduleFeatureEnabled={isScheduleFeatureOn(char)}
                 onToggleScheduleFeature={handleToggleScheduleFeature}

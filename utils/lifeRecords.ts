@@ -8,13 +8,10 @@ import { addLocalDays, getLocalDateKey } from './localDate';
 /**
  * 生活记录（档案 App：待办 / 锻炼 / 生理期 / 自定义便签）
  *
- * 三条链路都收在这个文件里：
- *  1. 注入（读路径）：buildLifeRecordInjection —— 按角色开关把今日摘要 + 潜意识约束 +
- *     [[LIFE:...]] 指令说明 + 否决反馈拼成 system prompt section（chatPrompts 调用）。
- *  2. 代记（写路径）：executeLifeDirectives —— 解析角色输出里的 [[LIFE:...]] 指令，
- *     去重后落库并插入可交互的 life_card 消息（chatParser 调用，本地 / 云端回复共用）。
- *  3. 裁决：resolveLifeRecordCard —— 用户点卡片「确认 / 否决」，否决时回滚
- *     并给代记角色挂一条一次性反馈（Chat.tsx 调用）。
+ * 角色代记功能已取消：
+ *  1. 注入（读路径）：buildLifeRecordInjection 只注入今日摘要 + 潜意识约束，不再教角色输出 [[LIFE:...]]。
+ *  2. chatParser 遇到残留的 [[LIFE:...]] 只剥掉标签，不再写库或落 life_card。
+ *  3. 旧 life_card 仍由 resolveLifeRecordCard 支持确认 / 否决，保留历史数据可操作。
  */
 
 // ─── 开关 ───
@@ -455,8 +452,7 @@ const MEDICAL_TONE_GUIDE = `**关于健康话题的分寸**：
 
 /**
  * 构建「生活记录」system prompt section。
- * 总开关关闭返回 ''（连指令说明都不给角色看）。
- * 会顺带取走该角色名下的否决反馈（注入一次后清除 pendingFeedback）。
+ * 总开关关闭返回 ''。角色代记已取消，只注入摘要背景，不再附 [[LIFE:...]] 指令说明。
  */
 export const buildLifeRecordInjection = async (
     char: CharacterProfile,
@@ -526,30 +522,6 @@ export const buildLifeRecordInjection = async (
 
     if (moduleActive('period')) {
         s += `${MEDICAL_TONE_GUIDE}\n\n`;
-    }
-
-    // 代记指令说明（按小开关裁剪；关掉的模块连用法都不教）
-    const tools: string[] = [];
-    if (moduleActive('period')) {
-        tools.push(`- TA 明确说生理期来了 → \`[[LIFE:PERIOD_START]]\`；明确说结束了 → \`[[LIFE:PERIOD_END]]\``);
-    }
-    if (moduleActive('exercise')) tools.push(`- TA 明确说做了什么运动 → \`[[LIFE:EXERCISE|运动项目|时长分钟]]\`（项目可以省略，例如 \`[[LIFE:EXERCISE||30]]\` 表示只记 30 分钟；时长尽量写成分钟数）`);
-    if (tools.length > 0 && !forFirePack) {
-        s += `**代记工具**：只有当 ${userName} 在对话中**明确说出**以下事实时，才单独起一行输出对应指令、帮 TA 顺手记一笔（一次一条）：\n${tools.join('\n')}\n`;
-        s += `TA 只是暗示、开玩笑、或在说过去 / 别人的事时，一律不要记录。记录成功后系统会插入一张卡片，TA 可以确认或否决；被否决说明你理解错了。平时不要把这些指令挂在嘴边，也不要替 TA 补记你只是猜测的事。\n`;
-        s += `**一件事只记一次**：上面摘要里已经出现的状态（如「生理期第 N 天」「今日已练」）都说明这件事**已经记过了**——不要再输出指令重复记，也不要因为翻到 TA 之前提过这件事就补记。聊天记录里出现过的 [生活记录：…] 卡片就是你之前记的。只有 TA 明确说**又**发生了新的一次（比如「晚上又跑了一次」），才再记一条。\n`;
-    }
-
-    // 否决反馈（一次性）：上次代记被用户否决 → 告诉角色它弄错了，注入后即清除
-    const pendingFb = forFirePack
-        ? []
-        : records.filter(r => moduleActive(r.module) && r.recordedBy === char.id && r.reviewStatus === 'rejected' && r.pendingFeedback);
-    if (pendingFb.length > 0) {
-        s += `\n**【记录反馈】**你之前帮 ${userName} 记的这些被 TA **否决**了——你理解错了，这些事并没有发生（记录已撤销）：\n`;
-        pendingFb.forEach(r => { s += `- ${summarizeLifeRecord(r.module, r.kind, r.payload)}（${fmtCN(r.date)}）\n`; });
-        s += `修正你的认知，接下来视语境自然地认个错或带过即可，不要长篇道歉。\n`;
-        // 注入即消费：失败也不重试（下轮还会再取到就重复念叨，宁可丢）
-        pendingFb.forEach(r => { DB.saveLifeRecord({ ...r, pendingFeedback: false }).catch(() => {}); });
     }
 
     return s;

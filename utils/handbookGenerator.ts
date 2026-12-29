@@ -10,7 +10,7 @@
  * 2. generateLifestreamPage —— 陪伴页（仅 lifestyle 角色）
  *    单独调一次 LLM 生成"角色今天的小生活"短文，存进当日 handbook entry。
  *    硬性约束：不准 AI 捧场、不准等/想 user 当主语，user 至多一带而过。
- *    mindful 角色不进此管线（ta 们没有"小生活"可写）。
+
  */
 
 import {
@@ -545,8 +545,7 @@ export async function generateLifestreamPage(
 ): Promise<LifestreamGenResult> {
 
     if (fragmentBudget !== undefined && fragmentBudget <= 0) return { page: null, placements: [] };
-    // (取消 lifestyle gate: 只要 user 把 ta 选进来,就让 ta 在这页留一笔。
-    //  scheduleStyle 仍用于决定是否注入 schedule 骨架。)
+    // (取消 lifestyle gate: 只要 user 把 ta 选进来,就让 ta 在这页留一笔。)
     const userName = userProfile.name || 'user';
     const dayOfWeek = ['日', '一', '二', '三', '四', '五', '六'][new Date(date.replace(/-/g, '/')).getDay()];
 

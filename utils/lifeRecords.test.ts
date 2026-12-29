@@ -249,11 +249,12 @@ describe('executeLifeDirectives 代记指令', () => {
         expect(yoga).toHaveLength(1);
     });
 
-    it('注入的代记说明包含「一件事只记一次」防重复明示', async () => {
+    it('角色代记已取消：注入只保留摘要背景，不再附代记指令说明', async () => {
         const char = mkChar();
         const s = await buildLifeRecordInjection(char, '洛洛', { forFirePack: false });
-        expect(s).toContain('一件事只记一次');
-        expect(s).toContain('已经记过了');
+        expect(s).not.toContain('代记工具');
+        expect(s).not.toContain('一件事只记一次');
+        expect(s).not.toContain('LIFE:');
     });
 });
 
