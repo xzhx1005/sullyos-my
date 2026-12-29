@@ -18,7 +18,6 @@
 
 import { DB } from './db';
 import { subscribeSpaceStorageChanges } from './userSpaces';
-import { HOME3D_LOCAL_KEYS } from './home3DBackup';
 import { healAllMemoryPalaceHighWaterMarks } from './memoryPalace/highWaterMark';
 
 /**
@@ -28,7 +27,6 @@ import { healAllMemoryPalaceHighWaterMarks } from './memoryPalace/highWaterMark'
  * exportFullData / importFullData），新增备份键时记得两边同步。
  */
 export const MIRRORED_KEYS: readonly string[] = [
-    ...HOME3D_LOCAL_KEYS,
     'sullyos_feedback_invitation_v1',     // 邀请资格/已显示状态；避免局部清理后重复提醒
     'os_theme',                          // 外观主题（丢了 = 回初始主题）
     'os_api_config',                     // 全局 API（丢了 = 一切生成静默失效）
@@ -40,8 +38,6 @@ export const MIRRORED_KEYS: readonly string[] = [
     'os_remote_vector_config',
     'os_cloud_backup_config',            // 丢了连"从云端恢复"都要重新配
     'os_dream_collection',               // 梦境盲盒收藏册（账号级图鉴，纯积累不可再生）
-    'world_home_api',                    // 家园全局 API 覆盖
-    'world_custom_styles',               // 家园自定义文风收藏
     'study_api_config',
     'study_tutor_presets',
     'check_phone_api',                   // 查手机独立 API
@@ -85,11 +81,9 @@ export const MIRRORED_KEYS: readonly string[] = [
     'sully_music_cfg_v1',
     'sully_music_state_v1',
     'sully_music_local_album_v1',
-    // 彼方/家园定时排程
+    // 彼方定时排程
     'vr_schedules',
     'vr_last_fire_map',
-    'world_home_schedules',
-    'world_home_last_fire_map',
     // 彼方邮局身份与信号坠落处归属
     'vr_po_base',
     'vr_po_device',

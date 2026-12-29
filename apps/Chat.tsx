@@ -175,8 +175,7 @@ function DontRemindAgain({ onChange }: { onChange: (next: boolean) => void }) {
     return <Checkbox checked={checked} label="不再提示" onChange={next => { setChecked(next); onChange(next); }} />;
 }
 
-export interface HomePhoneChatProps {characterId:string;getContext:()=>string;onBack:()=>void}
-const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
+const Chat: React.FC = () => {
     const playChatNotificationSound = useChatNotificationSound();
     const { appearancePresets = [] } = useOS();
     const osAppearanceFonts = useMemo(() => appearancePresets.flatMap(preset => preset.theme.customFont?.startsWith('data:')
@@ -185,8 +184,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const wardrobeCharacter = characters.find(c=>c.id===osActiveCharacterId) || characters[0];
     const [trial,setTrial] = useState<(ChatDecorationTrial & {ownerId:string}) | null>(null);
     // 装扮试用能换一个角色预览聊天；那个角色的窗口被锁着时不给预览，否则锁被绕过、未读也会被清掉。
-    const liveTrial = !homePhone && activeApp===AppID.Chat && trial?.ownerId===wardrobeCharacter?.id && characters.some(c=>c.id===trial?.characterId) && !findAppLock(readAppLocks(),'chat',trial.characterId,Date.now()) ? trial : null;
-    const activeCharacterId=homePhone?.characterId??liveTrial?.characterId??osActiveCharacterId;
+    const liveTrial = activeApp===AppID.Chat && trial?.ownerId===wardrobeCharacter?.id && characters.some(c=>c.id===trial?.characterId) && !findAppLock(readAppLocks(),'chat',trial.characterId,Date.now()) ? trial : null;
+    const activeCharacterId=liveTrial?.characterId??osActiveCharacterId;
     const savedCharacter = characters.find(c=>c.id===activeCharacterId) || characters[0];
     const char = useMemo(()=>liveTrial && savedCharacter ? {...savedCharacter,...liveTrial.patch} : savedCharacter,[savedCharacter,liveTrial]);
     const sendProgress = useSyncExternalStore(subscribeChatSendProgress, () => getChatSendProgress(activeCharacterId), () => null);
@@ -516,7 +515,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const { isTyping, streamingBubbles, streamingThinking, streamingHandoverIds, inboxStatus, recallStatus, searchStatus, diaryStatus, emotionStatus, memoryPalaceStatus, memoryPalaceResult, setMemoryPalaceResult, lastDigestResult, setLastDigestResult, lastTokenUsage, tokenBreakdown, setLastTokenUsage, triggerAI } = useChatAI({
         char,
         worldbookScene: 'chat.private',
-        homePhoneContext:homePhone?.getContext,
         userProfile,
         apiConfig,
         groups,
@@ -1414,12 +1412,12 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     // Resume in the same mounted chat: another page may already have persisted the reply
     // and consumed its inbox event. Read the current records without re-entering the app.
     useEffect(() => {
-        if (!activeCharacterId || (activeApp !== AppID.Chat && !homePhone)) return;
+        if (!activeCharacterId || activeApp !== AppID.Chat) return;
         return subscribePageForeground(() => {
             setInstantChatPending(!!getInstantChatPending(activeCharacterId));
             if (!historyWindowRangeRef.current) void reloadMessages(visibleCountRef.current);
         });
-    }, [activeCharacterId, activeApp, homePhone, reloadMessages]);
+    }, [activeCharacterId, activeApp, reloadMessages]);
 
     useEffect(() => {
         visibleCountRef.current = visibleCount;
@@ -1548,7 +1546,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 // 回合首条即响：距上一条气泡 >3s 视为新回合，立刻响一次；同一轮后续气泡只刷新计时、不再响。
                 const now = Date.now();
                 if (sync.lastAt == null || now - sync.lastAt > SOUND_ROUND_GAP_MS) {
-                    !homePhone && char && playChatNotificationSound('character', char.id);
+                    char && playChatNotificationSound('character', char.id);
                 }
                 sync.lastAt = now;
             }
@@ -2732,7 +2730,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             void handleJumpToMessageInChat(messageId);
             return;
         }
-        if(homePhone){addToast('这条收藏来自另一位角色，可在正式聊天里查看原对话','info');return;}
         pendingFavoriteJumpRef.current = { charId, messageId };
         setActiveCharacterId(charId);
     };
@@ -2905,10 +2902,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             if(!char || owner && owner!==char.id)return;
             void reloadMessages(visibleCount);
         };
-        window.addEventListener('home-secrets-updated',refresh);
         window.addEventListener('friend-feed-history-updated',refresh);
         return()=>{
-            window.removeEventListener('home-secrets-updated',refresh);
             window.removeEventListener('friend-feed-history-updated',refresh);
         };
     },[char?.id,visibleCount,reloadMessages]);
@@ -3606,7 +3601,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const autoReply = useChatAutoReply({
         enabled: inputPreferences.autoReply,
         conversationId: activeCharacterId || null,
-        active: (activeApp === AppID.Chat || !!homePhone) && !!char,
+        active: activeApp === AppID.Chat && !!char,
         blocked: isInputFocused || !!input.trim() || showPanel !== 'none' || modalType !== 'none'
             || selectionMode || isSummarizing || collaborationOpen || memoryRepairOpen || profileOpen || favoritesOpen
             || showActiveMsg2Modal || showAwayMessageModal || showThinkingChainModal
@@ -3617,10 +3612,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     // 角色自定义聊天背景：字段值可能是 blobref 令牌（二进制在 IndexedDB），这里解析成能直接
     // 喂进 CSS url() 的地址；data: / http(s) 之类的非令牌值渲染期原样透传。
     // hook 必须在下面的空态早退之前调用，所以用可选链读 char。
-    const resolvedChatBackground = useBlobRefUrl(homePhone?undefined:char?.chatBackground ?? osTheme.chatBackground);
+    const resolvedChatBackground = useBlobRefUrl(char?.chatBackground ?? osTheme.chatBackground);
     // Empty spaces are valid. Keep every hook above the empty return so adding or
     // deleting the last character does not change React's hook order.
-    const mergedFineTune = useMemo(() => mergeChatFineTune(osTheme, homePhone?undefined:char?.chatFineTune), [osTheme, char?.chatFineTune,!!homePhone]);
+    const mergedFineTune = useMemo(() => mergeChatFineTune(osTheme, char?.chatFineTune), [osTheme, char?.chatFineTune]);
     const chatFineTuneCss = useMemo(() => buildChatFineTuneCss({ ...mergedFineTune, chatShowTimestamp: osTheme.chatShowTimestamp }), [mergedFineTune, osTheme.chatShowTimestamp]);
     // 顶栏颜色的全部来源变了才换新令牌，ChatHeader 借它重新实测状态栏字色
     const headerToneProbeKey = useMemo(() => ({}), [osTheme, char?.chromeCustomCss, activeTheme.customCss, chatFineTuneCss, resolvedChatBackground]);
@@ -3638,7 +3633,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 <div className="text-slate-600 text-sm font-medium">暂时没有可用的角色</div>
                 <div className="text-slate-400 text-xs leading-relaxed">当前用户空间还没有角色，可以前往神经链接创建、导入或继承角色。</div>
                 <button onClick={() => openApp(AppID.Character)} className="mt-2 px-4 py-2 rounded-full bg-slate-800 text-white text-xs">前往神经链接</button>
-                <button onClick={homePhone?.onBack ?? closeApp} className="px-4 py-2 text-slate-500 text-xs">{homePhone ? '返回' : '返回桌面'}</button>
+                <button onClick={closeApp} className="px-4 py-2 text-slate-500 text-xs">返回桌面</button>
             </div>
         );
     }
@@ -3695,13 +3690,13 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     // 动森下强制覆盖角色自定义聊天背景，保证整机一致的彩蛋观感
     // 进入/切换的过场由 CharacterEntryTransition 覆盖层负责，根容器不再自己做淡入。
     const finalRootStyle = acnh ? acnhRootStyle : chatRootStyle;
-    const hasInlineVoice = !homePhone && !inputPreferences.voiceInMenuOnly;
+    const hasInlineVoice = !inputPreferences.voiceInMenuOnly;
     const chatAvatarSizeClass = osTheme.chatAvatarSize === 'small' ? 'w-7 h-7' : osTheme.chatAvatarSize === 'large' ? 'w-12 h-12' : 'w-9 h-9';
     const chatAvatarRadiusClass = osTheme.chatAvatarShape === 'square' ? 'rounded-sm' : osTheme.chatAvatarShape === 'rounded' ? 'rounded-xl' : 'rounded-full';
     const chatPendingAvatarClass = `${chatAvatarSizeClass} ${chatAvatarRadiusClass} object-cover`;
 
     return (
-        <div className={`h-full w-full relative overflow-hidden ${homePhone ? '' : 'text-slate-900'}`}>
+        <div className="h-full w-full relative overflow-hidden text-slate-900">
             <ChatRuntimeStyle />
             <div
                 className={`sully-chat-root ${finalRootClass}`}
@@ -3709,13 +3704,13 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             >
              {/* 通常先应用布局，再叠加白框。手动点选的头像位置和显隐在专用 CSS 层中生效。 */}
              {chatFineTuneCss && <style>{chatFineTuneCss}</style>}
-             {!homePhone && char.chatAppearance?.chatEmojiSize && char.chatFineTune?.enabled !== false && <style>{`.sully-chat-root { --sully-emoji-size: ${{small:96,medium:128,large:160}[osTheme.chatEmojiSize || 'small']}px; }`}</style>}
+             {char.chatAppearance?.chatEmojiSize && char.chatFineTune?.enabled !== false && <style>{`.sully-chat-root { --sully-emoji-size: ${{small:96,medium:128,large:160}[osTheme.chatEmojiSize || 'small']}px; }`}</style>}
              {/* 白框自定义 CSS：全局默认在前、角色专属在后（后者叠加覆盖）。作用于 .sully-chat-* 各零件。
                  守护样式统一放在气泡主题 customCss 之后（见下），保证对所有用户 CSS 都能兜底。 */}
              {/* 心象卡片自定义 CSS（per-character）：作用于 .sully-psyche-* 各零件，编辑入口在个性装扮 / 聊天装扮的心象分栏 */}
-             {!homePhone && resolvePsycheAppearance(osTheme, char).customCss && <style>{resolvePsycheAppearance(osTheme, char).customCss}</style>}
+             {resolvePsycheAppearance(osTheme, char).customCss && <style>{resolvePsycheAppearance(osTheme, char).customCss}</style>}
              {osTheme.chatChromeCustomCss && <BlobRefStyle css={osTheme.chatChromeCustomCss} hasInlineVoice={hasInlineVoice}/>}
-             {!homePhone && char.chromeCustomCss && <BlobRefStyle css={char.chromeCustomCss} hasInlineVoice={hasInlineVoice}/>}
+             {char.chromeCustomCss && <BlobRefStyle css={char.chromeCustomCss} hasInlineVoice={hasInlineVoice}/>}
              {scheduleChangeNotice && (
                <ScheduleChangeNotice
                  key={scheduleChangeNotice.eventId}
@@ -3724,7 +3719,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                />
              )}
              {/* 角色「登场」过场：切换/进入时以 ta 的头像氛围铺底登场，再推进穿过进入聊天。key 切换即重放；同层弹窗必须使用不同前缀，避免残留过场遮罩。 */}
-             {!homePhone && showEntry && char && (
+             {showEntry && char && (
                <CharacterEntryTransition
                  key={`character-entry:${activeCharacterId}`}
                  name={char.name}
@@ -3734,7 +3729,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
              )}
 
              {activeTheme.customCss && <BlobRefStyle css={activeTheme.customCss} hasInlineVoice={hasInlineVoice}/>}
-             {!homePhone && selectedAvatarFrameCss && <BlobRefStyle css={selectedAvatarFrameCss} hasInlineVoice={hasInlineVoice}/>}
+             {selectedAvatarFrameCss && <BlobRefStyle css={selectedAvatarFrameCss} hasInlineVoice={hasInlineVoice}/>}
              {/* 气泡工坊的尾巴频率依赖直接挂在气泡上的稳定类。用户 CSS 即使给
                  ::before/::after 写了 !important，中间气泡仍会按“仅组末/隐藏”设置收起尾巴。 */}
              <style>{`
@@ -3748,7 +3743,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                  pointer-events:none 时，用户会遇到「点输入框没反应、键盘唤不起来」或退不出聊天，
                  且重启、重新导入备份都无解。有了兜底，至少能退出去「外观→聊天界面→还原白框」清掉坏 CSS。
                  不锁位置与配色，正常美化不受影响。 */}
-             {!homePhone && (osTheme.chatChromeCustomCss || char.chromeCustomCss || activeTheme.customCss || (char as any).thinkingChainCustomCss) && (
+             {(osTheme.chatChromeCustomCss || char.chromeCustomCss || activeTheme.customCss || (char as any).thinkingChainCustomCss) && (
                <style>{`
                  .sully-chat-back{visibility:visible!important;opacity:1!important;pointer-events:auto!important;}
                  .sully-chat-inputbar{visibility:visible!important;opacity:1!important;pointer-events:auto!important;}
@@ -3811,11 +3806,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
              )}
 
 
-             {homePhone ? <header className="home-phone-chat-header">
-                 <span className="home-phone-chat-avatar" aria-hidden="true">{char.name.slice(0, 1)}</span>
-                 <div><strong>{chatCharacterDisplayName(char)}</strong><small>{isTyping || instantChatPending ? '正在输入…' : '在家，也想给你发消息'}</small></div>
-                 <button onClick={handleManualTrigger} disabled={isTyping} aria-label="让对方回复">↗</button>
-             </header> : <ChatHeader
+             <ChatHeader
                 selectionMode={selectionMode}
                 selectedCount={selectedMsgIds.size + Array.from(selectedThinkingMsgIds).filter(id => !selectedMsgIds.has(id)).length}
                 onCancelSelection={() => { setSelectionMode(false); setSelectedMsgIds(new Set()); setSelectedThinkingMsgIds(new Set()); }}
@@ -3847,7 +3838,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 hideBuffs={osTheme.chatHideHeaderBuffs}
                 toneProbeKey={headerToneProbeKey}
                 acnh={acnh}
-             />}
+             />
 
             <StreamingVoiceBar state={streamingVoice.state} onStop={stopStreamingVoice} />
             <div ref={scrollRef} {...tailProfileGesture} onScroll={handleChatScroll} onClick={() => setShowPanel('none')} className="sully-chat-messages flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain pt-6 pb-6 no-scrollbar" style={{ backgroundImage: activeTheme.type === 'custom' && activeTheme.user.backgroundImage ? 'none' : undefined }}>
@@ -4090,7 +4081,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     <div className="text-right px-4 text-[10px] text-slate-400"><ChatSendProgress phase={sendProgress.phase} /></div>}
 
                 <ChatInputArea
-                    compactHome={!!homePhone}
                     awayMessageOn={!!char?.awayMessage?.enabled}
                     input={input} setInput={handleInputChange}
                     isTyping={isTyping || instantChatPending} selectionMode={selectionMode}
@@ -4275,7 +4265,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             {confirmDialog}
             {showSelfHarmNotice && <SelfHarmNoticeCard onClose={() => { dismissSelfHarmNotice(); setShowSelfHarmNotice(false); }} />}
             <ChatModals
-                compactHome={!!homePhone}
                 modalType={modalType} setModalType={setModalType}
                 transferAmt={transferAmt} setTransferAmt={setTransferAmt}
                 transferNote={transferNote} setTransferNote={setTransferNote}
@@ -4619,8 +4608,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
             {char && modalType === 'chrome-css' && <ChatAppearanceWardrobe
                 key={`appearance-wardrobe:${wardrobeCharacter?.id || char.id}`}
-                trialActive={!!liveTrial} onTrial={homePhone?undefined:next=>setTrial({...next,ownerId:wardrobeCharacter.id})}
-                character={homePhone?char:wardrobeCharacter} theme={baseOsTheme} onSaveBubble={addCustomTheme} themes={[...Object.values(PRESET_THEMES), ...customThemes]}
+                trialActive={!!liveTrial} onTrial={next=>setTrial({...next,ownerId:wardrobeCharacter.id})}
+                character={wardrobeCharacter} theme={baseOsTheme} onSaveBubble={addCustomTheme} themes={[...Object.values(PRESET_THEMES), ...customThemes]}
                 initialTab={decorationTab} updateCharacter={patch=>updateCharacter(char.id,patch)}
                 updateTheme={updateTheme} onBgUpload={handleBgUpload} backgroundUrl={resolvedChatBackground}
                 onOpenWorkshop={()=>{setModalType('none');openApp(AppID.ThemeMaker);}}
@@ -4647,13 +4636,12 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     canRevise={canReroll && !instantChatPending && !isSummarizing}
                     onPreview={(mode, guidance, signal, targetIds) => previewTurnRevision({
                         char, apiConfig, scene: 'chat.private', userProfile, groups, emojis: aiVisibleEmojis, categories: visibleCategories,
-                        realtimeConfig, homePhoneContext: homePhone?.getContext?.(),
+                        realtimeConfig,
                         translationConfig: { enabled: translationEnabled, sourceLang: translateSourceLang, targetLang: translateTargetLang },
                         htmlMode: { enabled: !!char.htmlModeEnabled, customPrompt: char.htmlModeCustomPrompt },
                         thinkingChain: getThinkingChainSettings(char, userProfile), visionApiConfig: apiConfig.visionApi,
                     }, mode, guidance, signal, targetIds)}
                     onAccept={applyCalibration}
-                    inline={!!homePhone}
                     char={char}
                     user={userProfile}
                     apiConfig={apiConfig}
@@ -4671,7 +4659,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
             {favoritesOpen && (
                 <FavoritesPortal
-                    inline={!!homePhone}
                     onClose={() => setFavoritesOpen(false)}
                     onJumpToMessage={handleOpenFavoriteMessage}
                 />

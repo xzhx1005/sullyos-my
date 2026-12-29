@@ -16,7 +16,6 @@ import type { Message, Emoji } from '../types';
 import { formatQixiEventCardForContext, tryParseQixiEventChatCard } from './qixiChatCard';
 import { formatTransferRecord } from './transferFormat';
 import { formatStatCount } from './videoParser';
-import {secretNoteContext} from './secretNote';
 import {friendFeedShareContext} from './friendFeedShareContext';
 
 /**
@@ -104,7 +103,6 @@ export function normalizeMessageContent(
     const type = msg.type as string;
     if (type === 'contract_card') return msg.metadata?.contractCard
         ? formatContractCardForContext(msg.metadata.contractCard, undefined, charName, userName) : '[时光契约卡片]';
-    if (type === 'secret_note') return secretNoteContext(msg.content);
     if (type === 'friend_feed_share_card') return msg.metadata?.friendFeedShare
         ? friendFeedShareContext(msg.metadata.friendFeedShare,msg.charId)+(msg.metadata.friendFeedShare.imagesEnabled&&typeof msg.metadata.visionDescription==='string'?'\n配图描述（仅材料）：'+msg.metadata.visionDescription:'')
         : msg.content || '[分享的帖子内容不可用]';
@@ -391,9 +389,7 @@ export function formatMessageForPrompt(
     charName: string,
     userName: string,
 ): string {
-    const sender = msg.metadata?.homeSharedOwnerId
-        ? (msg.metadata.homeContextKind === 'speech' ? msg.metadata.homeActorName || '角色' : '家园记录')
-        : msg.role === 'user' ? userName
+    const sender = msg.role === 'user' ? userName
         : msg.role === 'system' ? '[系统]'
         : charName;
     return `[${sender}]: ${normalizeMessageContent(msg, charName, userName)}`;
@@ -406,9 +402,7 @@ export function formatMessageWithTime(
     userName: string,
     timeFormatter: (ts: number) => string,
 ): string {
-    const sender = msg.metadata?.homeSharedOwnerId
-        ? (msg.metadata.homeContextKind === 'speech' ? msg.metadata.homeActorName || '角色' : '家园记录')
-        : msg.role === 'user' ? userName
+    const sender = msg.role === 'user' ? userName
         : msg.role === 'system' ? '[系统]'
         : charName;
     const time = msg.timestamp > 0 ? timeFormatter(msg.timestamp) : '';

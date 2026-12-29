@@ -1,6 +1,5 @@
 import { getMemoryPalaceHighWaterMarkForContext, selectCharacterContextMessages } from './chatContextRange';
 import type { ThinkingChainSettings } from './thinkingChainPrompt';
-import { expandHomeContextHistory } from './homeContextSegments';
 import { protectPendingChatTurn } from './storyTheaterTimeline';
 /**
  * 聊天请求载荷统一构造器
@@ -38,7 +37,7 @@ export { cleanApiMessages, flattenImageContentParts } from './promptMessageClean
 
 export interface BuildChatPayloadInput {
     signal?: AbortSignal;
-    /** 世界书生效场景，必填：私聊、QQ 桥、家园手机等调用方各自声明。 */
+    /** 世界书生效场景，必填：私聊、QQ 桥等调用方各自声明。 */
     scene: WorldbookSceneId;
     /** A preview holds the receipt until its reply is accepted. */
     onRecallReceipt?: (ids: string[]) => void;
@@ -53,8 +52,6 @@ export interface BuildChatPayloadInput {
          * Resolve the planned utterance AFTER recall, BEFORE worldbook scanning/depth placement. */
         prepareMessages?: () => Promise<Array<{role: 'user' | 'assistant'; content: string}>>;
     };
-    /** Present only while ChatApp is embedded in the home phone; never persisted. */
-    homePhoneContext?: string;
     char: CharacterProfile;
     userProfile: UserProfile;
     groups: GroupProfile[];
@@ -63,7 +60,7 @@ export interface BuildChatPayloadInput {
     /** 给 buildMessageHistory 用的完整历史（≤ contextLimit） */
     historyMsgs: Message[];
     /**
-     * 旧入口可提供较短近窗；私聊和 3D 家园始终使用完整可见范围，
+     * 旧入口可提供较短近窗；私聊始终使用完整可见范围，
      * 防止 UI 隐藏的跨应用记录或超过 200 条的原文从召回/世界书扫描中消失。
      */
     recentMsgsHint?: Message[];
@@ -76,7 +73,7 @@ export interface BuildChatPayloadInput {
      * 让角色能回忆起自己跟对面这些人的关系，而不是只按聊天历史召回。
      */
     recallQueryHint?: string;
-    /** Trace 来源及交互召回策略的作用域。私聊与 home_3d 共用策略。 */
+    /** Trace 来源及交互召回策略的作用域。 */
     recallEntryPoint?: RecallEntryPoint;
 
     // 实时世界 / 角色情绪
@@ -94,7 +91,7 @@ export interface BuildChatPayloadInput {
     imageGenConfig?: ImageGenApiConfig;
     /**
      * 把历史里的多模态图片消息（content 数组 + image_url）压平成纯文本占位。
-     * 彼方/小小窝等复用聊天历史、但配了独立 API 的场景必须开：目标模型可能不支持
+     * 彼方等复用聊天历史、但配了独立 API 的场景必须开：目标模型可能不支持
      * 视觉输入（DeepSeek 等对 image_url 直接 400），且这些纯文本情景里 base64 图片
      * 只是把上下文撑爆的噪声（与群聊注入"不要把媒体当文本塞"同一约定）。
      */
@@ -173,7 +170,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         translationConfig, htmlMode, thinkingChain,
     } = input;
     // 角色可见性必须在统一载荷层再次收口。UI 聊天、1.0 本地主动消息、2.0 推送、
-    // 彼方/小小窝等调用方各自维护筛选很容易漏掉一条路径；一旦把全量表情传进来，
+    // 彼方等调用方各自维护筛选很容易漏掉一条路径；一旦把全量表情传进来，
     // 模型既会看到其他角色的专属表情，历史里的同名表情也可能反查到错误 URL。
     // 即使调用方已经过滤过，重复过滤仍是幂等的。
     const { emojis, categories } = ChatPrompts.filterVisibleEmojis(
@@ -200,17 +197,13 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         const uniqueMessages = new Map<number, Message>();
         for (const message of rawRecentMsgsHint) uniqueMessages.set(message.id, message);
         for (const message of selectedHistory) uniqueMessages.set(message.id, message);
-        const visionAppMeta = input.recallEntryPoint === 'home_3d'
-            ? { appId: 'room3d', appName: '3D家园' }
-            : input.recallEntryPoint === 'companion'
-                ? { appId: 'companion', appName: '同行' }
+        const visionAppMeta = input.recallEntryPoint === 'companion'
+            ? { appId: 'companion', appName: '同行' }
             : input.recallEntryPoint === 'collaboration'
                 ? { appId: 'collaboration', appName: '协同工作' }
                 : input.recallEntryPoint === 'vr_world'
                     ? { appId: 'vrworld', appName: '彼方' }
-                    : input.recallEntryPoint === 'world_home'
-                        ? { appId: 'worldhome', appName: '家园' }
-                        : { appId: 'chat', appName: '消息' };
+                    : { appId: 'chat', appName: '消息' };
         const prepared = await prepare('vision',()=>materializeVisionDescriptions(
             [...uniqueMessages.values()],
             input.visionApiConfig,
@@ -221,11 +214,8 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         recentMsgsHint = rawRecentMsgsHint.map(message => preparedById.get(message.id) || message);
     }
 
-    // Range/vision processing must retain database IDs. Only after those steps may
-    // legacy home rows expand into their actual speakers and chronological events.
-    // Recall and live context must see the same timeline as buildMessageHistory.
-    recentMsgsHint = protectPendingChatTurn(expandHomeContextHistory(recentMsgsHint));
-    const chronologicalHistory = protectPendingChatTurn(expandHomeContextHistory(historyMsgsForPrompt));
+    recentMsgsHint = protectPendingChatTurn(recentMsgsHint);
+    const chronologicalHistory = protectPendingChatTurn(historyMsgsForPrompt);
 
     if (isPromptBuildSkipped()) {
         const { apiMessages } = ChatPrompts.buildMessageHistory(
@@ -303,8 +293,8 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
             scene: input.scene,
             timelyByWorker: input.timelyByWorker === true,
             includeUserLocation: isChatConversationEntry(input.recallEntryPoint),
-            // 「对方那边几点」只给隔着手机的私聊；家园手机是同一个家里拿手机聊，跟家园、彼方一样不带。
-            includeUserClock: input.recallEntryPoint === 'chat_app' && !input.homePhoneContext,
+            // 「对方那边几点」只给隔着手机的私聊；彼方等场景不带。
+            includeUserClock: input.recallEntryPoint === 'chat_app',
             returningFromMode: returningFromMode || undefined,
             appRules: input.appPrompt?.rules,
             // 这里只做「配没配」的粗判：真正的可用性判断（预设解析、参考图）在
@@ -352,7 +342,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
     }
 
     // ── 10. recency 钢印归位 + 组装 fullMessages ─────────
-    // 私聊与 3D 家园共用本地语境分析：它告诉主模型“这句话此刻在做什么”，
+    // 私聊本地语境分析：它告诉主模型“这句话此刻在做什么”，
     // 不指定具体记忆答案、不改变角色人格，也不进入其他 App 的专属写作提示。
     if (isChatConversationEntry(input.recallEntryPoint)) {
         volatileTail += renderSmartContextGuidance(recallTrace, false, char.name);
@@ -375,7 +365,6 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
     // 易变状态贴着生成点注入，时间/情绪/日程反而拿到最强 recency 注意力。
     // 注意：即时对话的 worker 端情绪评估把 messages[0] 当 system、messages[1..]
     // 展平为对话历史 —— 易变尾段会以「[系统]: …」行出现在历史末尾，信息不丢。
-    if(input.homePhoneContext) volatileTail += `\n\n${input.homePhoneContext}`;
     let fullMessages: Array<{ role: string; content: any }> = [
         { role: 'system', content: systemPrompt },
         ...messagesWithWorldbookDepth,
@@ -388,40 +377,11 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         fullMessages.push({ role: 'system', content: MCP_TAIL_REMINDER });
     }
 
-    // ChatApp refreshes this same block inside its tool loop. Home has one request,
-    // so take the same task/receipt snapshot here, before the live-state tail.
+    // ChatApp refreshes this same block inside its tool loop.
     let amsg2ExpiredNoticeIds: string[] | undefined;
     let volatileTailIndex = 1 + messagesWithWorldbookDepth.length;
-    if (input.recallEntryPoint === 'home_3d' && char.activeMsg2Config?.enabled) {
-        await prepare('tasks',async()=>{
-        const { isAmsg2GlobalReady } = await import('./amsg2ToolBridge');
-        if (await isAmsg2GlobalReady()) {
-            const { collectAmsg2TaskContext, buildAmsg2TaskContextText, insertAmsg2TaskContextBlock } = await import('./amsg2TaskContext');
-            let text: string;
-            try {
-                const tasks = await collectAmsg2TaskContext(char, userProfile.name);
-                text = tasks.text;
-                amsg2ExpiredNoticeIds = tasks.expiredIds;
-            } catch (error) {
-                console.warn('[Home context] 作废回执读取失败，本轮保留进行中任务', error);
-                const { getPendingTasks } = await import('./amsg2Tasks');
-                const { resolveCharTimeZone } = await import('./timezone');
-                const now = Date.now();
-                text = buildAmsg2TaskContextText(getPendingTasks(char.activeMsg2Config, now), [], now, resolveCharTimeZone(char), undefined, userProfile.name);
-            }
-            fullMessages = insertAmsg2TaskContextBlock(fullMessages, { role: 'system', content: text }, volatileTailIndex);
-            volatileTailIndex++;
-        }
-        });
-    }
     input.signal?.throwIfAborted();
 
-    if (!input.appPrompt || input.recallEntryPoint === 'home_3d') {
-        const {homeVisitPrompt}=await import('./homeVisits');
-        const visits=await homeVisitPrompt(char);
-        if(visits)fullMessages.push({role:'system',content:visits});
-        input.signal?.throwIfAborted();
-    }
     // Dev 开关：多条 system 合并成开头一条，A/B 对照中转适配层对多 system 的计量行为。
     let finalMessages = fullMessages;
     if (isSystemMessageMergeEnabled()) {

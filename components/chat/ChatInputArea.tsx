@@ -23,7 +23,6 @@ const EMOJI_PAGE_SIZE = 40;
 const ACTION_PAGE_SIZE = 8;
 
 interface ChatInputAreaProps {
-    compactHome?: boolean;
     /** 这个角色开着离开后消息：菜单项上亮一个点。 */
     awayMessageOn?: boolean;
 
@@ -95,7 +94,7 @@ interface ChatInputAreaProps {
 }
 
 const ChatInputArea: React.FC<ChatInputAreaProps> = ({
-    input, setInput, isTyping, selectionMode, compactHome=false, awayMessageOn=false,
+    input, setInput, isTyping, selectionMode, awayMessageOn=false,
     showPanel, setShowPanel, onSend, onDeleteSelected, onForwardSelected, onFavoriteSelected, favoriteSelectedCount = 0, selectedCount,
     sendButtonGenerates = false, enterToSend = true, onGenerate, voiceConfig, onToggleVoice, voiceInMenuOnly = false, onSendVoice,
     autoReplyEnabled = false, autoReplySeconds = null, onCancelAutoReply, onInputFocusChange,
@@ -629,8 +628,8 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
           <span className={`w-14 h-14 rounded-2xl grid place-items-center shadow-sm border ${acnh ? 'bg-white/70 border-[#e6dab4]' : isDiscordStyle ? 'bg-slate-800 border-slate-600' : 'bg-slate-50 border-slate-200'}`}><BookOpenText className="w-6 h-6" weight="bold" /></span>
           <span className="text-xs font-bold">聊天记录管理</span>
         </button>
-    ].filter(tile=>!compactHome||['transfer','image','reroll','memory-link','favorites'].includes(String(tile.key)));
-    if (onToggleVoice && !compactHome) {
+    ];
+    if (onToggleVoice) {
         actionTiles.push(
             <button key="send-voice" type="button" aria-haspopup="dialog" onClick={() => {
                 // The menu tile unmounts when the dialog opens. Restore focus to the persistent plus button on close.
@@ -745,11 +744,11 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                             placeholder={IS_IOS_PACKAGE ? '回复由 AI 生成' : '发消息'}
                             style={{ height: 'auto' }}
                         />
-                        {!compactHome && onToggleVoice && !voiceInMenuOnly && <button type="button" aria-label="语音输入" aria-haspopup="dialog" aria-expanded={showPanel === 'voice'} onClick={onToggleVoice}
+                        {onToggleVoice && !voiceInMenuOnly && <button type="button" aria-label="语音输入" aria-haspopup="dialog" aria-expanded={showPanel === 'voice'} onClick={onToggleVoice}
                             className={`sully-chat-voice-button shrink-0 grid place-items-center w-9 h-9 rounded-full ${showPanel === 'voice' ? 'text-primary' : isPixelStyle ? 'text-[#8f674a]' : 'text-slate-400 hover:text-primary'}`}>
                             <Microphone aria-hidden size={22} weight="regular" />
                         </button>}
-                        <button hidden={compactHome} aria-label="表情包面板" onClick={() => setShowPanel(showPanel === 'emojis' ? 'none' : 'emojis')} className={`sully-chat-emoji-button p-2 shrink-0 ${isDiscordStyle ? 'text-slate-400 hover:text-sky-300' : isPixelStyle ? 'text-[#8f674a] hover:text-[#a16207]' : 'text-slate-400 hover:text-primary'}`}>
+                        <button aria-label="表情包面板" onClick={() => setShowPanel(showPanel === 'emojis' ? 'none' : 'emojis')} className={`sully-chat-emoji-button p-2 shrink-0 ${isDiscordStyle ? 'text-slate-400 hover:text-sky-300' : isPixelStyle ? 'text-[#8f674a] hover:text-[#a16207]' : 'text-slate-400 hover:text-primary'}`}>
                             <Smiley className="w-6 h-6" weight="regular" />
                         </button>
                     </div>

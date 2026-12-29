@@ -51,8 +51,6 @@ export class ReplyRun {
     private stoppedDisplay?: Display;
     private settling?: Promise<void>;
     private completed = false;
-    private resolveSecretSources!: (ids: number[]) => void;
-    readonly secretSourceIds = new Promise<number[]>(resolve => {this.resolveSecretSources = resolve;});
     markCompleted(): void {this.completed = true;}
     private readonly localTurnId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
     constructor(readonly charId: string, readonly uuid?: string) {}
@@ -112,7 +110,6 @@ export class ReplyRun {
                 }
             }
         })().finally(() => {
-            this.resolveSecretSources(this.completed && !this.signal.aborted ? [...this.savedIds] : []);
             runs.delete(this);
         });
         return this.settling;

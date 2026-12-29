@@ -9,7 +9,6 @@ import { resolveScheduleCardPalette, type ScheduleCardPalette } from '../../util
 import ScheduleAppearanceButton, { ScheduleCustomCssStyle } from './ScheduleAppearanceButton';
 import TokenImg from '../os/TokenImg';
 import ScheduleTheaterButton from './ScheduleTheaterButton';
-import {homePositionLabel} from '../../utils/homeSchedule';
 
 import { putImageBlob } from '../../utils/blobRef';
 import { useConfirmDialog } from '../../hooks/useConfirmDialog';
@@ -70,7 +69,6 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
     const [editActivity, setEditActivity] = useState('');
     const [editDesc, setEditDesc] = useState('');
     const [editEmoji, setEditEmoji] = useState('');
-    const [editHomePosition, setEditHomePosition] = useState<string | null>(null);
     const coverInputRef = useRef<HTMLInputElement>(null);
     const [coverUploadError, setCoverUploadError] = useState('');
 
@@ -114,7 +112,6 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
         setEditTime(slot.startTime);
         setEditActivity(slot.activity);
         setEditDesc(slot.description || '');
-        setEditHomePosition(null);
         setEditEmoji(slot.emoji || '');
     };
 
@@ -125,10 +122,6 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
                 activity: editActivity,
                 description: editDesc || undefined,
                 emoji: editEmoji || undefined,
-                ...(editHomePosition !== null && {
-                    homePosition: editHomePosition === '__away' ? {kind: 'away'} : character?.home3D?.rooms.some(room => room.id === editHomePosition) ? {kind: 'home', roomId: editHomePosition} : undefined,
-                    location: editHomePosition === '__away' ? '外出' : character?.home3D?.rooms.find(room => room.id === editHomePosition)?.name,
-                }),
             });
         }
         setEditingIdx(null);
@@ -336,7 +329,6 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
                                             style={{ background: cardBg, color: palette.text, borderColor: palette.line }}
                                             className="w-full rounded-lg px-2 py-1 text-xs border focus:outline-none opacity-80 placeholder:text-current placeholder:opacity-45"
                                         />
-                                        {!!character?.home3D?.rooms.length && <select aria-label="日程所在房间" value={editHomePosition ?? (slot.homePosition?.kind === 'away' ? '__away' : slot.homePosition?.roomId || '')} onChange={event => setEditHomePosition(event.target.value)} style={{ background: cardBg, color: palette.text, borderColor: palette.line, colorScheme: isDarkScheduleSurface ? 'dark' : 'light' }} className={`w-full rounded-lg border px-2 py-2 text-xs mt-2 focus:outline-none ${isDarkScheduleSurface ? '[&_option]:bg-[#161428] [&_option]:text-white' : '[&_option]:bg-white [&_option]:text-slate-800'}`}><option value="">位置待补全</option><option value="__away">外出</option>{character.home3D.rooms.map(room => <option key={room.id} value={room.id}>{room.name}</option>)}</select>}
                                         <div className="flex gap-2 mt-2">
                                             <button onClick={saveEdit} style={{ background: cardBg, color: palette.text, borderColor: palette.line }} className="text-[10px] font-bold px-3 py-1 rounded-lg border hover:opacity-90 transition-opacity">保存</button>
                                             <button onClick={() => setEditingIdx(null)} style={{ background: cardBg, color: palette.text, borderColor: palette.line }} className="text-[10px] font-bold px-3 py-1 rounded-lg border opacity-75 hover:opacity-100 transition-opacity">取消</button>
@@ -408,7 +400,6 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
                                             <span className="sully-schedule-activity text-sm font-bold">{slot.activity}</span>
                                         </div>
                                         {slot.contractSourceId && <p className="text-[11px] opacity-70 mt-1">固定约定 · 在时光契约中编辑</p>}
-                                        {slot.homePosition && <p className="text-[11px] opacity-60 mt-1">{homePositionLabel(slot, character)}</p>}
                                         {slot.description && (
                                             <p className="sully-schedule-description text-[11px] opacity-50 mt-0.5 leading-tight">{slot.description}</p>
                                         )}

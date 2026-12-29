@@ -1178,14 +1178,6 @@ export const identifyNetworkRequestSource = (input: IdentifyNetworkRequestInput)
 
     // 14. 本机同源静态资源 vs 外链音频/图片资源
     if (isSameOrigin) {
-        if (pathname.includes('/room3d/')) {
-            return {
-                source: '本机资源 · 3D 家园模型/动作素材',
-                category: 'local-asset',
-                via: 'same-origin',
-                operation: `${method} ${pathname}`,
-            };
-        }
         if (pathname.includes('/live2d/') || /\.(?:moc3|model3\.json|physics3\.json)$/i.test(pathname)) {
             return {
                 source: '本机资源 · Live2D 模型资源',

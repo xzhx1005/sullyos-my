@@ -43,7 +43,7 @@
 | B1 🔴 | `utils/` 顶层平铺 235 个文件，业务核心被错放 | 148 实现（49,074 行）+ 87 测试交错平铺；`db.ts`、`realtimeContext.ts` 2232 行、`applyAssistantPostProcessing.ts` 1887 行（聊天主链路）、`lifeSimEngine.ts` 1486 行（整个游戏引擎）等 32 个 500+ 行文件都不是"工具"。分目录标准倒挂：47 文件的 `memoryPalace/` 与 1 文件的 `like520/` 并存，而更大的音乐/TTS 集群（21 文件 4,899 行）、lifeSim（10 文件 4,147 行）、push（13 文件）、MCP（14 文件）仍平铺 |
 | B2 🟡 | 无 src/：43 个根条目源码与杂物混排 | 前端源码、5 套后端目录、研究笔记 notes/、Windows .bat、6.2MB 零引用的 pics/、被遗弃的 更新日志/ 同层；单一 tsconfig `include: **/*.ts` 把浏览器/Node/Cloudflare/Deno 代码用同一套 DOM lib 一锅端 |
 | B3 🟡 | apps/ 与 components/ 边界靠惯例 | 「聊天」一个功能横跨 `apps/Chat.tsx` + `components/chat/`(18 文件) + `components/luckin/` + `components/mcd/` + `utils/chat*`(16 文件)；components/ 的 15 个子目录多数是单一 app 的私有件；39 个平铺 app 里 27 个叫 `*App.tsx`、12 个不是；`apps/theater/` 是 VRWorld 的面板而独立 app 却叫 `DreamTheater.tsx` |
-| B4 🟡 | 命名双轨制造成同名混淆 | 4 个 `prompts.ts`（groupChat/vrWorld/worldHome/like520）与 5 个顶层 `*Prompts.ts` 并存；2 个 `db.ts`、2 个 `format.ts`；`context.ts`（ContextBuilder）与 `realtimeContext.ts`（天气感知）毫无关系却近名 |
+| B4 🟡 | 命名双轨制造成同名混淆 | 3 个 `prompts.ts`（groupChat/vrWorld/like520）与 5 个顶层 `*Prompts.ts` 并存；2 个 `db.ts`、2 个 `format.ts`；`context.ts`（ContextBuilder）与 `realtimeContext.ts`（天气感知）毫无关系却近名 |
 | B5 🟡 | 零路径别名 | tsconfig 无 paths、vite/vitest 无 alias；`../../` 导入 313 条。目前没有 `../../../` 只是因为目录全摊平——布局因此被钉死，一动就断几百处 |
 | B6 🟢 | 死代码与死资产 | `utils/toolbox.ts`、`brainAgent.ts`、`archiveTemplate.ts` 全仓零引用（444 行）；`PhoneShell.tsx` 152-257 行整块注释的旧版 AppErrorBoundary；`pics/` 6.2MB、`assets/icon.png` 2.4MB 零引用；`更新日志/` 已被遗弃（真身是被 FAQApp 引用的 `public/changelogs/`，且两处 2026-5 已漂移） |
 

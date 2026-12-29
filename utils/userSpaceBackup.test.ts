@@ -791,7 +791,7 @@ it('media restoration preserves text and metadata on camera messages', async () 
     const token = await putSharedImage(new Blob(['photo'], { type: 'image/png' }));
     await commitSpaceRows(db, {
         messages: [{ id: 1, charId: 'c', role: 'user', type: 'text', content: 'private text', metadata: { cameraSnapshotRef: token, memo: 'private memo' } }],
-        characters: [{ id: 'c', name: 'C', memories: [], home3D: { version: 1, rooms: [{ id: 'r' }], records: [{ text: 'old home text' }] } }],
+        characters: [{ id: 'c', name: 'C', memories: [] }],
         anniversaries: [{id:'a',title:'old',coverImage:token},{id:'deleted',title:'removed',coverImage:token}],
         daily_schedule: [{ id: 'schedule', charId: 'c', coverImage: token, slots: ['old plan'] }],
     });
@@ -803,10 +803,9 @@ it('media restoration preserves text and metadata on camera messages', async () 
         {id:'a',coverImage:token},{id:'deleted',coverImage:token}
     ]);
     expect(page).not.toContain('private text'); expect(page).not.toContain('private memo');
-    await commitSpaceRows(db, { characters: [{ id: 'c', name: 'C', memories: [], home3D: { version: 1, rooms: [], records: [{ text: 'new home text' }] } }], daily_schedule: [{ id: 'schedule', charId: 'c', slots: ['new plan'] }] });
+    await commitSpaceRows(db, { characters: [{ id: 'c', name: 'C', memories: [] }], daily_schedule: [{ id: 'schedule', charId: 'c', slots: ['new plan'] }] });
     await importUserSpaces(zip);
     expect((await readSpaceStore(db, 'messages'))[0]).toMatchObject({ content: 'private text', metadata: { memo: 'private memo', cameraSnapshotRef: token } });
-    expect((await DB.getCharacter('c'))?.home3D).toMatchObject({ rooms: [{ id: 'r' }], records: [{ text: 'new home text' }] });
     expect(await readSpaceStore(db,'anniversaries')).toEqual([{id:'a',title:'new',coverImage:token}]);
     expect((await readSpaceStore(db, 'daily_schedule'))[0]).toMatchObject({ coverImage: token, slots: ['new plan'] });
 });

@@ -80,7 +80,6 @@ import { applyAppLockDirectives } from './appLockActions';
 import { trackAppLockResults } from './appLockAnalytics';
 import { extractAppLockDirectives, formatAppLockTag, type AppLockKind } from './appLockParse';
 import {consumeFriendFeedMainReply} from './friendFeedMain';
-import {consumeHomeVisitReply} from './homeVisitReply';
 import { buildDuplicateToolMessage, buildToolResultMessage, neverRan, toolCallFingerprint, type ToolCallRecord } from './agenticToolFeedback';
 import { TOOL_ROUND_PLACEHOLDER } from './amsg2ToolLoop';
 // 标签识别、轮数上限、去重阈值和收尾提示直接用云端工具循环那几份（都是不带浏览器依赖的叶子），
@@ -288,7 +287,6 @@ async function xhsReplyComment(conf: { mcpUrl: string }, feedId: string, xsecTok
  */
 export type PostProcessDirective =
     | { type: 'friend_feed_reply'; action: unknown }
-    | { type: 'home_visit_reply'; action: unknown }
     | { type: 'poke' }
     // 云端即时对话发的图：worker 只带回画面描述，客户端用本机生图配置现画
     // （参考图也只读本机，不出设备）。描述已在 worker 侧截到 200 字。
@@ -336,7 +334,6 @@ function reconstructDirectiveTags(directives: PostProcessDirective[] | undefined
     for (const d of directives) {
         switch (d.type) {
             case 'friend_feed_reply':
-            case 'home_visit_reply':
                 // Consumed through the structured side-action path, never reconstructed into a bubble.
                 break;
             case 'poke':
@@ -822,8 +819,6 @@ export async function applyAssistantPostProcessing(
         return parsed.text;
     }
     rawAiContent = detachContracts(replayedTagPrefix + splitInlineThinking(rawAiContent).content);
-    rawAiContent = await replyStep(() => consumeHomeVisitReply(char.id, rawAiContent,
-        (directives || []).flatMap(d=>d.type==='home_visit_reply'?[d.action]:[])));
     rawAiContent = await replyStep(() => consumeFriendFeedMainReply(char.id, rawAiContent,
         (directives || []).flatMap(d => d.type === 'friend_feed_reply' ? [d.action] : [])));
     let aiContent = rawAiContent;
@@ -2046,7 +2041,7 @@ export async function applyAssistantPostProcessing(
         }
         updateTokenUsage(roundData, historyMsgCount, calls.map(c => c.function.name).join('+'));
         const roundContent = roundData.choices?.[0]?.message?.content || '';
-        aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, await consumeFriendFeedMainReply(char.id, detachContracts(roundContent)))));
+        aiContent = normalizeAiContent(await replyStep(async () => consumeFriendFeedMainReply(char.id, detachContracts(roundContent))));
         // 首轮在 Step 1 剥过的，后面几轮同样要剥；历史里的占位符偶尔会被模型照抄进正文。
         aiContent = stripDisabledMonthlyRecall(aiContent, char).split(TOOL_ROUND_PLACEHOLDER).join('').trim();
         if (diaryCarry) {

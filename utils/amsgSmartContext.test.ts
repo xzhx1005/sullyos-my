@@ -212,7 +212,7 @@ describe('主动消息智能语境与普通消息、即时对话的一致性', (
     it('主动消息开放增强，不扩大其他生成入口范围', async () => {
         const { char, input } = await fixture(false);
         const proactive = await injectMemoryPalace({ ...char }, input.historyMsgs, undefined, user.name, { entryPoint: 'proactive_chat' });
-        const other = await injectMemoryPalace({ ...char }, input.historyMsgs, undefined, user.name, { entryPoint: 'world_home' });
+        const other = await injectMemoryPalace({ ...char }, input.historyMsgs, undefined, user.name, { entryPoint: 'vr_world' });
         expect(proactive.explicitEntityRecall?.status).toBe('signaled');
         expect(proactive.interactionAdaptation?.status).toBe('observed');
         expect(proactive.deepEngagement?.status).toBe('observed');

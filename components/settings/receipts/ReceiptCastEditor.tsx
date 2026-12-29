@@ -12,16 +12,14 @@ interface Person { id: string; name: string; avatar?: string; looks: Look[]; isU
 function shelf(owners: FigureOwners): Person[] {
     const { userProfile: user, characters = [] } = owners;
     const look = (label: string, src?: string, state?: unknown): Look[] => src ? [{ label, src, state }] : [];
-    const home = (owner?: UserProfile | CharacterProfile) => look('家园形象', owner?.chibiStudio?.home3D?.img, owner?.chibiStudio?.home3D?.state);
     return [
         { id:'user', name:user?.name || '我', avatar:user?.avatar, isUser:true, looks:[
-            ...look('我的手办', user?.vrState?.chibi?.img, user?.vrState?.chibi?.state), ...home(user)] },
+            ...look('我的手办', user?.vrState?.chibi?.img, user?.vrState?.chibi?.state)] },
         ...characters.map(char => {
             const studio = char.chibiStudio;
             const record = char.specialMomentRecords?.like520_2026?.customData?.charChibi;
             return { id:'char-'+char.id, name:char.name, avatar:char.avatar, looks:[
-                ...look('特别时光', record?.dataUrl || studio?.like520?.img, record?.state ?? studio?.like520?.state),
-                ...home(char)] };
+                ...look('特别时光', record?.dataUrl || studio?.like520?.img, record?.state ?? studio?.like520?.state)] };
         }),
     ];
 }

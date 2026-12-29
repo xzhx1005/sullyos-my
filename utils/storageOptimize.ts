@@ -66,11 +66,11 @@
 //     从而整轮不敢删（新写入的快照已经直接写占位符，见 utils/applyAssistantPostProcessing.ts）
 //   emojis url                       ← Chat 表情导入（http 外链不是本机资源，不转）
 //   user_profile avatar / perCharAvatars ← 个人档案的头像上传 / 分角色聊天头像
-//   user_profile vrState.chibi.img   ← 手办柜 / 彼方（ChibiStudio、VRWorldApp）
+//   user_profile vrState.chibi.img   ← Q 版形象 / 彼方（ChibiStudio、VRWorldApp）
 //   characters sprites / dateSkinSets[].sprites ← 见面场景布置的立绘上传（DateSettings）
 //   characters chatBackground        ← 聊天页的背景图上传（Chat）
 //   characters dateBackground        ← 见面场景布置的背景图上传（DateSettings）
-//   characters vrState.chibi.img     ← 手办柜 / 彼方
+//   characters vrState.chibi.img     ← Q 版形象 / 彼方
 //   characters phoneState.contacts[].avatar ← 查手机通讯录（值是角色头像的副本）
 //   characters specialMomentRecords.*.image ← 活动留存的大图（白色情人节明信片、520 定妆照）
 //   characters specialMomentRecords.*.customData.chatCard.charAvatar ← 活动留存的聊天卡片
@@ -86,7 +86,7 @@
 //   · 手账自己的配图，以及帖子自己的配图 social_posts.images[]——读端还不认令牌，转了就破图
 //     （帖子配图还被当成「可能是 emoji 字符串」直接渲染成文本，见 MessageItem 的 social_card）；
 //   · chibiStudio.like520.img 与 specialMomentRecords.*.customData.charChibi / userChibi——
-//     刻意保持 dataURL（见 docs/chibi-studio.md）：520 活动那边全是裸 <img> + canvas 合成，
+//     刻意保持 dataURL：520 活动那边全是裸 <img> + canvas 合成，
 //     令牌过不去。所以 specialMomentRecords 只能走 chatCard.charAvatar 那一条精确路径，
 //     绝不能整体深度遍历；
 //   · life_sim 的 actionLog[].attachments[].imageUrl——裸 <img> 渲染，同理只能字段定向；
@@ -354,7 +354,7 @@ export async function optimizeResourceStorage(
             convertWith(value, async blob => ({ token: await putImageBlob(blob), reused: false }));
 
         /** 一袋立绘（情绪键 → 图）整袋转成令牌，返回有没有动过。
-         *  袋子里除了见面情绪立绘还混着小小窝的 chibi，两者都在令牌链路上，一起转。 */
+         *  袋子里除了见面情绪立绘还混着 Q 版 chibi，两者都在令牌链路上，一起转。 */
         const migrateSpriteMap = async (sprites: unknown): Promise<boolean> => {
             if (!sprites || typeof sprites !== 'object') return false;
             let touched = false;
@@ -575,7 +575,7 @@ export async function optimizeResourceStorage(
                 const token = await convert((c as any)[key]);
                 if (token) { (c as any)[key] = token; changed = true; }
             }
-            // 彼方 / 小小窝的 Q 版形象。写端存的是裸 dataURL（ChibiStudio、VRWorldApp），
+            // 彼方 / 520 的 Q 版形象。写端存的是裸 dataURL（ChibiStudio、VRWorldApp），
             // 所以这一面确实有存量——别被「chibi 都是令牌原生」的印象骗了。
             const vrChibi = (c as any).vrState?.chibi;
             if (vrChibi) {

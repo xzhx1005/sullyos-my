@@ -50,7 +50,6 @@ beforeEach(() => {
     role: i % 2 ? 'assistant' : 'user', type: 'text', timestamp: NOW - 6 * 60 * 60_000 + i * 1000,
     content: `HISTORY_${i + 1}_END`,
   }));
-  vi.spyOn(DB, 'ensureHomeContextMessages').mockResolvedValue(undefined);
   vi.spyOn(DB, 'getRecentMessagesByCharId').mockImplementation(async (_id, limit) => rows.slice(-limit));
   vi.spyOn(DB, 'getMessagesFromId').mockImplementation(async (_id, fromId) => ({ messages: rows.filter(row => row.id >= fromId), totalCount: rows.length }));
   vi.spyOn(DB, 'getEmojis').mockResolvedValue([]);

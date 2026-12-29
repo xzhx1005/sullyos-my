@@ -51,7 +51,6 @@ export interface MusicActionSong {
 
 export type Directive =
   | { type: 'friend_feed_reply'; action: unknown }
-  | { type: 'home_visit_reply'; action: unknown }
   | { type: 'poke' }
   | { type: 'transfer'; amount: number }
   // 聊天发图 [[GEN_IMAGE: 画面描述]] / [[GEN_IMAGE_WITH_USER: 画面描述]]（即时对话专用）。
@@ -360,8 +359,7 @@ import { extractContractDirectives } from '../../../utils/contractDirective';
 export function classifyLLMOutput(text: string): ClassificationResult {
   const contracts = extractContractDirectives(text);
   const social = extractFriendFeedReplyTags(contracts.text);
-  const visits = extractFriendFeedReplyTags(social.text,'HOME_VISIT_REPLY');
-  text = visits.text; // JSON action bodies are data, never tool instructions.
+  text = social.text; // JSON action bodies are data, never tool instructions.
   // 1. 先扫数据标签. 任意一个命中就走 tool-request, 同一轮多个 SEARCH/RECALL 也一次性收集.
   const toolCalls: ToolCall[] = [];
   for (const spec of DATA_TAGS) {
@@ -387,8 +385,6 @@ export function classifyLLMOutput(text: string): ClassificationResult {
     if (contracts.actions.length) prefix += '\n' + contracts.actions.map(action => action.tag).join('\n');
     if (social.actions.length) prefix += '\n' + social.actions.map(action =>
       '[[FRIEND_FEED_REPLY:' + JSON.stringify(action) + ']]').join('\n');
-    if (visits.actions.length) prefix += '\n' + visits.actions.map(action =>
-      '[[HOME_VISIT_REPLY:' + JSON.stringify(action) + ']]').join('\n');
     const sanitizedPrefix = sanitizeForNotification(prefix);
     return { kind: 'tool-request', prefix, sanitizedPrefix, toolCalls };
   }
@@ -396,7 +392,6 @@ export function classifyLLMOutput(text: string): ClassificationResult {
   // 2. 没数据标签 → 扫副作用标签, 凑成 directives.
   const directives: Directive[] = social.actions.map(action => ({type: 'friend_feed_reply', action}));
   directives.push(...contracts.actions.map(action=>({type:'contract' as const, fields:action.fields})));
-  directives.push(...visits.actions.map(action=>({type:'home_visit_reply' as const,action})));
 
   // 2.0 转账先走 utils/transferFormat —— 跟客户端 chatParser 共用同一份解析, 规范标签
   // (`[[ACTION:TRANSFER:520元]]` 这类金额写法一并容错) 和模仿历史日志的口语形态
@@ -406,7 +401,7 @@ export function classifyLLMOutput(text: string): ClassificationResult {
   // "banner 文本为空" 的整块丢掉 (index.ts 拿 segments 发 push), 独占一行的转账日志
   // 到不了客户端。directives 挂在最后一条 push 上, 没有 segment 时还会单发一条
   // directive-only push, 是这类纯副作用唯一可靠的通道。
-  const { text: textAfterTransfers, events: transferEvents } = extractTransferCommands(visits.text);
+  const { text: textAfterTransfers, events: transferEvents } = extractTransferCommands(social.text);
   for (const ev of transferEvents) {
     if (ev.kind === 'send') {
       const amount = parseTransferAmount(ev.amount);

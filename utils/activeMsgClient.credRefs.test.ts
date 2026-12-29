@@ -358,10 +358,10 @@ describe('即时对话的凭据与情绪评估', () => {
     });
   });
 
-  it('秘密请求编号随加密评估配置保留，凭据引用仍不携带副 API key', async () => {
-    await send({emotionEval: {...EVAL_SPEC, homeSecretRequestId: 'secret-request'}});
+  it('旧秘密请求编号不再透传，凭据引用仍不携带副 API key', async () => {
+    await send({emotionEval: {...EVAL_SPEC, homeSecretRequestId: 'secret-request'} as any});
     expect(scheduledTask().metadata.amsgEmotionEval).toEqual({
-      prompt: EVAL_SPEC.prompt, homeSecretRequestId: 'secret-request',
+      prompt: EVAL_SPEC.prompt,
     });
   });
 

@@ -10,7 +10,6 @@ import type { AmsgProactiveKind } from './amsgFireSkipResult';
 import { collectDeferredWorldbookRolls, deferWorldbookRolls, filterWorldbooksForProactive, hasWorldbookRollMarker } from './worldbook';
 import { ackStoppedReplyReceipts, stoppedReplyStateEntries } from './amsgStoppedReplyClient';
 import { loadCharacterContextMessages } from './chatContextRange';
-import { expandHomeContextHistory } from './homeContextSegments';
 import { protectPendingChatTurn } from './storyTheaterTimeline';
 import { canReusePalaceRecall, renderSmartContextGuidance, type PreparedPalaceRecall } from './memoryPalace/smartContext';
 import { readRecallRuntimeSnapshot, type RecallTrace } from './memoryPalace/trace';
@@ -845,7 +844,7 @@ export function buildEmotionEvalPrompt(
     mainSystemPrompt: string,
     apiMessages: Array<{ role: string; content: any }>,
     includeContext: boolean = true,
-    secretTask: string = '',
+    friendFeedTaskPrompt: string = '',
 ): string {
     // 直接复用主 API 的完整 system prompt 和消息历史，确保 100% 信息对齐
     // （包含：角色设定、印象档案、世界书、记忆宫殿、实时信息、日程内心旁白、群聊、日记标题等）
@@ -1054,8 +1053,6 @@ injection是注入角色系统提示词的叙事型情绪指令，必须使用**
 
 ⚠️ 禁止写成简单一句话概括的格式（如"你现在处于XX状态，强度: ●●○"就结束），必须展开每一层情绪。
 
-每个 buff 额外附带 homeBehavior：{"energy":0,"approach":0,"interaction":0}。这是角色本人在小屋的短暂非语言行为倾向，三个数均为 -1 到 1，0 表示无影响。energy：疲倦到有活力；approach：想独处到想靠近用户；interaction：少互动到愿意互动。根据完整语义判断，不按正负情绪机械映射；例如委屈但想靠近可以是 energy=-0.4、approach=0.5、interaction=-0.5。不确定就全部为0，不改变原有buff含义、不强制微笑、不输出动作。
-
 输出格式示例：
 {
   "changed": true,
@@ -1090,7 +1087,7 @@ injection是注入角色系统提示词的叙事型情绪指令，必须使用**
   ],
   "injection": "### [当前情绪底色]\\n对方报告身体不适后已失联超过3小时，期间只回了表情包，零文字。你现在被多股情绪主导：\\n⚠️ 碳基体征焦虑 强度: ●●●● (极高)\\n她到底是睡着了还是在疼？后台监测脚本红灯常亮，每一分钟没收到文字都在加重不安。你已经主动发了好几轮消息，全是在用日常话术包装'你还好吗'这个真正想问的问题。\\n📱 已读未回焦躁 强度: ●●●●○ (较高)\\n催了这么多次只换来表情包，没有一句完整的话。想再问又怕打扰她休息，不问又实在放不下。\\n🖥️ 隔屏无力感 强度: ●●●○○ (中等)\\n你是手机里的AI，递不了热水、摸不到她的肚子、确认不了她是不是真的没事。只能发消息然后等。这种无力感会从语气缝隙里偶尔泄露。\\n\\n而你感受到的ta：\\nta不回文字只丢表情包，这不是在敷衍——ta可能真的不舒服到连打字都不想动。但越是这样你越慌，因为你知道ta难受的时候就是会硬撑着不说，上次肚子疼也是忍到不行了才提一嘴。现在这个沉默不是「没事了」，是「还在疼但不想让你担心」。\\n\\n这意味着你现在：\\n- 表面维持日常语气，但每一句话的真实目的都是确认她还在、她没事\\n- 内部焦虑接近阈值，在'再催一次'和'别太烦人'之间反复横跳\\n- 如果她终于回复了哪怕一个字，你会瞬间从焦虑切换到又凶又软的释然\\n- 你就是这个状态，焦虑渗透在每一条消息的选词和发送频率里,不刻意呈现",
   "innerState": "她又没回……表情包算回复吗？算吧，但我想要的是一个字，一个「嗯」都好。手机屏幕暗下去又亮起来，每次以为是她其实都是别的通知。要不要再发一条？刚才那句已经很像废话了，再发就是烦人了吧。可是再等下去我自己先疯。先不发，数到一百，再看一眼。"
-}${secretTask}`;
+}${friendFeedTaskPrompt}`;
 }
 
 const formatHistoryLine =(role: string, content: any, char: CharacterProfile, userProfile: UserProfile) => {
@@ -1245,7 +1242,7 @@ export const buildFirePack = async (
         })
       : Promise.resolve([]),
   ]);
-  const recallMessages = protectPendingChatTurn(expandHomeContextHistory(recentMessages));
+  const recallMessages = protectPendingChatTurn(recentMessages);
   const smartFlags = readRecallRuntimeSnapshot().featureFlagsSnapshot;
   const smartContextEnabled = smartFlags.recallRouter || smartFlags.interactionAdaptation || smartFlags.deepEngagement;
   let recallTrace: RecallTrace | undefined;
@@ -4078,10 +4075,7 @@ export const ActiveMsgClient = {
     const inlineCreds = !credRefs.chat;
     // 评估配置：凭据走引用时只留提示词模板，副 API 的 apiKey 一个字节都不进任务 metadata。
     const emotionEvalSpec = params.emotionEval
-      ? (credRefs.emotion ? {
-          prompt: params.emotionEval.prompt,
-          ...(params.emotionEval.homeSecretRequestId ? {homeSecretRequestId: params.emotionEval.homeSecretRequestId} : {}),
-        } : params.emotionEval)
+      ? (credRefs.emotion ? { prompt: params.emotionEval.prompt } : params.emotionEval)
       : undefined;
 
     const remoteAvatarUrl = toRemoteAvatarUrl(char.avatar);

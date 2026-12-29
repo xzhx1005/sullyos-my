@@ -3,7 +3,7 @@ import type { CharacterProfile } from '../types';
 // 见面模式（DateApp）立绘兜底选择：角色没给当前情绪配图时，挑一张还能看的顶上。
 //
 // char.sprites 是个混装袋——除了见面情绪立绘（normal/happy/…/角色自定义的），还装着
-// 小小窝的房间立绘 sprites['chibi']。chibi 是 Q 版小人，和见面模式的半身立绘不是一回事，
+// 旧房间立绘 sprites['chibi']（小小窝已下线，仅剩旧数据）。chibi 是 Q 版小人，和见面模式的半身立绘不是一回事，
 // 拿它顶见面立绘会很出戏，所以兜底时整个跳过这个键。
 //
 // 兜底顺序：normal/default → 见面情绪键 → 其它杂项键（跳过 chibi）→ 头像。

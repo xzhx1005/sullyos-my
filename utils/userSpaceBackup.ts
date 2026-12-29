@@ -127,11 +127,10 @@ export function spaceMediaRow(store: string, row: any) {
     if (store === 'assets' && row.id === HELP_HISTORY_KEY) return { id: row.id, data: helpMediaHistory(row.data) };
     if (store === 'characters') {
         const keys = ['id', 'avatar', 'sprites', 'dateSkinSets', 'activeSkinSetId', 'customDateSprites', 'spriteConfig', 'chibiStudio', 'companionAvatar', 'companionTouchSettings', 'companionBackground', 'videoCallBackground', 'dateBackground', 'dateEntryBackground', 'roomConfig'];
-        const homeKeys = ['version', 'assetVersion', 'roomSizeVersion', 'homePalette', 'rooms'];
         return { ...Object.fromEntries(keys.filter(k => row[k] !== undefined).map(k => [k, row[k]])),
             ...(row.videoAvatar ? { videoAvatar: modelMediaConfig(row.videoAvatar) } : {}),
             ...(Array.isArray(row.videoAvatarWardrobe) ? { videoAvatarWardrobe: row.videoAvatarWardrobe.map(modelMediaConfig) } : {}),
-            ...restoreDecorationMedia(exportDecorationMedia(row)), ...(row.vrState?.chibi ? { vrState: { chibi: row.vrState.chibi } } : {}), ...(row.home3D ? { home3D: Object.fromEntries(homeKeys.filter(k => row.home3D[k] !== undefined).map(k => [k, row.home3D[k]])) } : {}) };
+            ...restoreDecorationMedia(exportDecorationMedia(row)), ...(row.vrState?.chibi ? { vrState: { chibi: row.vrState.chibi } } : {}) };
     }
     if (store === 'messages') return {
         id: row.id, charId: row.charId, groupId: row.groupId, role: row.role, timestamp: row.timestamp, type: row.type,
@@ -886,7 +885,7 @@ async function importUserSpacesUnderLease(zip: any, allowBackendConnection: bool
                 if (existing.videoAvatarWardrobe) media.videoAvatarWardrobe = existing.videoAvatarWardrobe.map((model: any) => restoreMatchingModelMedia(model, byAsset.get(model.assetId)));
             }
         }
-        return { ...existing, ...media, ...(store === 'characters' && row.vrState ? { vrState: { ...existing.vrState, chibi: row.vrState.chibi } } : {}), ...(store === 'characters' && row.home3D ? { home3D: { ...existing.home3D, ...row.home3D } } : {}) };
+        return { ...existing, ...media, ...(store === 'characters' && row.vrState ? { vrState: { ...existing.vrState, chibi: row.vrState.chibi } } : {}) };
     };
     for (const { space, db, collaboration, tables, remap } of prepared) {
         if (!mediaOnly) prepareUserSpaceRestore(space.id, true);

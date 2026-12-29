@@ -180,9 +180,9 @@ it('opens API directly, migrates and persists four slots including Settings and 
   await act(async () => setNavigationBallSlot(2, null)); await action('设置 App 槽位 3'); expect(host.querySelector('[role=dialog] [role=switch]')).toBeTruthy(); expect(navigationFocus).not.toHaveBeenCalled();
   await act(async () => { handleLocalBack(); });
   expect(NAVIGATION_SLOT_APPS.some(app => app.id === AppID.CharCreatorDev || app.id === AppID.ThemeMaker || app.id === AppID.WorldHome)).toBe(false);
-  localStorage.setItem('sully_navigation_ball_slots_v1', JSON.stringify([AppID.Room, 'invalid', AppID.CharCreatorDev]));
+  localStorage.setItem('sully_navigation_ball_slots_v1', JSON.stringify([AppID.Call, 'invalid', AppID.CharCreatorDev]));
   await act(async () => window.dispatchEvent(new StorageEvent('storage', { key: 'sully_navigation_ball_slots_v1' })));
-  expect(host.querySelector('[aria-label="配置悬浮球槽位 1"]')?.textContent).toContain('小小窝');
+  expect(host.querySelector('[aria-label="配置悬浮球槽位 1"]')?.textContent).toContain('电话');
   expect(host.querySelector('[aria-label="配置悬浮球槽位 2"]')?.textContent).toContain('未设置');
   expect(host.querySelectorAll('[aria-label^="配置悬浮球槽位"]').length).toBe(4);
   const reads = vi.spyOn(Storage.prototype, 'getItem');

@@ -186,7 +186,7 @@ const DESKTOP_SKINS: DesktopSkinOption[] = [
   },
   {
     id: 'tamagotchi',
-    name: '电子宠物 · 小小窝',
+    name: '电子宠物 · 小屋',
     desc: '桌面就是一台养成机 · 角色住在自己的小屋里 · 薰衣草奶油',
     swatch: 'linear-gradient(135deg,#ded4f4 0%,#fdf9f2 52%,#f2a7bb 100%)',
     config: {

@@ -29,7 +29,7 @@ vi.mock('../components/date/story/StoryTheaterSession', () => ({
     StoryOutput: (props: any) => React.createElement('div', {
         className: 'meeting-prose',
         'data-force-reading': String(props.forceReading),
-    }, props.content),
+    }, props.renderStoryBlock ? props.renderStoryBlock({ type: 'story', text: '雨落在旧站台上。' }, 0) : props.content),
     affinityInputsFromMessage: () => [],
 }));
 vi.mock('./db', () => ({
@@ -133,5 +133,24 @@ describe('番外旧书纸页阅读', () => {
         await act(async () => { reviewButton.click(); });
         expect(host.textContent).toContain('还没有整篇评论');
         expect(host.textContent).toContain('请测试角色写整篇评论');
+    });
+
+    it('共读抽屉挂在阅读页外层，包含可输入的输入框和发送按钮', async () => {
+        vi.mocked(DB.saveStoryTheater).mockResolvedValue(undefined);
+        await mount();
+        const openButton = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent?.includes('车站来信'))!;
+        await act(async () => { openButton.click(); });
+
+        const sentence = host.querySelector<HTMLElement>('span[role="button"]')!;
+        await act(async () => { sentence.click(); });
+        expect(host.textContent).toContain('已选 1 句');
+        const showButton = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent?.trim() === '给TA看')!;
+        await act(async () => { showButton.click(); await new Promise(resolve => setTimeout(resolve, 0)); });
+
+        const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+        expect(dialog).toBeTruthy();
+        expect(dialog.closest('main')).toBeNull();
+        expect(dialog.querySelector<HTMLInputElement>('input[placeholder^="写一句"]')).toBeTruthy();
+        expect(dialog.querySelector('[aria-label="发送"]')).toBeTruthy();
     });
 });

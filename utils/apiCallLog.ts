@@ -212,11 +212,11 @@ const FALLBACK_APP_LABELS: Record<string, string> = {
     songwriting: '写歌',
     schedule: '日程表',
     room: '2D小屋',
-    room3d: '3D家园',
+
     social: 'Spark',
     lifesim: '都市人生',
     vrworld: '彼方',
-    worldhome: '家园',
+
     memorypalace: '记忆宫殿',
     collaboration: '协同工作',
     dreamtheater: '潜意识剧场',

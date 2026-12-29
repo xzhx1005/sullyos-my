@@ -52,7 +52,7 @@ describe('user spaces', () => {
         const copy = cloneCharacterForSpace(original, 'new');
         expect(copy).toMatchObject({ id: 'new', memories: [], chatBackground: 'blobref:b_shared', dialogueApi: { model: 'configured' } });
         expect(copy.impression).toBeUndefined(); expect(copy.userPersona).toBeUndefined(); expect(copy.selfInsights).toBeUndefined();
-        expect(copy.home3D?.records).toEqual([]); expect(copy.home3D?.rooms).toEqual(original.home3D.rooms);
+        expect((copy as any).home3D).toBeUndefined();
         expect(original.home3D.records).toHaveLength(1);
         const vr = cloneCharacterForSpace({ ...original, vrState: { enabled: true, intervalMinutes: 90, api: { model: 'vr-api' }, excludedAutoRooms: ['sar'], novelBookmarks: { book: 4 }, lastNovelId: 'book' } }, 'vr-new');
         expect(vr.vrState).toMatchObject({ enabled: false, intervalMinutes: 90, api: { model: 'vr-api' }, excludedAutoRooms: ['sar'] });

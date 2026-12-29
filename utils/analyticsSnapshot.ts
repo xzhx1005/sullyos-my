@@ -248,8 +248,7 @@ function builtinSullyQuality(characters: CharacterProfile[]): string {
  * 形象这一族尤其要注意：`videoAvatar.fileName` 是用户自己的文件名，
  * 只能拿来判断格式，一个字都不许进上报。
  *
- * 刻意没报的：每个世界一份（家园）、每局一份（跑团）的那些设置。一个用户能有十几个
- * 世界，报哪个都不代表他，而且这些选择本来就有「选择世界时间模式」这类事件在记。
+ * 刻意没报的：每局一份（跑团）的那些设置。一个用户能有十几局，报哪个都不代表他。
  */
 export function collectCharSettings(
     characters: CharacterProfile[],
@@ -265,7 +264,6 @@ export function collectCharSettings(
         : anyOn(x => x.dateLightReading);
     const fields: Record<string, string> = {
         // ── 开关：默认关的，问有没有人开过 ──
-        '3D家园角色数': bucketFewCount(characters.filter(x => x.home3D?.rooms?.length).length),
         记忆宫殿: anyOn(x => x.memoryPalaceEnabled),
         表情看图: anyOn(x => x.stickerVision !== false),
         聊天显示备注: anyOn(x => x.chatShowRemark === true),

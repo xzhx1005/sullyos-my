@@ -3,7 +3,7 @@ import { ChatPrompts, type PromptBuildOptions } from './chatPrompts';
 import { APP_LOCKS_KEY, APP_LOCK_SETTINGS_KEY } from './appLock';
 import { AppID } from '../types';
 
-// 锁的教学和状态只给私聊：别的场景（家园、见面、协同、主动消息模板）复用同一套构造函数，
+// 锁的教学和状态只给私聊：别的场景（见面、协同、主动消息模板）复用同一套构造函数，
 // 但它们的回复没人解析锁标签，教了角色就会写一个什么都不会发生的标签。
 
 const userProfile = { name: '小明' } as any;
@@ -46,9 +46,9 @@ describe('应用内锁的提示词注入', () => {
     });
 
     it.each<[string, PromptBuildOptions]>([
-        ['家园', { scene: 'apps.worldHome' }],
+        ['已下线场景', { scene: 'apps.worldHome' }],
         ['自由活动场景', { scene: 'apps.vrFreeRoam' }],
-        ['替换了聊天规则的场景（3D 家园、协同、好友圈）', { scene: 'chat.private', appRules: '' }],
+        ['替换了聊天规则的场景（协同、好友圈）', { scene: 'chat.private', appRules: '' }],
         ['主动消息模板', { forFirePack: true }],
     ])('%s：不注入', async (_label, options) => {
         const parts = await build(lockChar, options);

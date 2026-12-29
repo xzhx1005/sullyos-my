@@ -65,9 +65,6 @@ describe('private chat input controls', () => {
         expect(onToggleVoice).toHaveBeenCalledOnce();
         act(() => emoji.click());
         expect(props.setShowPanel).toHaveBeenLastCalledWith('emojis');
-        renderInput({ compactHome: true });
-        expect(container.querySelector('.sully-chat-voice-button')).toBeNull();
-        expect(textarea().parentElement).toBe(wrap);
     });
 
     it('keeps voice last on the final private menu page and restores the old input row in menu-only mode', () => {
@@ -99,9 +96,7 @@ describe('private chat input controls', () => {
 
         renderInput({ voiceInMenuOnly:false });
         expect(container.querySelector('.sully-chat-voice-button')).not.toBeNull();
-        renderInput({ compactHome:true });
-        expect(container.querySelector('.sully-chat-action-voice')).toBeNull();
-        renderInput({ compactHome:false, onToggleVoice:undefined });
+        renderInput({ onToggleVoice:undefined });
         expect(container.querySelector('.sully-chat-action-voice')).toBeNull();
     });
 

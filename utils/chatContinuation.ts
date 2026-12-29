@@ -19,8 +19,7 @@ export function hasUnansweredUserTurn(messagesAtSend: Speaker[], historyForReque
     const pendingUser = [...messagesAtSend].reverse().find(message => message.role === 'user');
     const speakers = historyForRequest.filter(message => isSpeaker(message)
         // 时间戳偏晚的旧记录可能排在输入后；它早已落库，不是对当前输入的回复。
-        // 家园记录除外，口径同 protectPendingChatTurn。
-        && !(message.metadata?.source !== 'home' && message.id != null
+        && !(message.id != null
             && pendingUser?.id != null && message.id < pendingUser.id));
     const lastUserAt = speakers.map(message => message.role).lastIndexOf('user');
     const tail = speakers.slice(lastUserAt + 1);

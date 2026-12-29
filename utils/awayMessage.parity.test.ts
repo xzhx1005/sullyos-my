@@ -55,7 +55,6 @@ beforeEach(() => {
   contextMessages.value = rows;
   vi.stubGlobal('window', new EventTarget());
   vi.spyOn(DB, 'getRecentMessagesByCharId').mockResolvedValue(rows as any);
-  vi.spyOn(DB, 'ensureHomeContextMessages').mockResolvedValue(undefined);
   vi.spyOn(DB, 'getEmojis').mockResolvedValue([]);
   vi.spyOn(DB, 'getEmojiCategories').mockResolvedValue([]);
   vi.spyOn(ChatPrompts, 'buildSystemPrompt').mockResolvedValue('SYS\n### 互动对象 (User)\n- 名字：小明\n');

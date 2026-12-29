@@ -31,7 +31,7 @@ describe('以 ChatApp 实际发送链路为基准核对上下文', () => {
             ids.push(await DB.saveMessage({
                 charId, role: n % 2 ? 'user' : 'assistant', type: 'text',
                 content: `原文标记${n}结束`, timestamp: 1700000000000 + n,
-                metadata: n === 241 ? {source:'home',homeTurnId:'parity-turn'} : { source: n <= 20 ? 'chat' : n <= 200 ? 'date' : 'call' },
+                metadata: { source: n <= 20 ? 'chat' : n <= 200 ? 'date' : 'call' },
             }));
             if (n === 220) await DB.saveMessage({ charId, groupId: 'other-group', role: 'user', type: 'text', content: '群聊独立记录' });
         }

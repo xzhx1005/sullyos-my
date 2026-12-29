@@ -58,22 +58,6 @@ describe('日程历史与私聊消息格式对齐', () => {
         expect(block).not.toContain('"charText"');
     });
 
-    it('家园正文完整保留，且补上与私聊相同的共同世界框定', () => {
-        const worldBody = '「家园 · 海边小屋」下午\n阿澄在露台浇花\n把晒蔫的薄荷搬到了阴影里。';
-        const block = formatChatHistoryForSchedule([
-            msg({
-                id: 3,
-                role: 'assistant',
-                type: 'world_card',
-                content: worldBody,
-                metadata: { worldName: '海边小屋', mode: 'normal' },
-            }),
-        ], char, user);
-
-        expect(block).toContain(worldBody);
-        expect(block).toContain('共同世界「家园」');
-    });
-
     it('HTML 卡片只保留可见文字摘要，不把完整 HTML/CSS 塞进日程', () => {
         const rawHtml = `[HTML卡片] <style>${'.card{color:red}'.repeat(1000)}</style><div>隐藏载荷</div>`;
         const block = formatChatHistoryForSchedule([

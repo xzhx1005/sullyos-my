@@ -60,7 +60,7 @@ export default function ChatCamera({ onClose, onGallery, onCapture, character }:
     const [livePreview, setLivePreview] = useState(false);
     const [liveReady, setLiveReady] = useState(false);
     const [sourcePicker, setSourcePicker] = useState(false);
-    const [sourceGroup, setSourceGroup] = useState<CameraStickerGroup>('手办柜');
+    const [sourceGroup, setSourceGroup] = useState<CameraStickerGroup>('Q版形象');
     const [lightRevision, setLightRevision] = useState(0);
     const lightCache = useRef(new Map<number, { key: string; image: HTMLCanvasElement }>());
     const snapshot = useRef<(() => HTMLCanvasElement) | null>(null);

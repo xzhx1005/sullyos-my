@@ -42,7 +42,6 @@ beforeEach(() => {
   globalConfig.value = {};
   contextMessages.value = [];
   vi.spyOn(DB, 'getRecentMessagesByCharId').mockResolvedValue([] as any);
-  vi.spyOn(DB, 'ensureHomeContextMessages').mockResolvedValue(undefined);
   systemPromptSpy = vi.spyOn(ChatPrompts, 'buildSystemPrompt').mockResolvedValue('SYS');
   vi.spyOn(ChatPrompts, 'filterVisibleEmojis').mockReturnValue({ emojis: [], categories: [] } as any);
 });

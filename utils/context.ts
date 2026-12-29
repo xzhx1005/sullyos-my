@@ -653,7 +653,7 @@ const renderCoreContext = async (
         }
 
         // 6. 情绪底色 Buff (Emotion Buff Injection)
-        // 保留本分支的入口约定：仅私聊/家园显式启用，buff 与内心状态一起处理。
+        // 保留本分支的入口约定：仅私聊显式启用，buff 与内心状态一起处理。
         // 总开关关闭时完全跳过，防止残留 buff 继续污染 prompt
         // deferVolatile：buff 每轮情绪评估后都可能变 → 移交 buildVolatileCoreState。
         if (!layout?.deferVolatile) context += ContextBuilder.buildEmotionContext(char, layout?.emotion);

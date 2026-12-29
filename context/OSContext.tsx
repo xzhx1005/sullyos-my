@@ -7,10 +7,6 @@ import { applyPhoneEvidenceChatLink, PHONE_EVIDENCE_SYNCED, type PhoneEvidenceCh
 import { SESSION_SPACE_ID, DEFAULT_SPACE_ID, listUserSpaces, selectUserSpace } from '../utils/userSpaces';
 import { handleLocalBack } from '../utils/localBackHandlers';
 import { updateVirtualTimeIfChanged } from '../utils/blurPolicy';
-import {isHomeAssetDisposal} from '../utils/homeAssetCancellation';
-import { processHomeMemoryAfterSave } from '../utils/homeMemoryPostHook';
-import { homeSharedRecipients } from '../utils/homeSharedEvents';
-import { homeRecords } from '../utils/homeRecords';
 import { readFriendFeed } from '../utils/friendFeed';
 import { collectFriendFeedMedia, exportActivityTextAsset, isActivityTextAsset } from '../utils/activityBackup';
 import { isSavedFontId, savedFontDataUrl, savedFontObjectUrl, toSavedFontRef } from '../utils/fontLibrary';
@@ -125,7 +121,6 @@ import {
 } from '../utils/chatContextRange';
 import { isScheduleFeatureOn } from '../utils/scheduleGenerator';
 import { evaluateEmotionBackground } from '../hooks/useChatAI';
-import {HOME_SECRETS_UPDATED} from '../utils/homeSecrets';
 import { CHAT_GEN_EVENTS, setChatViewSnapshot, isEmbeddedChatVisible } from '../utils/chatGenEvents';
 import { findAppLock, readAppLocks, readAppLockSettings, subscribeAppLocks, writeAppLockSettings } from '../utils/appLock';
 import { isViewingChatWith } from '../utils/appLockChatVisibility';
@@ -161,10 +156,8 @@ import { setReliableMemoryPalaceHighWaterMark } from '../utils/memoryPalace/high
 import { collectMemoryPalaceProgress, restoreMemoryPalaceProgress } from '../utils/memoryPalace/backupProgress';
 import { cleanupInstantPushLegacyData } from '../utils/instantPushLegacyCleanup';
 // 备份用：把存在 localStorage 的本机配置随导出一起带走（键名须与 importFullData 对齐）
-import { exportWorldHomeLocal } from '../utils/worldHome/localBackup';
 import { exportLuckinLocal, exportMcdLocal } from '../utils/mcdLuckinBackup';
 import { exportMcpLocal } from '../utils/mcpClient';
-import { exportHome3DLocal } from '../utils/home3DBackup';
 import { exportDesktopSkinLocal } from '../utils/desktopSkinBackup';
 import {
   assertSupportedSullyBackup,
@@ -824,7 +817,7 @@ ${SULLY_PERSONALITY}
       'sad': 'https://cdn.jsdelivr.net/gh/qegj567-cloud/SullyOS-assets@main/bgm/SULLY/03.png',
       'angry': 'https://cdn.jsdelivr.net/gh/qegj567-cloud/SullyOS-assets@main/bgm/SULLY/04.png',
       'shy': 'https://cdn.jsdelivr.net/gh/qegj567-cloud/SullyOS-assets@main/bgm/SULLY/05.png',
-      'chibi': 'https://cdn.jsdelivr.net/gh/qegj567-cloud/SullyOS-assets@main/bgm/SULLY/S2.png' // Default Room Sprite (家园 Sully chibi)
+      'chibi': 'https://cdn.jsdelivr.net/gh/qegj567-cloud/SullyOS-assets@main/bgm/SULLY/S2.png' // Default Room Sprite (Q版 Sully chibi)
   },
   
   spriteConfig: {
@@ -1627,7 +1620,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           } catch (err: any) {
               endLocalGen(localGen, err);
               const requestSignal = (sendArgs[1] as RequestInit | undefined)?.signal || (sendArgs[0] instanceof Request ? sendArgs[0].signal : undefined);
-              if (isHomeAssetDisposal(err, requestSignal, urlStr)) throw err;
               // Network Failure
               const explicitMeta = (sendArgs[1] as any)?.__sullyMeta ?? explicitMetaAtStart;
               const requestMeta = explicitMeta || ambientMetaAtStart;
@@ -1800,7 +1792,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           const reason = event.reason;
           if (!reason) return;
           const reasonName = typeof (reason as { name?: unknown })?.name === 'string' ? (reason as { name: string }).name : '';
-          if (reasonName === 'AbortError' || isHomeAssetDisposal(reason, undefined, '')) return;
+          if (reasonName === 'AbortError') return;
           const rawMsg = formatUnknownError(reason, '');
           if (!rawMsg || /^aborted$/i.test(rawMsg)) return;
           const safeRawMsg = redactRelayTokensInText(rawMsg);
@@ -2727,11 +2719,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               });
           });
       }
-      const secretSyncHandler = (event: Event) => {
-          const charId = (event as CustomEvent).detail?.charId;
-          const char = charactersRef.current.find(c => c.id === charId);
-          if (char) markAmsgStateDirty({char, userProfile: userProfileRef.current, groups: groupsRef.current, realtimeConfig: realtimeConfigRef.current});
-      };
       const syncAppointments = (event: Event) => {
           const ids = (event as CustomEvent<{charIds: string[]}>).detail?.charIds;
           if (!Array.isArray(ids)) return;
@@ -2741,9 +2728,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               }
           }
       };
+      const friendFeedSyncHandler = (event: Event) => {
+          const charId = (event as CustomEvent).detail?.charId;
+          const char = charactersRef.current.find(c => c.id === charId);
+          if (char) markAmsgStateDirty({ char, userProfile: userProfileRef.current, groups: groupsRef.current, realtimeConfig: realtimeConfigRef.current });
+      };
       window.addEventListener(CONTRACT_APPOINTMENTS_CHANGED, syncAppointments);
-      window.addEventListener(HOME_SECRETS_UPDATED, secretSyncHandler);
-      window.addEventListener('friend-feed-history-updated', secretSyncHandler);
+      window.addEventListener('friend-feed-history-updated', friendFeedSyncHandler);
       window.addEventListener('emotion-updated', buffSyncHandler);
       window.addEventListener(CHAT_GEN_EVENTS.replyArrived, chatReplyArrivedHandler);
       window.addEventListener(CHAT_GEN_EVENTS.replyEnd, chatReplyEndHandler);
@@ -2760,8 +2751,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           nativeOpenCancelled = true;
           disposeNativeOpen?.();
           window.removeEventListener(CONTRACT_APPOINTMENTS_CHANGED, syncAppointments);
-          window.removeEventListener(HOME_SECRETS_UPDATED, secretSyncHandler);
-          window.removeEventListener('friend-feed-history-updated', secretSyncHandler);
+          window.removeEventListener('friend-feed-history-updated', friendFeedSyncHandler);
           window.removeEventListener('emotion-updated', buffSyncHandler);
           window.removeEventListener(CHAT_GEN_EVENTS.replyArrived, chatReplyArrivedHandler);
           window.removeEventListener(CHAT_GEN_EVENTS.replyEnd, chatReplyEndHandler);
@@ -2871,7 +2861,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           }));
       };
 
-      // Push / 彼方 / 家园等 React 外入口完成全自动记忆双写后，只把增量搬回内存。
+      // Push / 彼方等 React 外入口完成全自动记忆双写后，只把增量搬回内存。
       // 再基于当前 state 保存一次，堵住后台 DB 写入和前台角色更新同时发生时的反向覆盖。
       const memoryAutoArchiveSyncHandler = (e: Event) => {
           const detail = ((e as CustomEvent).detail || {}) as MemoryAutoArchiveSyncDetail;
@@ -3520,24 +3510,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         // 汇到这里，不打的话云端 fire_pack 停在上一轮聊天，角色到点拿旧世界说话。
         // markDirty 内部自带「没开 2.0 / 没挂 AI 任务就 return」的门，普通角色零成本。
         DB.saveCharacter(target).then(() => {
-          void processHomeMemoryAfterSave(before, target, memoryPalaceConfigRef.current, apiConfig, userProfile?.name || '').catch(error => {
-            console.error('[Home3D MemoryPalace] 后台处理失败', error);
-            addToast('家园记忆整理失败', 'error');
-          });
           markAmsgStateDirty({ char: target, userProfile, groups, realtimeConfig });
-          const oldHomeEvents=new Map(homeRecords(before?.home3D).map(record=>[record.id,record]));
-          const nextHomeEvents=homeRecords(target.home3D);
-          const nextHomeIds=new Set(nextHomeEvents.map(record=>record.id));
-          const changedHomeEvents=[
-            ...nextHomeEvents.filter(record=>JSON.stringify(record)!==JSON.stringify(oldHomeEvents.get(record.id))),
-            ...[...oldHomeEvents.values()].filter(record=>!nextHomeIds.has(record.id)),
-          ];
-          for(const participantId of homeSharedRecipients(changedHomeEvents)){
-            if(participantId===target.id)continue;
-            void DB.getCharacter(participantId).then(participant=>{
-              if(participant)markAmsgStateDirty({char:participant,userProfile,groups,realtimeConfig});
-            }).catch(error=>console.warn('[Home3D] 共享经历快照刷新失败',error));
-          }
           // 思考过程展示开关决定定时任务带不带思考参数（冻在远端任务行上），变了也要刷一遍。
           // 情绪开关决定定时任务带不带 emotion 引用，变了同样要刷。
           if (JSON.stringify(before?.dialogueApi) !== JSON.stringify(target.dialogueApi)
@@ -4398,10 +4371,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               // 之前也漏在这份清单外，导出后这三类剧院数据全丢（导入端其实早已支持恢复）
               'vr_novels', 'vr_annotations', 'cc_custom_parts', 'vr_music', 'vr_guestbook', 'vr_letters', 'vr_settings',
               'vr_scripts', 'vr_plays', 'vr_presets',
-              // 家园（同世界观多角色大世界）——世界定义 + 演绎历史。导入端早已支持恢复
-              // （worldHomeLocal 本机配置也已随导出带走），但这两个 store 之前漏在清单外，
-              // 导致导出的备份不含家园数据。
-              'worlds', 'world_episodes',
               // 生活记录（生活记录独立 App：奶茶/锻炼/生理期/待办/自定义便签 + 设置；med_plans、workout_routines 是已下线模块的历史表，保留以免旧备份丢数据）
               // 导入端 importFullData 已支持恢复，这里必须同步登记，否则备份不含生活记录。
               'life_records', 'med_plans', 'life_record_settings', 'workout_routines',
@@ -4602,11 +4571,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
               // 本机 localStorage 配置（导入端 importFullData 已支持恢复，之前导出漏发导致丢失）
               //  · 瑞幸 / 麦当劳 MCP 的点单 token + 启用状态（用户说的「那个码」）
-              //  · 家园全局 API + 文风收藏
-              worldHomeLocal: (mode === 'text_only' || mode === 'full') ? exportWorldHomeLocal() : undefined,
               luckinLocal: (mode === 'text_only' || mode === 'full') ? exportLuckinLocal() : undefined,
               mcdLocal: (mode === 'text_only' || mode === 'full') ? exportMcdLocal() : undefined,
-              home3DLocal: (mode === 'text_only' || mode === 'full') ? exportHome3DLocal() : undefined,
               mcpLocal: (mode === 'text_only' || mode === 'full') ? exportMcpLocal() : undefined,
 
               // 梦境盲盒收藏册（账号级 localStorage，不挂在角色上，需单独随备份带走）
@@ -4819,8 +4785,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               vr_scripts: 'vrScripts',
               vr_plays: 'vrStagedPlays',
               vr_presets: 'vrPresets',
-              worlds: 'worlds',
-              world_episodes: 'worldEpisodes',
               life_records: 'lifeRecords',
               med_plans: 'medPlans',
               life_record_settings: 'lifeRecordSettings',

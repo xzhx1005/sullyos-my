@@ -27,7 +27,6 @@ export const LOCAL_SECRET_KEYS: Readonly<Record<string, SecretRule>> = {
     date_api: API_KEY,
     monitor_api: API_KEY,
     study_api_config: API_KEY,
-    world_home_api: API_KEY,
     os_memory_palace_config: API_KEY,
     os_realtime_config: /(?:ApiKey|AppSecret|\.cookie|XsecToken)$/i,
     os_remote_vector_config: /^supabaseAnonKey$/,
@@ -100,7 +99,7 @@ const SINGLE_FIELDS: Readonly<Record<string, string | RegExp>> = {
     browserConfig: /^braveKey$/,
     collaborationSettings: API_KEY,
 };
-const SINGLE_KEY_MAPS = ['worldHomeLocal', 'luckinLocal', 'mcdLocal', 'mcpLocal', 'vrPostOffice', 'eventNotifFlags', 'memoryPalaceFlags'] as const;
+const SINGLE_KEY_MAPS = ['luckinLocal', 'mcdLocal', 'mcpLocal', 'vrPostOffice', 'eventNotifFlags', 'memoryPalaceFlags'] as const;
 
 // ── 按规则遍历 ──
 

@@ -245,7 +245,9 @@ describe('categoryOfStore', () => {
         // 加新表时在 storageStats.ts 的 STORE_CATEGORY 里补一行，这条才会过。
         const { openDB } = await import('./db');
         const db = await openDB();
-        const unregistered = Array.from(db.objectStoreNames).filter(name => categoryOfStore(name) === 'other');
+        // 旧家园（已下线）表保留旧数据，没有入口也不再统计归属
+        const legacy = new Set(['worlds', 'world_episodes']);
+        const unregistered = Array.from(db.objectStoreNames).filter(name => !legacy.has(name) && categoryOfStore(name) === 'other');
         expect(unregistered).toEqual([]);
     });
 });
@@ -265,14 +267,12 @@ describe('categoryOfAssetKey', () => {
 describe('categoryOfDatabase', () => {
     it('只有各用户空间的主库按表名细分', async () => {
         const { spaceDatabaseName } = await import('./userSpaces');
-        const { RESOURCE_PACK_DB } = await import('../apps/room3d/resourcePacks');
         expect(categoryOfDatabase('AetherOS_Data')).toBeUndefined();
         expect(categoryOfDatabase(spaceDatabaseName('AetherOS_Data', 'u_abc'))).toBeUndefined();
         // 协同工作库里也有 messages / assets 两张表，按表名判会记到聊天和外观头上
         expect(categoryOfDatabase(spaceDatabaseName('SullyOS_Collaboration', 'u_abc'))).toBe('collaboration');
         expect(categoryOfDatabase('SullyOS_Collaboration')).toBe('collaboration');
         expect(categoryOfDatabase('SullyOS_CharacterSafety')).toBe('characters');
-        expect(categoryOfDatabase(RESOURCE_PACK_DB)).toBe('roomPacks');
         expect(categoryOfDatabase('sully-local-music')).toBe('music');
         expect(categoryOfDatabase('ActiveMsg')).toBe('activeMsg');
         expect(categoryOfDatabase('ActiveMsgSwTrace')).toBe('activeMsg');

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CaretRight, PaperPlaneTilt, SpinnerGap, X } from '@phosphor-icons/react';
 import { useOS } from '../../../context/OSContext';
 import type { CharacterProfile, StoryExtrasLineNote, StoryExtrasThreadMessage, StoryTheaterEntry } from '../../../types';
@@ -112,9 +113,15 @@ const ExtrasReading: React.FC<ExtrasReadingProps> = ({
     const [sendingNoteId, setSendingNoteId] = useState<string | null>(null);
     const [errorState, setErrorState] = useState<{ noteId: string; message: string } | null>(null);
     const sendingLockRef = useRef(false);
+    const rootAnchorRef = useRef<HTMLSpanElement>(null);
+    const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
     const notes = entry.extrasLineNotes || [];
     const activeNote = notes.find(note => note.id === activeNoteId) || null;
     useModalOpenMarker(Boolean(activeNote));
+
+    useEffect(() => {
+        setPortalTarget((rootAnchorRef.current?.closest('.meeting-reading') as HTMLElement | null) || document.body);
+    }, []);
 
     const persistEntry = useCallback(async (next: StoryTheaterEntry): Promise<boolean> => {
         entryRef.current = next;
@@ -324,6 +331,7 @@ const ExtrasReading: React.FC<ExtrasReadingProps> = ({
     };
 
     return <>
+        <span ref={rootAnchorRef} className='hidden' aria-hidden='true' />
         <StoryOutput
             content={section.message.content}
             affinityInputs={affinityInputsFromMessage(section.message, actors)}
@@ -339,6 +347,7 @@ const ExtrasReading: React.FC<ExtrasReadingProps> = ({
                 />
             )}
         />
+        {portalTarget && createPortal(<>
         {pendingSelection && <div className='fixed inset-x-0 bottom-24 z-[70] px-5 pointer-events-none'>
             <div className='mx-auto flex max-w-2xl pointer-events-auto items-center gap-3 rounded-2xl bg-slate-900 px-4 py-3 text-white shadow-xl'>
                 <span className='min-w-0 flex-1 text-xs font-semibold'>已选 {pendingSentenceCount} 句{pendingSentenceCount === 1 ? '，再点一句可扩选' : ''}</span>
@@ -396,6 +405,7 @@ const ExtrasReading: React.FC<ExtrasReadingProps> = ({
                 </div>
             </div>
         </div>}
+        </>, portalTarget)}
     </>;
 };
 

@@ -30,7 +30,7 @@ const tableFields: Partial<Record<keyof FullBackupData, string>> = {
     lifeRecords: 'life_records', medPlans: 'med_plans', lifeRecordSettings: 'life_record_settings', workoutRoutines: 'workout_routines', hotNewsSnapshots: 'hotnews_snapshots',
     vrNovels: 'vr_novels', vrAnnotations: 'vr_annotations', customCreatorParts: 'cc_custom_parts', vrScripts: 'vr_scripts',
     vrStagedPlays: 'vr_plays', vrPresets: 'vr_presets', vrLetters: 'vr_letters', vrSettings: 'vr_settings',
-    worlds: 'worlds', worldEpisodes: 'world_episodes', pixelHomeAssets: 'pixel_home_assets', pixelHomeLayouts: 'pixel_home_layouts',
+    pixelHomeAssets: 'pixel_home_assets', pixelHomeLayouts: 'pixel_home_layouts',
     customApps: 'custom_apps', customAppData: 'custom_app_data',
     collaborationSessions: 'collab_sessions', collaborationMessages: 'collab_messages', collaborationCategories: 'collab_categories',
 };
@@ -150,7 +150,7 @@ export async function importLegacyAsIndependentUser(data: FullBackupData, zip: a
     const put = (key: string, value: unknown, json = false) => {
         if (value !== undefined && canMigrateLocalKey(key)) local[key] = json ? JSON.stringify(value) : String(value);
     };
-    for (const field of ['vrPostOffice', 'vrSignal', 'worldHomeLocal', 'home3DLocal', 'desktopSkinLocal', 'memoryPalaceFlags', 'eventNotifFlags'] as const) {
+    for (const field of ['vrPostOffice', 'vrSignal', 'desktopSkinLocal', 'memoryPalaceFlags', 'eventNotifFlags'] as const) {
         for (const [key, value] of Object.entries(data[field] || {})) if (typeof value === 'string') put(key, value);
     }
     for (const [key, value] of validatedProgressEntries(data.memoryPalaceProgress)) put(key, value);

@@ -79,8 +79,6 @@ export function createCustomAppHostData(app: { id: string; name: string }, getSt
     const copy: CharacterProfile = { ...char, memoryPalaceInjection: '', roomPlatesInjection: '' };
     if (!includeUserProfile) {
       copy.userPersona = undefined;
-      // 家园的补充设定是用户自己写的自由文字，可能带着他自己的事；家园的类型和宠物名字照留。
-      if (copy.homeDefinition) copy.homeDefinition = { ...copy.homeDefinition, notes: '' };
     }
     if (!includeMemory) {
       Object.assign(copy, { memoryPalaceEnabled: false, memories: [], refinedMemories: {}, activeMemoryMonths: [], selfInsights: [] });

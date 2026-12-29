@@ -13,7 +13,6 @@ import { loadCharacterContextRange } from './chatContextRange';
 import { ChatPrompts } from './chatPrompts';
 import { cleanApiMessages, flattenImageContentParts } from './promptMessageCleanup';
 import { getFlowNarrativeKey, isScheduleFeatureOn } from './scheduleFeature';
-import {buildHomeSchedulePrompt, hasHomeSchedulePositions, parseHomePosition} from './homeSchedule';
 import type { ApiCallMeta } from './apiCallLog';
 import type { LlmApiType } from './llmEndpoint';
 import { getCloudGenJob, subscribeCloudGenJobs } from './cloudGen/registry';
@@ -43,7 +42,7 @@ interface ApiConfig {
  */
 /**
  * 用私聊主链路的同一套消息语义化与清理规则，把聊天历史拍成日程 prompt：
- * - 家园 / 交换日记等卡片保留完整可读正文；
+ * - 交换日记等卡片保留完整可读正文；
  * - HTML 卡片只保留可见文字摘要；
  * - 双语历史只留原文侧；
  * - 图片丢掉 base64，只留占位文本。
@@ -87,7 +86,7 @@ async function buildYesterdayTripHint(
         const previous = await DB.getDailySchedule(char.id, yesterdayKey);
         const slots = previous?.slots ?? [];
         if (slots.length === 0) return '';
-        const awaySlots = slots.filter(slot => slot.homePosition?.kind === 'away');
+        const awaySlots = slots.filter(slot => (slot as any).homePosition?.kind === 'away');
         // 零散的外出不算行程：过半时段在外面，才当成出差接着写。
         if (awaySlots.length < Math.max(2, Math.ceil(slots.length / 2))) return '';
         const places = Array.from(new Set(awaySlots
@@ -151,7 +150,6 @@ ${chatHistoryBlock ? `**重要：上面给了你最近和「${user.name}」的�
    - 出差当天每个 slot 都发生在外面，location 写清城市和场所（如"上海 · 虹桥机场""杭州 · 客户会议室""酒店房间"）
    - description 仍用 ta 自己的语气写真实感受：旅途疲惫、应酬之后的厌烦、忙完偷空想家、酒店隔音差睡不着
    - 行程结束要有落点：返程、到家、补觉、收拾行李
-   - 有家园位置字段时，出差日所有 slot 的 homePosition 写 {"kind":"away"}，不要写具体房间
 
 5. **严禁出现的 slot（非常重要）**：
    - ❌ "给${user.name}发消息" / "想联系${user.name}" / "等${user.name}回复"
@@ -214,15 +212,12 @@ export interface ScheduleCloudContext {
     date: string;
     /** 手动重新生成 / 换风格：落地时覆盖这一天已有的日程。 */
     force: boolean;
-    /** 这次 prompt 要求了 homePosition，落地时按那一刻的房间校验。 */
-    homePrompt: boolean;
 }
 
 /** 拼好的一次日程请求。本机直连和交云端用的是同一份。 */
 interface DailyScheduleRequest {
     fixed?: RequestedAppointment[];
     date: string;
-    homePrompt: boolean;
     messages: Array<{ role: string; content: unknown }>;
     params: { temperature: number; max_tokens: number };
     meta: ApiCallMeta;
@@ -261,21 +256,17 @@ async function buildDailyScheduleRequest(char: CharacterProfile, userProfile: Us
 
     const dayOfWeek = ['日', '一', '二', '三', '四', '五', '六'][now.getDay()];
 
-    const {scheduleHomeVisitPrompt}=await import('./homeVisits');
-    const homePrompt = buildHomeSchedulePrompt(char);
-    const visitPrompt=await scheduleHomeVisitPrompt(char);
     const fixed = contractSlotsForDay(await DB.getContractRecords(char.id), char.id, today, resolveCharTimeZone(char))
         .map(({ startTime, activity }) => ({ startTime, activity }));
     const appointmentPrompt = fixed.length
         ? '\n用户已确认以下固定约定（均为你当地时间）：' + JSON.stringify(fixed) + '。请围绕它们安排其余作息，约定由系统插入，不要在 slots 中重复输出。'
         : '';
     const tripHint = await buildYesterdayTripHint(char, baseNow, today);
-    const prompt = buildLifestylePrompt('', char, userProfile, today, dayOfWeek, chatHistoryBlock) + homePrompt + visitPrompt + appointmentPrompt + tripHint;
+    const prompt = buildLifestylePrompt('', char, userProfile, today, dayOfWeek, chatHistoryBlock) + appointmentPrompt + tripHint;
 
     return {
         date: today,
         ...(fixed.length ? { fixed } : {}),
-        homePrompt: !!homePrompt,
         messages: await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.schedule' }, [{ role: 'user', content: prompt }]),
         params: { temperature: 0.85, max_tokens: 8000 },
         // API 调用记录标签（全局 fetch 拦截器读取）；不传会兜底成「用户当时打开的 App」，
@@ -287,13 +278,12 @@ async function buildDailyScheduleRequest(char: CharacterProfile, userProfile: Us
 
 /**
  * 把模型响应落成这一天的日程并写库，本机直连和云端代跑共用。
- * `char` 取落地这一刻的角色：家园位置按它当时的房间校验，已删掉的房间不会被写进日程。
  * 返回 null = 这份不能用，原日程保留；写库出错照常抛出，由调用方决定重试还是算失败。
  */
 export async function landDailyScheduleResponse(
     data: unknown,
     char: CharacterProfile,
-    opts: { date: string; homePrompt: boolean; generatedAt: number; fixed?: RequestedAppointment[] },
+    opts: { date: string; generatedAt: number; fixed?: RequestedAppointment[] },
 ): Promise<DailySchedule | null> {
     // 与主链路对齐：extractContent 会剥掉思维链模型(<think>...)并回落 reasoning_content，
     // extractJson 负责去围栏 / 从 prose 里抽 {...} / 修截断 + 尾逗号等多重兜底。
@@ -312,14 +302,12 @@ export async function landDailyScheduleResponse(
         if (!clock) continue;
         const startTime = `${clock[1].padStart(2, '0')}:${clock[2].padStart(2, '0')}`;
         if (opts.fixed?.some(f => f.startTime === startTime && f.activity === s.activity)) continue;
-        const homePosition = parseHomePosition(s.homePosition, char);
         slots.push({
             startTime,
             activity: s.activity,
             description: s.description,
             emoji: s.emoji,
-            location: homePosition?.kind === 'home' ? char.home3D?.rooms.find(room => room.id === homePosition.roomId)?.name : typeof s.location === 'string' ? s.location : homePosition?.kind === 'away' ? '外出' : undefined,
-            homePosition,
+            location: typeof s.location === 'string' ? s.location : undefined,
             innerThought: s.innerThought,
         });
     }
@@ -358,12 +346,10 @@ export async function landDailyScheduleResponse(
         flowNarrative,
     };
 
-    // Missing or stale room IDs must not overwrite a usable old schedule.
-    if (opts.homePrompt && !hasHomeSchedulePositions(schedule, char)) return null;
-    const {submitScheduleHomeVisits}=await import('./homeVisits');
-    await submitScheduleHomeVisits(char,schedule.date,parsed.homeVisits,schedule);
     const currentFixed = contractSlotsForDay(await DB.getContractRecords(char.id), char.id, schedule.date, resolveCharTimeZone(char));
-    return overlayContractSlots(schedule, currentFixed);
+    const merged = overlayContractSlots(schedule, currentFixed);
+    await DB.saveDailySchedule(merged);
+    return merged;
 }
 
 async function runDailyScheduleRequestLocally(
@@ -384,14 +370,14 @@ async function runDailyScheduleRequestLocally(
             return null;
         }
         const data = await safeResponseJson(response);
-        return await landDailyScheduleResponse(data, char, { date: request.date, homePrompt: request.homePrompt, generatedAt: request.snapshotAt, fixed: request.fixed });
+        return await landDailyScheduleResponse(data, char, { date: request.date, generatedAt: request.snapshotAt, fixed: request.fixed });
     } catch (e) {
         console.error('[Schedule] Generation failed:', e);
         return null;
     }
 }
 
-/** 只在本机生成（家园设置页这类要当场拿到结果的入口用）。返回 null = 没生成成功，原日程保留。 */
+/** 只在本机生成（日程页这类要当场拿到结果的入口用）。返回 null = 没生成成功，原日程保留。 */
 export async function generateDailyScheduleForChar(
     char: CharacterProfile,
     userProfile: UserProfile,
@@ -488,7 +474,7 @@ export async function requestDailySchedule(
         const request = await buildDailyScheduleRequest(char, userProfile);
         date = request.date;
         const { trySubmitCloudGeneration } = await import('./cloudGen/submit');
-        const context: ScheduleCloudContext = { date: request.date, force, homePrompt: request.homePrompt, ...(request.fixed ? { fixed: request.fixed } : {}) };
+        const context: ScheduleCloudContext = { date: request.date, force, ...(request.fixed ? { fixed: request.fixed } : {}) };
         const outcome = await trySubmitCloudGeneration({
             purpose: 'schedule',
             char: { id: char.id, name: char.name },

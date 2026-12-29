@@ -9,7 +9,7 @@ it('keeps selected roles across groups and requires a portrait for every member'
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const characters = Array.from({ length: 6 }, (_, i) => ({
         id: String(i), name: '演员' + i, groupId: i === 0 ? 'a' : 'b',
-        sprites: i ? { chibi: 'room.png' } : {}, vrState: i ? { chibi: { img:'vr.png' } } : {},
+        specialMomentRecords: i ? { like520_2026: { customData: { charChibi: { dataUrl: '520.png' } } } } : {},
     })) as CharacterProfile[];
     const groups = [{ id:'a', name:'一组' }, { id:'b', name:'二组' }] as CharacterGroup[];
     const apply = vi.fn();
@@ -32,8 +32,7 @@ it('keeps selected roles across groups and requires a portrait for every member'
         expect(host.textContent).toContain('演员0 还没有合影形象');
         expect(button('加入小票合影').disabled).toBe(true);
         expect(host.querySelectorAll('.receipt-look')).toHaveLength(5);
-        expect(host.textContent).toContain('小小窝');
-        expect(host.textContent).toContain('彼方');
+        expect(host.textContent).toContain('特别时光');
         expect(apply).not.toHaveBeenCalled();
     } finally { act(() => root.unmount()); vi.unstubAllGlobals(); }
 });

@@ -152,12 +152,10 @@ PWA:
 'scope: chibi':
   - changed-files:
       - any-glob-to-any-file:
-          - 'apps/room3d/chibi/**'
           - 'apps/CharCreatorDevApp.tsx'
-          - 'components/character/HomeFigure*.tsx'
-          - 'components/character/Chibi*.tsx'
-          - 'utils/chibi*'
-          - 'art/chibi/**'
+          - 'public/like520/character_creator.html'
+          - 'utils/colorWheel*'
+          - 'utils/outfitCollection*'
 
 'scope: memory':
   - changed-files:

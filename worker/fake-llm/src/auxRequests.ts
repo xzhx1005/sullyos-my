@@ -70,8 +70,8 @@ export const AUX_KINDS = {
         match: has('## Task: 生成角色的今日日程 + 意识流独白', '## Task: 生成角色的今日思绪 + 意识流独白'),
         reply: (_t, _u, demo) => JSON.stringify({
             slots: [
-                { startTime: '00:00', activity: '整理思绪', emoji: '💭', homePosition: { kind: 'away' } },
-                { startTime: '08:00', activity: say(demo, '假模型日程', '演示日程'), description: say(demo, '测试用的一格日程', '演示模式的示例日程'), emoji: '💭', homePosition: { kind: 'away' } },
+                { startTime: '00:00', activity: '整理思绪', emoji: '💭' },
+                { startTime: '08:00', activity: say(demo, '假模型日程', '演示日程'), description: say(demo, '测试用的一格日程', '演示模式的示例日程'), emoji: '💭' },
             ],
             flowNarrative: demo
                 ? { preDawn: '这是演示模式的凌晨独白。', morning: '这是演示模式的上午独白。', afternoon: '这是演示模式的下午独白。', evening: '这是演示模式的晚上独白。' }

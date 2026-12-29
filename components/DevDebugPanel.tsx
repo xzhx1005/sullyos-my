@@ -1,4 +1,3 @@
-import HomeCompanionDebug from './HomeCompanionDebug';
 import FakeLlmDebugSection from './FakeLlmDebugSection';
 import { createPortal } from 'react-dom';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -235,7 +234,7 @@ const DevDebugPanel: React.FC = () => {
             window.visualViewport?.removeEventListener('scroll', syncViewport);
         };
     }, [available]);
-    // 展开时量面板真实尺寸（绘制前量好，不闪），内容变高变矮（勾开关、家园数据刷新）也跟着重新约束位置。
+    // 展开时量面板真实尺寸（绘制前量好，不闪），内容变高变矮（勾开关）也跟着重新约束位置。
     useLayoutEffect(() => {
         const panel = panelRef.current;
         if (!available || !open || !panel) return;
@@ -253,7 +252,6 @@ const DevDebugPanel: React.FC = () => {
     const activeCount = useMemo(
         () => (flags.skipPromptBuild ? 1 : 0)
             + (flags.skipEmotionEval ? 1 : 0)
-            + (flags.forceHomeSecretRoll ? 1 : 0)
             + (flags.mergeSystemMessages ? 1 : 0)
             // 「在录」= 总开关开 且 至少勾了一类——否则浮球红点会骗人「在录」其实 isCaptureEnabled
             // 任何类别都返 false。
@@ -546,7 +544,6 @@ const DevDebugPanel: React.FC = () => {
 
                     {/* overscroll-contain：滚到头不把手势传给后面的页面。 */}
                     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4">
-                        <HomeCompanionDebug />
                         <ToggleRow
                             title="跳过 Prompt Build"
                             detail="只发送聊天历史。"
@@ -559,13 +556,6 @@ const DevDebugPanel: React.FC = () => {
                             detail="主回复仍照常发送，但不启动情绪副评估（本地和即时对话都不跑）。"
                             checked={flags.skipEmotionEval}
                             onChange={(checked) => updateFlag('skipEmotionEval', checked)}
-                        />
-                        <div className="h-px bg-white/10" />
-                        <ToggleRow
-                            title="秘密必定命中"
-                            detail="仍需开启情绪评估、有小屋及已完成的对话；同一段不重复生成。"
-                            checked={flags.forceHomeSecretRoll}
-                            onChange={(checked) => updateFlag('forceHomeSecretRoll', checked)}
                         />
                         <div className="h-px bg-white/10" />
                         <ToggleRow

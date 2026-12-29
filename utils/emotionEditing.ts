@@ -28,9 +28,7 @@ export async function editCharacterEmotion(charId: string, original: CharacterBu
             const buffs = (character.activeBuffs || []).flatMap(buff => {
                 if (buff.id !== original.id) return [buff];
                 if (!draft) return [];
-                // A manually changed feeling invalidates its previous model-generated home behavior.
-                const { homeBehavior: _behavior, homeBehaviorAt: _at, ...kept } = buff;
-                return [{ ...kept, label: draft.label.trim(), description: draft.description?.trim() || '', intensity: draft.intensity }];
+                return [{ ...buff, label: draft.label.trim(), description: draft.description?.trim() || '', intensity: draft.intensity }];
             });
             updated = { buffs, buffInjection: editedEmotionInjection(buffs) };
             store.put({ ...character, activeBuffs: buffs, buffInjection: updated.buffInjection });

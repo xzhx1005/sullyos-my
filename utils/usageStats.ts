@@ -57,8 +57,8 @@ export async function countYearReviewRows(characters: Pick<CharacterProfile, 'id
 // ─── 消息累加 ───
 
 /** 私聊、群聊、见面、通话、彼方、小屋，剧情剧场单列为其他。 */
-export type UsageCategory = 'private' | 'group' | 'date' | 'call' | 'vrWorld' | 'home' | 'other';
-export const USAGE_CATEGORIES: UsageCategory[] = ['private', 'group', 'date', 'call', 'vrWorld', 'home', 'other'];
+export type UsageCategory = 'private' | 'group' | 'date' | 'call' | 'vrWorld' | 'other';
+export const USAGE_CATEGORIES: UsageCategory[] = ['private', 'group', 'date', 'call', 'vrWorld', 'other'];
 
 type CellField = 'total' | 'user' | 'assistant' | 'userChars' | 'assistantChars'
     | 'image' | 'emoji' | 'voice' | 'calls' | 'callSeconds' | 'openings' | UsageCategory;
@@ -103,7 +103,7 @@ function categoryOf(m: Message): UsageCategory {
     if (source === 'date') return 'date';
     if (source === 'call' || source === 'call-end-popup') return 'call';
     if (m.type === 'vr_card') return 'vrWorld';
-    if (source === 'home' || m.type === 'secret_note') return 'home';
+    if (source === 'home' || m.type === 'secret_note' || m.type === 'world_card') return 'other';
     if (source === 'story_theater' || source === 'story_theater_memory') return 'other';
     return 'private';
 }

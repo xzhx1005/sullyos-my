@@ -8,7 +8,7 @@ it('reports only the fixed feature and entry labels', () => {
     trackBibiEntry('app'); trackBibiEntry('phone'); trackBibiFeature('relations');
     expect(vi.mocked(trackEvent).mock.calls).toEqual([
         ['体验彼方万圣节',{功能:'更换装扮'}],['体验彼方万圣节',{功能:'收到节日赠礼'}],['体验彼方万圣节',{功能:'回看对话'}],
-        ['进入哔哔',{入口:'独立App'}],['进入哔哔',{入口:'家园小手机'}],['打开哔哔功能',{功能:'关注与身份关系'}],
+        ['进入哔哔',{入口:'独立App'}],['进入哔哔',{入口:'嵌入'}],['打开哔哔功能',{功能:'关注与身份关系'}],
     ]);
 });
 it('drops private strings, arbitrary IDs, dialogue choices and future unknown actions', () => {

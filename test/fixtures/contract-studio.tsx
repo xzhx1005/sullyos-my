@@ -139,7 +139,7 @@ function Studio() {
     const os={theme,updateTheme:async(patch:Partial<OSTheme>)=>{
         if(patch.timeContractPinnedCovers) setPins(patch.timeContractPinnedCovers);
         if(patch.launcherWidgetInstances) setCards(old=>old.map((v,i)=>patch.launcherWidgetInstances?.['widget:anniversary#'+i]?.config || v));
-    },characters:roles,activeCharacterId:aiven.id,characterGroups,groups:[],userProfile:{id:'studio-user',name:'小满',avatar:'/kanata-halloween/black-cat.png',perCharAvatars:{[aiven.id]:'/room3d/thumbnails/pet_cat.png'},bio:'喜欢一起散步和旅行。'},
+    },characters:roles,activeCharacterId:aiven.id,characterGroups,groups:[],userProfile:{id:'studio-user',name:'小满',avatar:'/kanata-halloween/black-cat.png',bio:'喜欢一起散步和旅行。'},
         isDataLoaded:true,unreadMessages:{},customIcons:{},apiConfig:{baseUrl:DEMO_MODEL_BASE,model:DEMO_MODEL_ID,apiKey:'local-demo'},
         closeApp:()=>show('calendar'),openApp:(id:AppID)=>{if(id===AppID.Appearance) document.querySelector<HTMLSelectElement>('#studio-theme')?.focus();else setScreen(id === AppID.LifeRecord ? 'life' : id === AppID.User ? 'user' : 'events');},
         addToast:(text:string)=>setToast(text)};

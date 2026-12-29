@@ -71,10 +71,8 @@ import { buildClaudeProxyCompatibilityBody, shouldRetryClaudeProxyCompatibility 
 import { applyEmotionEvalRaw, extractAssistantText } from '../utils/emotionApply';
 import { announceChatGen, CHAT_GEN_EVENTS } from '../utils/chatGenEvents';
 import { isEmotionEvalSkipped } from '../utils/devDebug';
-import {prepareHomeSecretTask,failHomeSecretTask} from '../utils/homeSecrets';
 import {prepareFriendFeedEmotionTask, releaseFriendFeedEmotionTask, acknowledgeFriendFeedNotices,stageFriendFeedCloudTask} from '../utils/friendFeedEmotion';
 import {prepareFriendFeedMainTask,friendFeedUserDisclosure} from '../utils/friendFeedMain';
-import type {SecretNoteOriginPromise} from '../utils/secretNote';
 import type { WorldbookSceneId } from '../utils/worldbookScenes';
 import {
     computeContextRangeSnapshot,
@@ -292,28 +290,20 @@ export async function evaluateEmotionBackground(
     apiMessages: Array<{ role: string; content: any }>,
     api: { baseUrl: string; apiKey: string; model: string; stream?: boolean },
     signal?: AbortSignal,
-    secretOrigin?: SecretNoteOriginPromise,
     metaOverride?: Partial<ApiCallMeta>,
 ): Promise<string | null> {
     // 全局横幅「xx 正在感受…」（ChatBroadcast）。这里是所有本地评估路径的汇聚点
     // （主链路 fire & forget / OSContext 主动消息），在函数级
     // start/finally 派发一次即可全覆盖；即时对话的 worker 评估另行点灯。
     announceChatGen(CHAT_GEN_EVENTS.emotionStart, { charId: charData.id, charName: charData.name });
-    let secretTask: Awaited<ReturnType<typeof prepareHomeSecretTask>> = undefined;
     let friendFeedTask: Awaited<ReturnType<typeof prepareFriendFeedEmotionTask>> = undefined;
     try {
-        if (signal?.aborted) return null;
-        try { if (secretOrigin) secretTask = await prepareHomeSecretTask(charData, apiMessages); }
-        catch (error) {
-            console.warn('[Home secrets] Could not prepare task', error);
-            announceChatGen(CHAT_GEN_EVENTS.emotionFailed, {charId: charData.id, charName: charData.name, reason: '秘密任务准备失败，本轮继续正常情绪评估'});
-        }
         if (signal?.aborted) return null;
         try { friendFeedTask = await prepareFriendFeedEmotionTask(charData.id); }
         catch (error) { console.warn('[Friend feed] Could not prepare browsing task', error); }
         if (signal?.aborted) return null;
         const prompt = buildEmotionEvalPrompt(charData, userProfile, mainSystemPrompt, apiMessages, true,
-            (friendFeedTask?.prompt || '') + (secretTask?.prompt || ''));
+            friendFeedTask?.prompt || '');
 
         const baseUrl = api.baseUrl.replace(/\/+$/, '');
         const headers = {
@@ -386,9 +376,7 @@ export async function evaluateEmotionBackground(
             return null;
         }
         if (signal?.aborted) return null;
-        const origin = secretTask ? await secretOrigin : undefined;
-        if (signal?.aborted) return null;
-        return await applyEmotionEvalRaw(raw, charData, secretTask?.id, origin);
+        return await applyEmotionEvalRaw(raw, charData);
     } catch (e: any) {
         if (signal?.aborted) return null;
         console.warn('🎭 [Emotion] Evaluation failed:', e.message);
@@ -402,18 +390,13 @@ export async function evaluateEmotionBackground(
             try { await releaseFriendFeedEmotionTask(charData.id, friendFeedTask.id); }
             catch (error) { console.warn('[Friend feed] Could not release unfinished browsing task', error); }
         }
-        if (secretTask) {
-            try { await failHomeSecretTask(charData.id, secretTask.id); }
-            catch (error) { console.warn('[Home secrets] Could not release unfinished task', error); }
-        }
         announceChatGen(CHAT_GEN_EVENTS.emotionEnd, { charId: charData.id, charName: charData.name });
     }
 }
 
 interface UseChatAIProps {
-    /** 世界书生效场景：私聊（含家园手机里打开的私聊）传 chat.private，QQ 桥传 chat.qqBridge。 */
+    /** 世界书生效场景：私聊传 chat.private，QQ 桥传 chat.qqBridge。 */
     worldbookScene: WorldbookSceneId;
-    homePhoneContext?: () => string;
     char: CharacterProfile | undefined;
     userProfile: UserProfile;
     apiConfig: any;
@@ -452,7 +435,6 @@ export const useChatAI = ({
     translationConfig,
     memoryPalaceConfig,
     updateCharacter,
-    homePhoneContext,
     worldbookScene,
 }: UseChatAIProps) => {
 
@@ -863,7 +845,6 @@ export const useChatAI = ({
             const payload = await replyStep(async () => stageT('payload', buildChatRequestPayload({
                 scene: worldbookScene,
                 char: charForGen, userProfile, groups, emojis, categories,
-                homePhoneContext:homePhoneContext?.(),
                 historyMsgs: contextMsgs,
                 recentMsgsHint: currentMsgs,
                 contextLimit: limit,
@@ -939,8 +920,7 @@ export const useChatAI = ({
             // 上云模式不受影响：worker 那边自己安排评估的时机。
             const fireLocalEmotionEval = (emotionEvalEnabled && !instantChatRoute && emotionApi) ? () => {
                 setEmotionStatus('evaluating');
-                evaluateEmotionBackground(charForGen, userProfile, systemPrompt, cleanedApiMessages, emotionApi, replyRun.signal,
-                    replyRun.secretSourceIds.then(ids => ids.length ? {source: 'chat' as const, messageIds: ids} : undefined))
+                evaluateEmotionBackground(charForGen, userProfile, systemPrompt, cleanedApiMessages, emotionApi, replyRun.signal)
                     .then((innerState) => {
                         if (innerState) setEvolvedNarrative(innerState);
                     })
@@ -950,8 +930,7 @@ export const useChatAI = ({
             } : null;
             // 交给云端跑的那份评估配置（提示词模板 + 副 API 凭据），即时对话把它放进任务
             // metadata.amsgEmotionEval（那份走加密信封）。
-            // Cloud callbacks cannot prove ownership of every local reply bubble yet.
-            // Do not generate unowned secrets; ordinary cloud emotion evaluation continues.
+            // 秘密小纸条已下线，这里只为云端情绪评估准备好友圈浏览任务。
             let cloudFriendFeedTask: Awaited<ReturnType<typeof prepareFriendFeedEmotionTask>>;
             if (emotionEvalEnabled && instantChatRoute && emotionApi) {
                 try { cloudFriendFeedTask = await prepareFriendFeedEmotionTask(charForGen.id); }
@@ -964,7 +943,6 @@ export const useChatAI = ({
                     prompt: buildEmotionEvalPrompt(
                         charForGen, userProfile, systemPrompt, cleanedApiMessages, false, cloudFriendFeedTask?.prompt
                     ),
-                    homeSecretRequestId: undefined,
                     api: { baseUrl: emotionApi.baseUrl, apiKey: emotionApi.apiKey, model: emotionApi.model },
                 }
                 : undefined;

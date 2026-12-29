@@ -18,7 +18,7 @@ export function trackHalloweenFeature(value: unknown): void {
 
 export function trackBibiEntry(value: unknown): void {
     if (value === 'app') trackEvent('进入哔哔', { 入口: '独立App' });
-    else if (value === 'phone') trackEvent('进入哔哔', { 入口: '家园小手机' });
+    else if (value === 'phone') trackEvent('进入哔哔', { 入口: '嵌入' });
 }
 
 export function trackBibiFeature(value: unknown): void {

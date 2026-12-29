@@ -2,7 +2,7 @@
  * furnitureIcons — SVG 家具图标 Data URI
  *
  * 将手绘风格的 SVG 家具图标编码为 data URI，
- * 供 RoomApp 等需要 image URL 的场景使用。
+ * 供桌面宠物小屋等需要 image URL 的场景使用。
  * 比 Twemoji 更精致、更有设计感。
  */
 

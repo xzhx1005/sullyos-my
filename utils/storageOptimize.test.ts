@@ -855,7 +855,7 @@ describe('优化资源存储（一次性批量迁移）', () => {
 
         const c = (await DB.getAllCharacters()).find(x => x.id === 'c1') as any;
         expect(isBlobRef(c.avatar)).toBe(true);             // 头像照转
-        expect(c.chibiStudio.like520.img).toBe(TINY_JPEG);  // 刻意保持 dataURL，见 docs/chibi-studio.md
+        expect(c.chibiStudio.like520.img).toBe(TINY_JPEG);  // 刻意保持 dataURL
         expect(c.personality).toBe('话很少');
         expect(r.converted).toBe(1);
     });

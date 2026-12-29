@@ -394,13 +394,6 @@ describe('identifyNetworkRequestSource（多来源精确识别）', () => {
             method: 'GET',
             endpoints: baseEndpoints,
         }).source).toBe('装扮 · 美化分享码服务');
-
-        expect(identifyNetworkRequestSource({
-            url: 'https://friedsully.com/room3d/catalog.json',
-            method: 'GET',
-            pageOrigin: 'https://friedsully.com',
-            endpoints: baseEndpoints,
-        }).source).toBe('本机资源 · 3D 家园模型/动作素材');
     });
 });
 

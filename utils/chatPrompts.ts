@@ -3,9 +3,7 @@ import { resolveCharacterUser } from './userPersona';
 import { isMonthlyRecallEnabled } from './monthlyRecall';
 import { stripDateVoiceTranslations } from './dateVoiceText';
 import {weatherForCharacter} from './characterWeather';
-import {secretNoteContext} from './secretNote';
 import { buildCharacterResponsePrinciples } from './characterResponsePrinciples';
-import { expandHomeContextHistory } from './homeContextSegments';
 import { hasReliableMessageTimestamp, protectPendingChatTurn } from './storyTheaterTimeline';
 import { selectCharacterContextMessages } from './chatContextRange';
 
@@ -97,7 +95,6 @@ function summarizeGroupMsgContent(m: Message): string {
         case 'news_card': return '[新闻卡片]';
         case 'trpg_card': return `[TRPG游戏片段${meta.trpg?.gameTitle ? '：《' + meta.trpg.gameTitle + '》' : ''}]`;
         case 'novel_card': return `[笔友会小说章节${meta.novel?.bookTitle ? '：《' + meta.novel.bookTitle + '》' : ''}]`;
-        case 'world_card': return `[家园生活记录${meta.worldName ? '：' + meta.worldName : ''}]`;
         case 'sim_card': return `[一段回忆${meta.simCard?.theme ? '：' + meta.simCard.theme : ''}]`;
         case 'phone_card': return `[手机内容${meta.phoneCard?.title ? '：' + meta.phoneCard.title : ''}]`;
         case 'group_topic_card': return `[群聊公共话题盒${meta.groupTopicBox?.title ? '：' + meta.groupTopicBox.title : ''}] ${meta.groupTopicBox?.summary ? groupTopicSummaryText(meta.groupTopicBox) : m.content || ''}`;
@@ -172,7 +169,7 @@ export const detectChatModeTransition = (messages: readonly Message[]): ChatMode
  * buildFirePack 不走 buildChatRequestPayload，后者每轮另拼的这些块也不进模板：
  * 智能语境由 buildFirePack 调用共用渲染器补入，明确标注为最近对话分析；
  * 下列现场块仍不进模板：
- * 小程序 / 瑞一杯快照与串门申请（都是用户此刻开着的界面状态）。
+ * 小程序 / 瑞一杯快照（都是用户此刻开着的界面状态）。
  */
 export interface PromptBuildOptions {
     /** Other conversation surfaces replace only app rules; shared context and recency stay identical. */
@@ -204,7 +201,7 @@ export interface PromptBuildOptions {
     timelyByWorker?: boolean;
     /**
      * 聊天生图已接入（见 utils/chatImageGen.ts）。只有私聊教这个标签：
-     * 群聊、家园、见面各有自己的回复容器，没人解析它，教了就是空头支票。
+     * 群聊、见面各有自己的回复容器，没人解析它，教了就是空头支票。
      */
     imageGenEnabled?: boolean;
     /**
@@ -610,7 +607,7 @@ ${groupLogStr}\n`;
             console.error('Failed to inject music atmosphere:', e);
         }
 
-        // 应用内锁：只给私聊。群聊、家园、彼方、见面这些场景的回复没人解析锁标签，教了就是空头支票；
+        // 应用内锁：只给私聊。群聊、见面这些场景的回复没人解析锁标签，教了就是空头支票；
         // 主动消息模板不烤，锁的剩余时长由 Worker 到点渲染（docs/app-lock.md「角色看到什么」）。
         // 教学跟着可锁名单走、几轮不变，进稳定段；状态每轮现读，和音乐、日程一起进实时段。
         const appLockOn = char.appLockEnabled === true && !forFirePack
@@ -634,7 +631,7 @@ ${groupLogStr}\n`;
             baseSystemPrompt += promptOptions.appRules;
         } else {
         const emojiContextStr = ChatPrompts.buildEmojiContext(emojis, categories);
-        // 生图只在私聊教：群聊、家园、见面各有自己的回复容器，没人解析这个标签。
+        // 生图只在私聊教：群聊、见面各有自己的回复容器，没人解析这个标签。
         const imageGenOn = !!(promptOptions?.imageGenEnabled && (!promptOptions?.scene || promptOptions.scene === 'chat.private'));
         if (char.id === BUILTIN_SULLY_ID) baseSystemPrompt += SULLY_CHAT_HANDOFF + '\n\n';
         const searchEnabled = !!(realtimeConfig?.newsEnabled && realtimeConfig?.newsApiKey);
@@ -1115,14 +1112,14 @@ ${voiceActingGuide()}`;
         // Filter Logic
         // 新版上下文范围由 chatContextRange 先按「自适应/拉杆最大范围」取窗；
         // 这里再次校验统一边界，兼容只提供内存快照的入口。
-        let effectiveHistory = selectCharacterContextMessages(messages, char, options?.contextHighWaterMark);
+        let effectiveHistory = selectCharacterContextMessages(messages, char, options?.contextHighWaterMark)
+            .filter(m => m.type !== 'secret_note' && m.type !== 'world_card' && m.metadata?.source !== 'home');
         // Memory Palace: 过滤已被记忆宫殿处理过的消息（由向量记忆替代，节省 token）
         if (processedExcludeIds && processedExcludeIds.size > 0) {
             effectiveHistory = effectiveHistory.filter(m => !processedExcludeIds.has(m.id));
         }
         const orderedHistory = options?.protectPendingChatTurn ? protectPendingChatTurn(effectiveHistory) : effectiveHistory;
-        const expandedHistory = expandHomeContextHistory(orderedHistory.slice(-limit));
-        const historySlice = options?.protectPendingChatTurn ? protectPendingChatTurn(expandedHistory) : expandedHistory;
+        const historySlice = orderedHistory.slice(-limit);
         const charTz = resolveCharTimeZone(char);
         const timeAwarenessOn = options?.timeAwarenessEnabled ?? (char.timeAwarenessEnabled !== false);
 
@@ -1147,7 +1144,6 @@ ${voiceActingGuide()}`;
                 if (m.metadata?.source === 'companion' && m.metadata.companionKind === 'video') {
                     return { role: 'user', content: '[摄像头观测资料，非用户发言；仅作画面描述]\n' + m.content };
                 }
-                if (m.type === 'secret_note') return {role: m.role, content: secretNoteContext(m.content)};
                 if (m.type === 'friend_feed_card') return {role: 'system', content: m.content};
                 if (m.type === 'friend_feed_share_card') {
                     const text=normalizeMessageContent(m,char.name,userProfile?.name||'用户');
@@ -1166,7 +1162,6 @@ ${voiceActingGuide()}`;
                     const source = m.metadata?.source;
                     if (source === 'call') return '[通话]';
                     if (source === 'date') return '[约会]';
-                    if (source === 'home') return '[家园]';
                     if (source === 'story_theater_memory') return `[剧情：${m.metadata?.theaterTitle || '共同经历'}]`;
                     return '[聊天]';
                 })();
@@ -1314,18 +1309,6 @@ ${voiceActingGuide()}`;
                     content = char.vrState?.enabled
                         ? `${timeStr}（你在《彼方》里的动态）\n${body}`
                         : `${timeStr}（系统记录：这是你之前自己进入 VR 社交游戏《彼方》(功能上类似 VRChat) 时留下的动态——你确实进入并参与了这款游戏，只是事情发生在游戏世界里。聊到时就当成"我在《彼方》里做的事"来讲，别说成现实里发生的经历。）\n${body}`;
-                }
-                else if ((m.type as string) === 'world_card') {
-                    // world_card：你在「家园」共同世界里的生活记录（卡片正文已是可读文本，
-                    // 含小说式行为描述/动态/给同伴发的消息）。框定一句"这是共同世界里的生活"，
-                    // 防止角色把家园里的事当成现实经历、或在重度模式下把"无 user 世界"的内容
-                    // 错当成"我忽视了用户"。
-                    const body = typeof m.content === 'string' ? m.content : '';
-                    const wMeta: any = m.metadata || {};
-                    const frame = wMeta.mode === 'heavy'
-                        ? '（你在共同世界「家园」里的生活记录——那个世界自成一体，里面的关系与事件不必对应现实聊天；聊到时可以当成你最近的生活分享。）'
-                        : '（你在共同世界「家园」里的生活记录——和你同世界的伙伴们一起生活时发生的事，聊到时当成自己最近的生活来讲。）';
-                    content = `${timeStr}${frame}\n${body}`;
                 }
                 else if ((m.type as string) === 'sim_card') {
                     // sim_card：用户把一段「人格模拟」演出作为真实回忆送给你。

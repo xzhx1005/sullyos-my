@@ -12,7 +12,7 @@ export interface ConfirmRequestOptions {
 
 /**
  * 基于 Promise 的应用内二次确认 Hook。
- * 页面级组件可直接默认渲染（便于限定在家园小手机作用域及常规单测宿主节点内）；
+ * 页面级组件可直接默认渲染（便于限定在组件作用域及常规单测宿主节点内）；
  * 若调用方自身位于 <Modal> 或带 transform 的抽屉内部，请传 `{ portal: true }`。
  */
 export function useConfirmDialog(options?: { portal?: boolean; zIndex?: number }): {

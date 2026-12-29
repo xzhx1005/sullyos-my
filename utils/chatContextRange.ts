@@ -161,9 +161,6 @@ export const loadCharacterContextRange = async (
     beforeId?: number,
 ): Promise<ContextRangeSnapshot> => {
     let started = performance.now();
-    await DB.ensureHomeContextMessages(char.id);
-    onTiming?.("家园历史同步检查", Math.round(performance.now()-started));
-    started = performance.now();
     const mode = resolveContextRangeMode(char);
     const localHwm = getMemoryPalaceHighWaterMarkForContext(char.id);
     const hwm = mode === 'adaptive' && localHwm === 0

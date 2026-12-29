@@ -11,7 +11,6 @@ import {
 } from './scheduleGenerator';
 import { putCloudGenJob } from './cloudGen/registry';
 import { lander } from './cloudGen/landers/schedule';
-import { HOME_VISITS_KEY, readHomeVisits } from './homeVisits';
 import type { CloudGenJobRecord, CloudGenResponse, CloudGenSubmitInput } from './cloudGen/types';
 
 const mocks = vi.hoisted(() => ({ submit: vi.fn(), markDirty: vi.fn() }));
@@ -107,7 +106,7 @@ describe('本机与云端用同一份请求', () => {
         expect(input.params).toEqual({ temperature: localBody.temperature, max_tokens: localBody.max_tokens });
         expect(input.api).toBe(config);
         expect(input.apiMeta).toEqual(localMeta);
-        expect(input.context).toEqual({ date: getScheduleDateKey(char), force: true, homePrompt: false });
+        expect(input.context).toEqual({ date: getScheduleDateKey(char), force: true });
     });
 
     it('同一份响应，云端落地和本机解析出的日程一样（generatedAt 取交出时刻）', async () => {
@@ -115,7 +114,7 @@ describe('本机与云端用同一份请求', () => {
         await DB.saveCharacter(char);
         vi.stubGlobal('fetch', okFetch());
         const local = await generateDailyScheduleForChar(char, user, config, true);
-        const job = record(char.id, { date: getScheduleDateKey(char), force: true, homePrompt: false });
+        const job = record(char.id, { date: getScheduleDateKey(char), force: true });
         expect(await lander.land(reply(PAYLOAD), job, info(char.id))).toBe('landed');
         const saved = await DB.getDailySchedule(char.id, getScheduleDateKey(char));
         expect({ ...saved, generatedAt: 0 }).toEqual({ ...local, generatedAt: 0 });
@@ -170,7 +169,7 @@ describe('落地规则', () => {
             slots: [{ startTime: '02:30', activity: '看星星' }, { activity: '未给时间的聚餐' }],
             flowNarrative: { evening: '晚饭已经吃了。' },
         };
-        expect(await lander.land(reply(payload), record(char.id, { date, force: true, homePrompt: false }), info(char.id))).toBe('landed');
+        expect(await lander.land(reply(payload), record(char.id, { date, force: true }), info(char.id))).toBe('landed');
         const { getDailyScheduleForChar } = await import('./dailySchedule');
         const withBooking = await getDailyScheduleForChar(char);
         expect(withBooking?.slots.map(s => [s.startTime, s.activity])).toEqual([['00:00', '生日电话'], ['02:30', '看星星']]);
@@ -185,7 +184,7 @@ describe('落地规则', () => {
         const char = makeChar('land-stale');
         await DB.saveCharacter(char);
         const save = vi.spyOn(DB, 'saveDailySchedule');
-        expect(await lander.land(reply(PAYLOAD), record(char.id, { date: '2026-11-23', force: true, homePrompt: false }), info(char.id))).toBe('discarded');
+        expect(await lander.land(reply(PAYLOAD), record(char.id, { date: '2026-11-23', force: true }), info(char.id))).toBe('discarded');
         expect(save).not.toHaveBeenCalled();
     });
 
@@ -194,7 +193,7 @@ describe('落地规则', () => {
         await DB.saveCharacter(char);
         const old = existingSchedule(char);
         await DB.saveDailySchedule(old);
-        expect(await lander.land(reply(PAYLOAD), record(char.id, { date: old.date, force: false, homePrompt: false }), info(char.id))).toBe('discarded');
+        expect(await lander.land(reply(PAYLOAD), record(char.id, { date: old.date, force: false }), info(char.id))).toBe('discarded');
         expect((await DB.getDailySchedule(char.id, old.date))?.slots).toEqual(old.slots);
     });
 
@@ -203,33 +202,8 @@ describe('落地规则', () => {
         await DB.saveCharacter(char);
         const old = existingSchedule(char);
         await DB.saveDailySchedule(old);
-        expect(await lander.land(reply(PAYLOAD), record(char.id, { date: old.date, force: true, homePrompt: false }), info(char.id))).toBe('landed');
+        expect(await lander.land(reply(PAYLOAD), record(char.id, { date: old.date, force: true }), info(char.id))).toBe('landed');
         expect((await DB.getDailySchedule(char.id, old.date))?.slots.map(s => s.activity)).toEqual(['值夜班', '买菜', '画草稿']);
-    });
-
-    it('请求时要了家园位置、落地时房间已删：按失败收尾，计入退避', async () => {
-        const char = makeChar('land-room', {
-            homeDefinition: { kind: 'between-worlds', notes: '' },
-            home3D: { version: 1, activeRoomId: 'kept', rooms: [{ id: 'kept', name: '客厅', level: 0, x: 0, z: 0, items: [] }] },
-        } as any);
-        await DB.saveCharacter(char);
-        const payload = { slots: [{ startTime: '15:00', activity: '直播', homePosition: { kind: 'home', roomId: 'deleted' } }] };
-        expect(await lander.land(reply(payload), record(char.id, { date: getScheduleDateKey(char), force: true, homePrompt: true }), info(char.id)))
-            .toEqual({ failed: expect.objectContaining({ code: 'invalid-output' }) });
-        expect(await DB.getDailySchedule(char.id, getScheduleDateKey(char))).toBeNull();
-        expect(isScheduleRetryBackedOff(char.id, getScheduleDateKey(char))).toBe(true);
-    });
-
-    it('开始时间已过的串门申请只丢这一项，日程照常保存', async () => {
-        await DB.saveAsset(HOME_VISITS_KEY, JSON.stringify({ version: 1, visits: [] }));
-        const host = makeChar('visit-host', { home3D: { version: 1, activeRoomId: 'r', rooms: [{ id: 'r', name: '客厅', level: 0, x: 0, z: 0, items: [] }] } } as any);
-        const guest = makeChar('visit-guest', { phoneState: { contacts: [{ kind: 'real', linkedCharId: host.id, status: 'friend', affinity: 80 }] } } as any);
-        await DB.saveCharacter(host);
-        await DB.saveCharacter(guest);
-        const payload = { ...PAYLOAD, homeVisits: [{ hostId: host.id, startTime: '08:00', endTime: '09:00', purpose: '串门' }] };
-        expect(await lander.land(reply(payload), record(guest.id, { date: getScheduleDateKey(guest), force: true, homePrompt: false }), info(guest.id))).toBe('landed');
-        expect((await DB.getDailySchedule(guest.id, getScheduleDateKey(guest)))?.slots).toHaveLength(3);
-        expect(await readHomeVisits()).toEqual([]);
     });
 });
 
@@ -259,7 +233,7 @@ describe('生成闸门按角色', () => {
 
     it('云端有一份在飞：算正在生成，不再拼请求也不再交', async () => {
         const char = makeChar('gate-cloud');
-        putCloudGenJob(record(char.id, { date: getScheduleDateKey(char), force: false, homePrompt: false }));
+        putCloudGenJob(record(char.id, { date: getScheduleDateKey(char), force: false }));
         expect(isScheduleGeneratingFor(char.id)).toBe(true);
         const fetch = okFetch();
         vi.stubGlobal('fetch', fetch);
@@ -288,13 +262,13 @@ describe('失败退避', () => {
     it('云端失败（onFailed 或登记表里的 failed 记录）同样进退避，只管同一天', async () => {
         const char = makeChar('backoff-cloud');
         const date = getScheduleDateKey(char);
-        await lander.onFailed!(record(char.id, { date, force: false, homePrompt: false }), { code: 'x', message: 'x' });
+        await lander.onFailed!(record(char.id, { date, force: false }), { code: 'x', message: 'x' });
         expect(isScheduleRetryBackedOff(char.id, date)).toBe(true);
         expect(isScheduleRetryBackedOff(char.id, '2026-11-25')).toBe(false);
 
         // 刷新后内存没了，靠登记表那条 failed 撑住
         const other = makeChar('backoff-registry');
-        putCloudGenJob(record(other.id, { date, force: false, homePrompt: false }, { status: 'failed', settledAt: Date.now() }));
+        putCloudGenJob(record(other.id, { date, force: false }, { status: 'failed', settledAt: Date.now() }));
         expect(isScheduleRetryBackedOff(other.id, date)).toBe(true);
         vi.setSystemTime(Date.now() + SCHEDULE_RETRY_BACKOFF_MS + 1000);
         expect(isScheduleRetryBackedOff(other.id, date)).toBe(false);

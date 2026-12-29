@@ -31,13 +31,11 @@ vi.mock('../context/OSContext', () => ({useOS: () => ({characters: m.chars, user
 vi.mock('./friendFeedReplies', () => ({runImmediateFriendReplies: vi.fn()}));
 vi.mock('./friendFeedRefresh', () => ({refreshFriendFeed: vi.fn(async()=>({message:'刷新完成',warnings:[]}))}));
 vi.mock('../apps/Chat', () => ({default: () => React.createElement('div', null, '原有信息页面')}));
-vi.mock('../apps/room3d/HomePhotoMode', () => ({default: () => React.createElement('div', null, '原有相机页面')}));
-const editor = {setPhoneReply: vi.fn(), getHomeScene: () => ({present: true, roomName: '客厅'})};
 let hosts: HTMLElement[], roots: ReturnType<typeof createRoot>[];
 async function settle(host: HTMLElement) {
     for (let attempt = 0; attempt < 100; attempt++) {
         await act(async () => {await new Promise(resolve => setTimeout(resolve, 10));});
-        if (!host.querySelector('.friend-feed-loading,.home-phone-loading')) return;
+        if (!host.querySelector('.friend-feed-loading')) return;
     }
     throw new Error('哔哔未完成读取');
 }

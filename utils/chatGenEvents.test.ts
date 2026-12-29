@@ -12,7 +12,7 @@ import {
 // SSR 环境也会被调用，不能因为广播而抛错拖垮主流程）。
 
 describe('chatGenEvents', () => {
-    it('家园信息页算正在阅读，后台或关闭后还原正式视图', () => {
+    it('嵌入的信息页算正在阅读，后台或关闭后还原正式视图', () => {
         vi.stubGlobal('document', {hidden:false});
         setChatViewSnapshot(false, null);
         const close=registerEmbeddedChatView('home-char');

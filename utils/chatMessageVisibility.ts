@@ -14,6 +14,7 @@ export const chatPreviewText = (message: Pick<Message, 'type' | 'content'>): str
 export const isVisibleChatMessage = (message: Message, hideSystemLogs = false): boolean => (
     !message.groupId
     && message.type !== 'secret_note'
+    && message.type !== 'world_card'
     && message.metadata?.source !== 'date'
     && message.metadata?.source !== 'call'
     && message.metadata?.source !== 'home'

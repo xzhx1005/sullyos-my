@@ -34,14 +34,11 @@ import {restoreDecorationMedia} from './decorationMediaBackup';
 import {exportBeautyPreferences,importBeautyPreferences} from './beautyPreferencesBackup';
 import {exportBeautyAuthorBackup,importBeautyAuthorBackup} from './beautyAuthorBackup';
 import { toMountedWorldbook, worldbookSwitchesDiffer } from './worldbook';
-import { persistCharacterWithHomeMessages } from './homeMessageBridge';
 import { buildPhoneEvidenceChatCard, phoneEvidenceDeliveryId, applyPhoneEvidenceChatLink, PHONE_EVIDENCE_SYNCED } from './phoneEvidence';
 import { mergePhoneGeneration, PHONE_GENERATION_COMMITTED, type PhoneGeneration } from './phoneGeneration';
 import { calibratedDeliveryKey } from './chatDeliveryReceipts';
-import {deleteLinkedSecretNotes, announceSecretNotesChanged} from './secretNote';
 import { ensureStoryTimelineRepair, invalidateStoryTimelineRepair } from './storyTheaterTimeline';
 
-import { orderWorldEpisodes } from './worldHome/episodeOrder';
 import type { InstalledCustomApp, CustomAppDataRecord } from './customApps/types';
 import { sanitizeRestoredCustomApps } from './customApps/restoredApps';
 
@@ -57,16 +54,14 @@ import {
     LifeRecord, MedPlan, LifeRecordSettings, WorkoutRoutine, CharacterGroup,
     LIFE_RECORD_MODULES,
     VRWorldNovel, VRNovelAnnotation, CustomCreatorPart, VRMusicRoomState, VRGuestbookState, VRScript, VRStagedPlay, VRLetter,
-    WorldProfile, WorldEpisode, StoryTheaterEntry, StoryTheaterPreset, StoryTheaterMask
+    StoryTheaterEntry, StoryTheaterPreset, StoryTheaterMask
 } from '../types';
 import { exportLuckinLocal, importLuckinLocal, exportMcdLocal, importMcdLocal } from './mcdLuckinBackup';
 import { exportMcpLocal, importMcpLocal } from './mcpClient';
-import { exportHome3DLocal, importHome3DLocal, HOME3D_LOCAL_KEYS } from './home3DBackup';
 import { exportAmsg2GlobalConfig, importAmsg2GlobalConfig } from './activeMsgStore';
 import { exportUserLocationSettings, importUserLocationSettings } from './userLocationBackup';
 import { exportSubtitleSettings, importSubtitleSettings } from './chatTranslationStyle';
 import { validateUserLocationConfig } from './userLocationPrivacy';
-import { exportWorldHomeLocal, importWorldHomeLocal } from './worldHome/localBackup';
 import { exportDesktopSkinLocal, importDesktopSkinLocal } from './desktopSkinBackup';
 import { isMediaOnlyBackup, pendingBackupField, readBackupField } from './backupFormat';
 
@@ -731,27 +726,6 @@ export function openSpaceDB(id: string): Promise<IDBDatabase> {
 }
 export const openDB = () => { assertUserSpaceAvailable(SESSION_SPACE_ID); return openSpaceDB(SESSION_SPACE_ID); };
 
-/**
- * 家园关系条读时迁移：早期格式是无序对 {aId,bId}（双方共用一个数值），
- * 现为有向 {fromId,toId}（你对ta ≠ ta对你）。旧边拆成两条对称有向边，数值/关系名照抄，
- * 之后各自的演绎会让两边自然分化。
- */
-const normalizeWorldRelationships = (world: WorldProfile): WorldProfile => {
-    const rels = world.relationships || [];
-    if (!rels.some((r: any) => r.aId !== undefined)) return world;
-    const out: WorldProfile['relationships'] = [];
-    const has = (fromId: string, toId: string) => out.some(r => r.fromId === fromId && r.toId === toId);
-    for (const r of rels as any[]) {
-        if (r.aId !== undefined && r.bId !== undefined) {
-            if (!has(r.aId, r.bId)) out.push({ fromId: r.aId, toId: r.bId, label: r.label, value: r.value ?? 50 });
-            if (!has(r.bId, r.aId)) out.push({ fromId: r.bId, toId: r.aId, label: r.label, value: r.value ?? 50 });
-        } else if (r.fromId !== undefined && r.toId !== undefined && !has(r.fromId, r.toId)) {
-            out.push(r);
-        }
-    }
-    return { ...world, relationships: out };
-};
-
 const seededSafetySpaces = new Set<string>();
 function queueIdleSafetySeed(db: IDBDatabase, spaceId: string, characters: readonly CharacterProfile[]) {
     if (!characters.length || seededSafetySpaces.has(spaceId)) return;
@@ -893,7 +867,13 @@ export const DB = {
   saveCharacter: async (character: CharacterProfile): Promise<void> => {
     const db = await openDB();
     const cleaned = withoutRuntimeRecall(character);
-    await persistCharacterWithHomeMessages(db, cleaned, clearStaleMemoryMirror);
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(STORE_CHARACTERS, 'readwrite');
+      transaction.objectStore(STORE_CHARACTERS).put(cleaned);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error || new Error('角色保存中断'));
+    });
     scheduleCharacterSafetySnapshot(SESSION_SPACE_ID, cleaned);
   },
 
@@ -941,16 +921,6 @@ export const DB = {
   },
 
   ensureStoryTheaterTimestamps: async () => ensureStoryTimelineRepair(await openDB()),
-
-  ensureHomeContextMessages: async (charId: string): Promise<void> => {
-    const db = await openDB();
-    const migrated = await new Promise<boolean>((resolve, reject) => {
-      const request = db.transaction(STORE_CHARACTERS, 'readonly').objectStore(STORE_CHARACTERS).get(charId);
-      request.onsuccess = () => resolve(!request.result || request.result.homeContextBridgeVersion === 3);
-      request.onerror = () => reject(request.error);
-    });
-    if (!migrated) await persistCharacterWithHomeMessages(db, charId, clearStaleMemoryMirror);
-  },
 
   deleteCharacter: async (id: string): Promise<void> => {
     const db = await openDB();
@@ -1008,25 +978,17 @@ export const DB = {
    * @param includeProcessed 是否包含已被记忆宫殿处理的消息（默认 false，即自动过滤）。
    *                         记忆归档、批量总结等需要完整历史的场景应传 true。
    */
-  getMessagesByCharId: async (charId: string, includeProcessed: boolean = false, sealHomeActions: boolean = false): Promise<Message[]> => {
+  getMessagesByCharId: async (charId: string, includeProcessed: boolean = false): Promise<Message[]> => {
     const db = await openDB();
     await ensureStoryTimelineRepair(db);
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_MESSAGES, sealHomeActions ? 'readwrite' : 'readonly');
+      const transaction = db.transaction(STORE_MESSAGES, 'readonly');
       const store = transaction.objectStore(STORE_MESSAGES);
       const index = store.index('charId');
       const request = index.getAll(IDBKeyRange.only(charId));
       let snapshot: Message[] = [];
       request.onsuccess = () => {
           let results = (request.result || []).filter((m: Message) => !m.groupId);
-          // A one-shot archive includes the tail. Freeze its home action segments
-          // in the same transaction as the snapshot, before any LLM/network wait.
-          if (sealHomeActions) for (const message of results) {
-              if (message.metadata?.source === 'home' && message.metadata?.homeContextKind === 'actions' && !message.metadata.homeContextSealed) {
-                  message.metadata = { ...message.metadata, homeContextSealed: true };
-                  store.put(message);
-              }
-          }
           // 记忆宫殿：过滤已处理的消息（高水位标记之前的），用向量记忆替代
           if (!includeProcessed) {
               try {
@@ -1628,7 +1590,6 @@ export const DB = {
                   const msg = req.result as Message | undefined;
                   if (msg) {
                       deletedMessages.push(msg);
-                      deleteLinkedSecretNotes(store, msg);
                   }
                   deleteMessageVoice(assetStore, id);
                   store.delete(id);
@@ -1639,7 +1600,6 @@ export const DB = {
           }
 
           transaction.oncomplete = () => {
-              announceSecretNotesChanged();
               resolve();
           };
           transaction.onerror = () => reject(transaction.error);
@@ -1674,7 +1634,6 @@ export const DB = {
       };
       request.onerror = () => reject(request.error);
       transaction.oncomplete = () => {
-          announceSecretNotesChanged(charId);
           resolve();
       };
       transaction.onerror = () => reject(transaction.error);
@@ -2676,20 +2635,9 @@ export const DB = {
   saveUserProfile: async (profile: UserProfile): Promise<void> => {
       const db = await openDB();
       return new Promise((resolve,reject)=>{
-          const transaction=db.transaction(STORE_USER,'readwrite'),store=transaction.objectStore(STORE_USER),request=store.get('me');
-          request.onsuccess=()=>store.put({...profile,wardrobeOutfits:request.result?.wardrobeOutfits??profile.wardrobeOutfits,id:'me'});
+          const transaction=db.transaction(STORE_USER,'readwrite'),store=transaction.objectStore(STORE_USER);
+          store.put({...profile,id:'me'});
           transaction.oncomplete=()=>resolve();transaction.onerror=transaction.onabort=()=>reject(transaction.error);
-      });
-  },
-
-  /** Wardrobe is edited independently of profile forms; merge within one transaction. */
-  updateWardrobeOutfits: async (update:(items:NonNullable<UserProfile['wardrobeOutfits']>)=>NonNullable<UserProfile['wardrobeOutfits']>):Promise<NonNullable<UserProfile['wardrobeOutfits']>> => {
-      const db=await openDB();
-      return new Promise((resolve,reject)=>{
-          const tx=db.transaction(STORE_USER,'readwrite'),store=tx.objectStore(STORE_USER),request=store.get('me');
-          let items:NonNullable<UserProfile['wardrobeOutfits']>=[],failure:unknown;
-          request.onsuccess=()=>{try{const profile=request.result??{id:'me',name:'我',avatar:'',bio:''};items=update(profile.wardrobeOutfits??[]);store.put({...profile,wardrobeOutfits:items});}catch(e){failure=e;tx.abort();}};
-          tx.oncomplete=()=>resolve(items);tx.onerror=tx.onabort=()=>reject(failure??tx.error);
       });
   },
 
@@ -4016,146 +3964,6 @@ export const DB = {
       transaction.objectStore(STORE_VR_LETTERS).delete(id);
   },
 
-  // --- 家园（世界定义 + 演绎历史）---
-  getWorlds: async (): Promise<WorldProfile[]> => {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(STORE_WORLDS)) return [];
-      return new Promise((resolve, reject) => {
-          const request = db.transaction(STORE_WORLDS, 'readonly').objectStore(STORE_WORLDS).getAll();
-          request.onsuccess = () => resolve((request.result || []).map(normalizeWorldRelationships).sort((a: WorldProfile, b: WorldProfile) => b.updatedAt - a.updatedAt));
-          request.onerror = () => reject(request.error);
-      });
-  },
-
-  getWorld: async (id: string): Promise<WorldProfile | null> => {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(STORE_WORLDS)) return null;
-      return new Promise((resolve, reject) => {
-          const request = db.transaction(STORE_WORLDS, 'readonly').objectStore(STORE_WORLDS).get(id);
-          request.onsuccess = () => resolve(request.result ? normalizeWorldRelationships(request.result) : null);
-          request.onerror = () => reject(request.error);
-      });
-  },
-
-  saveWorld: async (world: WorldProfile): Promise<void> => {
-      const db = await openDB();
-      const tx = db.transaction(STORE_WORLDS, 'readwrite');
-      tx.objectStore(STORE_WORLDS).put(world);
-      return new Promise((resolve, reject) => {
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-      });
-  },
-
-  /** Apply UI changes against the latest persisted world without rolling back engine progress. */
-  updateWorld: async (id: string, patch: Partial<WorldProfile> | ((current: WorldProfile) => Partial<WorldProfile>)): Promise<void> => {
-      const db = await openDB();
-      return new Promise((resolve, reject) => {
-          const tx = db.transaction(STORE_WORLDS, 'readwrite');
-          const store = tx.objectStore(STORE_WORLDS);
-          const request = store.get(id);
-          request.onsuccess = () => {
-              if (!request.result) return;
-              const current = request.result as WorldProfile;
-              store.put({ ...current, ...(typeof patch === 'function' ? patch(current) : patch), id });
-          };
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-          tx.onabort = () => reject(tx.error);
-      });
-  },
-
-  deleteWorld: async (id: string): Promise<void> => {
-      const db = await openDB();
-      // 连带删掉该世界的全部演绎历史
-      const tx = db.transaction([STORE_WORLDS, STORE_WORLD_EPISODES], 'readwrite');
-      tx.objectStore(STORE_WORLDS).delete(id);
-      const epStore = tx.objectStore(STORE_WORLD_EPISODES);
-      const cursorReq = epStore.index('worldId').openCursor(IDBKeyRange.only(id));
-      cursorReq.onsuccess = () => {
-          const cursor = cursorReq.result;
-          if (cursor) { cursor.delete(); cursor.continue(); }
-      };
-      return new Promise((resolve, reject) => {
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-      });
-  },
-
-  getWorldEpisodes: async (worldId: string, limit: number = 30): Promise<WorldEpisode[]> => {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(STORE_WORLD_EPISODES)) return [];
-      return new Promise((resolve, reject) => {
-          const index = db.transaction(STORE_WORLD_EPISODES, 'readonly').objectStore(STORE_WORLD_EPISODES).index('worldId');
-          const request = index.getAll(IDBKeyRange.only(worldId));
-          request.onsuccess = () => {
-              const all = orderWorldEpisodes(request.result || []);
-              resolve(all.slice(0, limit));
-          };
-          request.onerror = () => reject(request.error);
-      });
-  },
-
-  /** 重演的正文与副作用同事务提交；请求期间的世界编辑不被旧快照覆盖。 */
-  replaceWorldBeat: async (
-      world: WorldProfile, episode: WorldEpisode, charId: string,
-      card: { content: string; metadata: Message['metadata']; insertIfMissing: boolean },
-      expectedWorld: WorldProfile, expectedEpisode: WorldEpisode,
-  ): Promise<void> => {
-      const db = await openDB();
-      return new Promise((resolve, reject) => {
-          const tx = db.transaction([STORE_WORLDS, STORE_WORLD_EPISODES, STORE_MESSAGES], 'readwrite');
-          const worlds = tx.objectStore(STORE_WORLDS);
-          const episodes = tx.objectStore(STORE_WORLD_EPISODES);
-          const messages = tx.objectStore(STORE_MESSAGES);
-          let failure: Error | undefined;
-          const abort = () => { failure = new Error('重演期间家园记录已变化，请重新重演'); tx.abort(); };
-          const request = worlds.get(world.id);
-          request.onsuccess = () => {
-              const current = request.result as WorldProfile | undefined;
-              const fields = ['storyClock', 'threads', 'seeds', 'relationships', 'feedReactions'] as const;
-              if (!current || fields.some(key => JSON.stringify(current[key]) !== JSON.stringify(expectedWorld[key]))) { abort(); return; }
-              worlds.put({ ...current, threads: world.threads, seeds: world.seeds, relationships: world.relationships, feedReactions: world.feedReactions, updatedAt: Date.now() });
-          };
-          const epRequest = episodes.get(episode.id);
-          epRequest.onsuccess = () => {
-              if (!epRequest.result || JSON.stringify(epRequest.result.beats) !== JSON.stringify(expectedEpisode.beats)) { abort(); return; }
-              const { observationNumber: _display, ...stored } = episode;
-              episodes.put(stored);
-          };
-          let found = false;
-          const cursorRequest = messages.index('charId').openCursor(IDBKeyRange.only(charId));
-          cursorRequest.onsuccess = () => {
-              const cursor = cursorRequest.result;
-              if (cursor) {
-                  const message = cursor.value as Message;
-                  const meta = message.metadata as any;
-                  if (message.type === 'world_card' && meta?.worldId === world.id && meta.round === episode.round && meta.storyTime === episode.storyTime) {
-                      found = true;
-                      cursor.update({ ...message, content: card.content, metadata: card.metadata });
-                  }
-                  cursor.continue();
-              } else if (!found && card.insertIfMissing) {
-                  messages.add({ charId, role: 'assistant', type: 'world_card', content: card.content, metadata: card.metadata, timestamp: Date.now() });
-              }
-          };
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(failure || tx.error);
-          tx.onabort = () => reject(failure || tx.error || new Error('重演保存失败'));
-      });
-  },
-
-  saveWorldEpisode: async (episode: WorldEpisode): Promise<void> => {
-      const db = await openDB();
-      const tx = db.transaction(STORE_WORLD_EPISODES, 'readwrite');
-      const { observationNumber: _displayOnly, ...stored } = episode;
-      tx.objectStore(STORE_WORLD_EPISODES).put(stored);
-      return new Promise((resolve, reject) => {
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-      });
-  },
-
   // --- 彼方独立 API + 调用记录（vr_settings 单例 store）---
   getVRApiConfig: async (): Promise<any | null> => {
       const db = await openDB();
@@ -4618,7 +4426,7 @@ export const DB = {
           });
       };
 
-      const [characters, characterGroups, messages, themes, emojis, emojiCategories, assets, galleryImages, userProfiles, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, journalStickers, socialPosts, courses, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks, novels, bankTx, bankData, xhsActivities, xhsOwnedPosts, xhsStockImages, songs, quizzes, guidebookSessions, scheduledMessages, lifeSimStates, handbooks, trackers, trackerEntries, hotNewsSnapshots, vrNovels, vrAnnotations, customCreatorParts, vrMusic, vrGuestbook, vrScripts, vrStagedPlays, vrPresets, vrLetters, vrSettings, worlds, worldEpisodes, lifeRecords, medPlans, lifeRecordSettings, customApps, customAppData, workoutRoutines, buyApprovals, monitorLocations, monitorRooms, monitorRecords, monitorSettings] = await Promise.all([
+      const [characters, characterGroups, messages, themes, emojis, emojiCategories, assets, galleryImages, userProfiles, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, journalStickers, socialPosts, courses, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks, novels, bankTx, bankData, xhsActivities, xhsOwnedPosts, xhsStockImages, songs, quizzes, guidebookSessions, scheduledMessages, lifeSimStates, handbooks, trackers, trackerEntries, hotNewsSnapshots, vrNovels, vrAnnotations, customCreatorParts, vrMusic, vrGuestbook, vrScripts, vrStagedPlays, vrPresets, vrLetters, vrSettings, lifeRecords, medPlans, lifeRecordSettings, customApps, customAppData, workoutRoutines, buyApprovals, monitorLocations, monitorRooms, monitorRecords, monitorSettings] = await Promise.all([
           getAllFromStore(STORE_CHARACTERS),
           getAllFromStore(STORE_CHAR_GROUPS),
           getAllFromStore(STORE_MESSAGES),
@@ -4667,8 +4475,6 @@ export const DB = {
           getAllFromStore(STORE_VR_PRESETS),
           getAllFromStore(STORE_VR_LETTERS),
           getAllFromStore(STORE_VR_SETTINGS),
-          getAllFromStore(STORE_WORLDS),
-          getAllFromStore(STORE_WORLD_EPISODES),
           getAllFromStore(STORE_LIFE_RECORDS),
           getAllFromStore(STORE_MED_PLANS),
           getAllFromStore(STORE_LIFE_SETTINGS),
@@ -4726,14 +4532,10 @@ export const DB = {
           vrPresets,
           vrLetters,
           vrSettings,
-          worlds,
-          worldEpisodes,
           customApps,
           customAppData,
-          worldHomeLocal: exportWorldHomeLocal(), // 家园本机配置：全局 API + 文风收藏（存 localStorage）
           luckinLocal: exportLuckinLocal(),       // 瑞幸 token + 启用状态（存 localStorage）
           mcdLocal: exportMcdLocal(),             // 麦当劳 token + 启用状态（存 localStorage）
-          home3DLocal: exportHome3DLocal(),
           mcpLocal: exportMcpLocal(),             // 通用 MCP 服务器配置（存 localStorage）
           amsg2GlobalConfig: await exportAmsg2GlobalConfig(options), // 主动消息 2.0 全局配置（存独立的 ActiveMsg 库；后端连接默认不带走）
           userLocationSettings: exportUserLocationSettings(),
@@ -4907,10 +4709,6 @@ export const DB = {
           data.vrStagedPlays !== undefined,
           data.vrPresets !== undefined,
           data.vrLetters !== undefined,
-          data.worlds !== undefined,
-          data.worldEpisodes !== undefined,
-          (data as any).worldHomeLocal !== undefined,
-          data.home3DLocal !== undefined,
           (data as any).luckinLocal !== undefined,
           (data as any).mcdLocal !== undefined,
           data.pixelHomeAssets !== undefined,
@@ -5366,18 +5164,6 @@ export const DB = {
           }
           data.vrSettings = undefined as any;
       }, data.vrSettings?.length || 0);
-      await runSection('家园世界', data.worlds !== undefined, async () => {
-          await clearAndAdd(STORE_WORLDS, data.worlds, '家园世界', false);
-          data.worlds = undefined as any;
-      }, data.worlds?.length || 0);
-      await runSection('家园演绎历史', data.worldEpisodes !== undefined, async () => {
-          await clearAndAdd(STORE_WORLD_EPISODES, data.worldEpisodes, '家园演绎历史', false);
-          data.worldEpisodes = undefined as any;
-      }, data.worldEpisodes?.length || 0);
-      await runSection('家园本机配置', (data as any).worldHomeLocal !== undefined, async () => {
-          importWorldHomeLocal((data as any).worldHomeLocal); // 全局 API + 文风收藏
-          (data as any).worldHomeLocal = undefined;
-      }, 1);
       await runSection('瑞幸配置', (data as any).luckinLocal !== undefined, async () => {
           importLuckinLocal((data as any).luckinLocal); // token + 启用状态
           (data as any).luckinLocal = undefined;
@@ -5386,18 +5172,6 @@ export const DB = {
           importMcdLocal((data as any).mcdLocal); // token + 启用状态
           (data as any).mcdLocal = undefined;
       }, 1);
-      await runSection('3D 家园本机偏好', data.home3DLocal !== undefined, async () => {
-          importHome3DLocal(data.home3DLocal);
-          // Imported assets may contain an older localStorage mirror. Do not let
-          // the next startup resurrect preferences explicitly reset by this backup.
-          const mirror = await DB.getAssetRaw('ls_mirror_v1');
-          if (mirror?.data && typeof mirror.data === 'object' && !Array.isArray(mirror.data)) {
-              const values = {...mirror.data};
-              for (const key of HOME3D_LOCAL_KEYS) delete values[key];
-              await DB.saveAssetRaw('ls_mirror_v1', {...mirror, data: {...values, ...exportHome3DLocal()}});
-          }
-          data.home3DLocal = undefined;
-      });
 
       await runSection('MCP 服务器配置', (data as any).mcpLocal !== undefined, async () => {
           importMcpLocal((data as any).mcpLocal); // 用户自配的 MCP 服务器列表

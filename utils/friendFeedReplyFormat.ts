@@ -1,8 +1,8 @@
 /** Shared with worker/stream preview: no persistence or repaired JSON. */
 export const FRIEND_FEED_MAIN_PROMPT_PREFIX = '【顺便回好友圈】';
 
-export function extractFriendFeedReplyTags(raw: string, namespace:'FRIEND_FEED_REPLY'|'HOME_VISIT_REPLY'='FRIEND_FEED_REPLY'): {text: string; actions: unknown[]} {
-    const marker = new RegExp('\\[\\['+namespace+'\\s*:','gi');
+export function extractFriendFeedReplyTags(raw: string): {text: string; actions: unknown[]} {
+    const marker = new RegExp('\\[\\[FRIEND_FEED_REPLY\\s*:','gi');
     const actions: unknown[] = [];
     let text = '', cursor = 0, match: RegExpExecArray | null;
     while ((match = marker.exec(raw))) {

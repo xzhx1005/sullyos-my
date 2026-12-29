@@ -164,13 +164,12 @@ const makeVars = (st: TgStyle): React.CSSProperties => {
 };
 
 
-const FLOOR_HORIZON = 65; // 与 RoomApp 一致：地平线 65%
+const FLOOR_HORIZON = 65; // 地平线 65%
 
 // —— 兜底家具（角色从没装修过小屋时）——
-// 注意：不能 import RoomApp（它是 lazy chunk，引了会把整个小屋 App 拽进主包），
-// 这里放一份轻量镜像：通用默认 = RoomApp.DEFAULT_FURNITURE；Sully = SULLY_FURNITURE 的
-// 摆位副本（去掉了舞台用不到的 descriptionPrompt）。Sully 首次进过小小窝后 roomConfig
-// 会自动落库，此副本只服务于「装完还没进过屋」的新档。
+// 这里放一份轻量镜像：通用默认 = 旧小屋的 DEFAULT_FURNITURE；Sully = SULLY_FURNITURE 的
+// 摆位副本（去掉了舞台用不到的 descriptionPrompt）。旧数据里的 roomConfig 照常读取，
+// 此副本只服务于「装完还没进过屋」的新档。
 const FALLBACK_DEFAULT: RoomItem[] = [
     { id: 'desk', name: '书桌', type: 'furniture', image: FURNITURE_ICONS.sofa, x: 20, y: 55, scale: 1.2, rotation: 0, isInteractive: true },
     { id: 'plant', name: '盆栽', type: 'decor', image: FURNITURE_ICONS.plant, x: 85, y: 40, scale: 0.8, rotation: 0, isInteractive: true },
@@ -909,7 +908,6 @@ const TamagotchiHome: React.FC = () => {
     }, [char?.id, char?.customTimezoneEnabled, char?.customTimezone, lastMsgTimestamp, schedule]);
 
     // 桌面小屋只做本地展示交互：走过去 + 念一句 + 观察旁白。
-    // 只有真正进入 RoomApp 后发生的家具互动才写入私聊上下文。
     const onItemTap = useCallback((item: RoomItem) => {
         if (!char) return;
         const saved = (char.savedRoomState?.items || {}) as Record<string, { description?: string; reaction?: string }>;

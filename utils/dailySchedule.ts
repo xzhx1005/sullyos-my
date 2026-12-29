@@ -78,7 +78,7 @@ export function editDailyScheduleSlot(schedule: DailySchedule, index: number, ed
     if (!previous || previous.contractSourceId) return schedule;
     const slot = { ...previous, ...edits };
     if (slot.activity !== previous.activity || slot.description !== previous.description
-        || slot.location !== previous.location || slot.homePosition !== previous.homePosition) {
+        || slot.location !== previous.location) {
         delete slot.innerThought;
         delete slot.theater;
     }

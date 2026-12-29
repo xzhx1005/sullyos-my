@@ -3,7 +3,6 @@ import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
 import { bakeVoiceMiddleware } from './server/bake-voice-middleware';
 import { staticCachePlugin } from './scripts/static-cache-build';
-import { homeResourcePacksPlugin } from './scripts/home-resource-packs.mjs';
 import { startupRecoveryPlugin } from './scripts/startup-recovery-plugin';
 import { customAppSandboxPlugin } from './scripts/custom-app-sandbox-plugin';
 import { pageBuildMetadataPlugin } from './scripts/build-metadata';
@@ -103,7 +102,6 @@ const sharedConfig: UserConfig = {
       configureServer(server) { if (server.httpServer) installDoubaoAsrRelay(server.httpServer); },
       configurePreviewServer(server) { installDoubaoAsrRelay(server.httpServer); },
     },
-    homeResourcePacksPlugin(),
     startupRecoveryPlugin(appBuildId, releaseChannel, CANARY_HOST),
     pageBuildMetadataPlugin({ buildId: appBuildId, branch: gitInfo.branch, commit: gitInfo.commit, time: buildTime }),
     react(),
@@ -198,7 +196,7 @@ const sharedConfig: UserConfig = {
     assetsDir: 'assets/build',
     chunkSizeWarningLimit: 2000,
     rollupOptions: {
-      input: { main: 'index.html', wardrobe: 'chibi-wardrobe.html' },
+      input: { main: 'index.html' },
       onwarn(warning, defaultHandler) {
         // 抑制动态导入与静态导入混合的无害警告
         if (warning.message?.includes('dynamic import will not move module into another chunk')) return;
@@ -227,11 +225,9 @@ const sharedConfig: UserConfig = {
             if (/[\\/]node_modules[\\/]pdfjs-dist[\\/]/.test(id)) return 'vendor-pdf';
             // Pure-JS gzip fallback is loaded on demand only when native CompressionStream is unavailable or produces incomplete output.
             if (/[\\/]node_modules[\\/]fflate[\\/]/.test(id)) return 'vendor-fflate';
-            // BVH imports Three: leaving it in common vendor pulls the 3D engine
-            // back into desktop startup, even when application imports are lazy.
-            // VRM/Three 用于按需打开的 3D 小屋及通话。单独成包，避免 3D 引擎
+            // VRM/Three 用于按需打开的 3D 通话。单独成包，避免 3D 引擎
             // 被通用 vendor 首屏加载，普通聊天/桌面用户无需支付这部分体积。
-            if (id.includes('@pixiv/three-vrm') || /[\\/]node_modules[\\/](?:three|three-mesh-bvh)[\\/]/.test(id)) {
+            if (id.includes('@pixiv/three-vrm') || /[\\/]node_modules[\\/]three[\\/]/.test(id)) {
               return 'vendor-vrm';
             }
             // The Cubism adapter checks window.Live2DCubismCore at module evaluation

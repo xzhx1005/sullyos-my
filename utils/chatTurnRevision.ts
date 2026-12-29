@@ -3,7 +3,6 @@ import { calibratedDeliveryKey } from './chatDeliveryReceipts';
 import type { Message } from '../types';
 import { openDB } from './db';
 import { isVisibleChatMessage } from './chatMessageVisibility';
-import { announceSecretNotesChanged, deleteLinkedSecretNotes } from './secretNote';
 import { getLocalMemoryPalaceHighWaterMark } from './memoryPalace/highWaterMark';
 
 export type RevisionMode = 'format' | 'reroll';
@@ -117,9 +116,7 @@ function commitTurn(db: IDBDatabase, preview: TurnPreview): Promise<number[]> {
                         if (!bubble || row.content !== bubble.content || row.type !== bubble.type || preview.mode === 'reroll') {
                             changed.push(row.id);
                             deleteMessageVoice(assets, row.id);
-                            deleteLinkedSecretNotes(store, row);
                         }
-                        // Pending work (e.g. a secret note) addresses the old reply by message ID.
                         if (!bubble || wholeReroll) store.delete(row.id);
                     }
                     for (const [index, bubble] of bubbles.entries()) {
@@ -131,7 +128,6 @@ function commitTurn(db: IDBDatabase, preview: TurnPreview): Promise<number[]> {
                             delete meta.thinkingChain;
                             delete meta.thinkingChainTranslation;
                         }
-                        if (!slot || changed.includes(slot.id)) delete meta.secretNoteIds;
                         if (last.metadata?.chatTurnId) meta.chatTurnId = last.metadata.chatTurnId;
                         if (last.metadata?.source) meta.source = last.metadata.source;
                         if (last.metadata?.activeMsg2) meta.activeMsg2 = slot?.metadata?.activeMsg2 ?? last.metadata.activeMsg2;
@@ -143,7 +139,7 @@ function commitTurn(db: IDBDatabase, preview: TurnPreview): Promise<number[]> {
                 };
             });
         });
-        tx.oncomplete = () => { announceSecretNotesChanged(charId); resolve(changed); };
+        tx.oncomplete = () => { resolve(changed); };
         tx.onabort = () => reject(failure || tx.error || new Error('回复未保存，请重试。'));
     });
 }

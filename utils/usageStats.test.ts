@@ -64,7 +64,7 @@ describe('消息累加与汇总', () => {
         const all = summarizeUsage(stats, 'all');
         expect(all.years).toEqual([2025, 2026]);
         expect(all.messages).toBe(18);
-        expect(all.categories).toEqual({ private: 8, group: 1, date: 3, call: 2, vrWorld: 1, home: 2, other: 1 });
+        expect(all.categories).toEqual({ private: 8, group: 1, date: 3, call: 2, vrWorld: 1, other: 3 });
         expect(all.userChars).toBe(3 + 1 + 3 + 1 + 1); // 你好呀、嗯、大家好，8 和 11 的「好」；4 是图片正文，13/12/16 不是文字
         expect(all.assistantChars).toBe(3 + 1 + 1 + 1 + 1 + 2); // 早上好，7、9、14、15 各一个「好」，再见
         expect([all.images, all.emojis, all.voices]).toEqual([1, 1, 1]);

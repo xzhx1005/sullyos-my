@@ -119,10 +119,9 @@ describe('对方时区参考按场合开关', () => {
         return payload.fullMessages.map(m => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n');
     };
 
-    it('私聊带；家园手机、家园、彼方这些共用聊天管线的场合不带', async () => {
+    it('私聊带；彼方等共用聊天管线的场合不带', async () => {
         expect(await payloadText({ recallEntryPoint: 'chat_app' })).toContain('小明那边现在是');
-        expect(await payloadText({ recallEntryPoint: 'chat_app', homePhoneContext: '【家园手机聊天】' })).not.toContain('那边现在是');
-        for (const recallEntryPoint of ['home_3d', 'world_home', 'vr_world', 'chat_payload', undefined]) {
+        for (const recallEntryPoint of ['vr_world', 'chat_payload', undefined]) {
             expect(await payloadText({ recallEntryPoint })).not.toContain('那边现在是');
         }
     });

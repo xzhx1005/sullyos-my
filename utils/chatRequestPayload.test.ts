@@ -58,18 +58,6 @@ it.each([false, true])('excludes original thinking, its translation and bilingua
         .toEqual(ChatPrompts.buildMessageHistory(input.historyMsgs, 20, input.char, input.userProfile, []).apiMessages);
 });
 
-it.each([false,true])('adds home phone background only to this request (worker=%s) and retains normal chat history', async timelyByWorker => {
-    const input={...baseInput(),timelyByWorker};
-    const background='【家园手机聊天】你们在客厅里用手机聊天。';
-    const phone=await buildChatRequestPayload({...input,homePhoneContext:background});
-    expect(joinMessages(phone.fullMessages)).toContain(background);
-    expect(phone.systemPrompt).toContain(background);
-    expect(phone.cleanedApiMessages.some(m=>m.role==='user'&&String(m.content).includes('在吗'))).toBe(true);
-    const normal=await buildChatRequestPayload(input);
-    expect(joinMessages(normal.fullMessages)).not.toContain(background);
-    expect(input.char).not.toHaveProperty('homePhoneContext');
-});
-
 it('本地仅节假日感知可独立注入一句，云端生成不烤进本地提醒', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date(2026, 8, 27, 12));
     const input = baseInput();
@@ -247,7 +235,7 @@ describe('timelyByWorker —— 时效段交给 worker，前端这份不重复�
         });
         const anotherApp = await buildChatRequestPayload({
             ...energeticInput,
-            recallEntryPoint: 'world_home',
+            recallEntryPoint: 'vr_world',
         });
 
         expect(joinMessages(chatApp.fullMessages)).toContain('【此刻的交流节奏】');
@@ -275,7 +263,7 @@ describe('timelyByWorker —— 时效段交给 worker，前端这份不重复�
         };
 
         const chatApp = await buildChatRequestPayload({ ...depthInput, recallEntryPoint: 'chat_app' });
-        const anotherApp = await buildChatRequestPayload({ ...depthInput, recallEntryPoint: 'world_home' });
+        const anotherApp = await buildChatRequestPayload({ ...depthInput, recallEntryPoint: 'vr_world' });
 
         expect(joinMessages(chatApp.fullMessages)).toContain('【谈话参与底线】');
         expect(joinMessages(chatApp.fullMessages)).toContain('既关注对方此刻的感受，也关注事情本身发生了什么');

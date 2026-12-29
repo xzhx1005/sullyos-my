@@ -10,7 +10,7 @@ function PhoneScene() {
         <div style={{ marginTop: 18, fontSize: 10, letterSpacing: 3 }}>GOOD MORNING</div>
         <div style={{ font: '80px/1.2 Georgia, serif', letterSpacing: -6 }}>09:41</div>
         <div style={{ height: 82, borderRadius: 24, background: '#e9e4da', marginTop: 24 }} />
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 18, marginTop: 25 }}>{['神经链接', '记忆宫殿', '电话', '小小窝', '查手机', '见面', '档案', '存钱罐'].map((title, index) => <div key={title} style={{ textAlign: 'center', fontSize: 9 }}><div style={{ height: 53, background: '#ebe6dd', borderRadius: 18, marginBottom: 9, display: 'grid', placeItems: 'center', fontSize: 25, color: '#aaa095' }}>{['♧', '✳', '♧', '⌂'][index % 4]}</div>{title}</div>)}</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 18, marginTop: 25 }}>{['神经链接', '记忆宫殿', '电话', '彼方', '查手机', '见面', '档案', '存钱罐'].map((title, index) => <div key={title} style={{ textAlign: 'center', fontSize: 9 }}><div style={{ height: 53, background: '#ebe6dd', borderRadius: 18, marginBottom: 9, display: 'grid', placeItems: 'center', fontSize: 25, color: '#aaa095' }}>{['♧', '✳', '♧', '⌂'][index % 4]}</div>{title}</div>)}</div>
         {!open && <button onClick={() => setOpen(true)} style={{ marginTop: 40, border: '1px solid #cdbfda', padding: '12px 25px', borderRadius: 12, background: '#f5effa', color: '#78628d', cursor: 'pointer' }}>再看一次</button>}
         {open && <FeedbackInvitationDialog onClose={() => setOpen(false)} />}
     </div>;

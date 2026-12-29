@@ -154,7 +154,7 @@ const EXPERIENCE_FIELDS = [
     'refinedMemories', 'activeMemoryMonths', 'impression', 'memoryPalaceInjection', 'roomPlatesInjection',
     'activeBuffs', 'buffInjection', 'selfInsights', 'guidebookInsights', 'savedDateState', 'savedRoomState',
     'lastRoomDate', 'dreamLogs', 'specialMomentRecords', 'videoCallPerformancePersona',
-    'videoCallPerformancePersonaGeneratedAt', 'homeContextBridgeVersion', 'contextFollowsMemoryPalaceHwm',
+    'videoCallPerformancePersonaGeneratedAt', 'contextFollowsMemoryPalaceHwm',
     'hideBeforeMessageId', 'contextStartMessageId', 'contextUserStartMessageId', 'userPersona',
     'writerPersona', 'writerPersonaGeneratedAt',
 ] as const;
@@ -172,14 +172,9 @@ export function cloneCharacterForSpace(source: CharacterProfile, id: string): Ch
         copy.vrState.enabled = false;
         for (const key of ['novelBookmarks', 'lastNovelId', 'currentRoom', 'lastActiveAt', 'sarModule', 'sarActivity'] as const) delete copy.vrState[key];
     }
-    if (copy.home3D) {
-        copy.home3D.records = []; copy.home3D.activityLog = [];
-        copy.home3D.socialMemberIds = []; copy.home3D.romanticPairs = []; copy.home3D.userRomanceDisabledIds = [];
-        if (copy.home3D.petLife) {
-            copy.home3D.petLife.events = [];
-            for (const pet of copy.home3D.petLife.pets) { pet.memory = {}; pet.relations = {}; pet.bondCooldown = 0; }
-        }
-    }
+    delete copy.home3D;
+    delete copy.homeDefinition;
+    delete copy.homeContextBridgeVersion;
     return copy;
 }
 async function externalizeImages<T>(value: T): Promise<T> {

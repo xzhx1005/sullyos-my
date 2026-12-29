@@ -29,14 +29,13 @@ import type { CustomAppModelRequest } from './hostApi';
 import { HostApiError } from './protocol';
 import { localGenPurposeLabel } from '../localGenInterruption';
 
-const USER_MARKS = ['小明', 'USER_BIO_MARK', 'PERSONA_APPEARANCE_MARK', 'PERSONA_SUPPLEMENT_MARK', 'IMPRESSION_MARK', 'SCHEDULE_MARK', 'HOLIDAY_MARK', 'HOME_NOTES_MARK'];
+const USER_MARKS = ['小明', 'USER_BIO_MARK', 'PERSONA_APPEARANCE_MARK', 'PERSONA_SUPPLEMENT_MARK', 'IMPRESSION_MARK', 'SCHEDULE_MARK', 'HOLIDAY_MARK'];
 const MEMORY_MARKS = ['MONTHLY_MARK', 'DETAIL_MARK', 'INSIGHT_MARK', 'RECALL_MARK', 'PLATE_MARK', 'IMPRESSION_MARK', 'SCHEDULE_MARK'];
 
 const thisMonth = new Date().toISOString().slice(0, 7);
 const character = (): CharacterProfile => ({
   id: 'c1', name: '阿澄', avatar: 'blobref:avatar1', description: '', systemPrompt: '角色设定正文',
   userPersona: { name: '小明同学', appearance: 'PERSONA_APPEARANCE_MARK', supplement: 'PERSONA_SUPPLEMENT_MARK' },
-  homeDefinition: { kind: 'real', notes: 'HOME_NOTES_MARK' },
   impression: { personality_core: { summary: 'IMPRESSION_MARK', interaction_style: '', observed_traits: [] } },
   memories: [{ id: 'm1', date: `${thisMonth}-01`, summary: 'DETAIL_MARK', mood: 'calm' }],
   refinedMemories: { '2025-01': 'MONTHLY_MARK' },
@@ -93,8 +92,6 @@ describe('以角色身份生成', () => {
     const text = sentText();
     for (const mark of USER_MARKS) expect(text).not.toContain(mark);
     expect(text).toContain('角色设定正文');
-    // 家园只去掉用户写的补充设定，「有个家园」这层背景还在
-    expect(text).toContain('你们的家园');
     expect(mocks.injectMemoryPalace.mock.calls[0][3]).toBe('用户');
   });
 

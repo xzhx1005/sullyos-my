@@ -56,7 +56,6 @@ const dbRows = () => ({
     }],
     assets: [{ id: 'friend_feed_api', data: JSON.stringify({ baseUrl: 'https://feed.example', model: 'fm', apiKey: secret('feed') }) }],
     vr_settings: [{ id: 'api', config: { baseUrl: 'https://vrset.example', model: 'vs', apiKey: secret('vrset') } }],
-    worlds: [{ id: 'w1', name: '世界', api: { baseUrl: 'https://world.example', model: 'wm', apiKey: secret('world') } }],
     life_sim: [{ id: 'main', independentApiConfig: { baseUrl: 'https://sim.example', model: 'sm', apiKey: secret('sim') } }],
 });
 const collabSettings = () => ({
@@ -214,7 +213,6 @@ describe('单用户格式', () => {
             mcpLocal: { 'aetheros.mcp.servers': local['aetheros.mcp.servers'], 'aetheros.mcp.useNativeTools': '1' },
             luckinLocal: { 'aetheros.luckin.mcpToken': secret('luckin'), 'aetheros.luckin.mcpEnabled': '1' },
             mcdLocal: { 'aetheros.mcd.mcpToken': secret('mcd') },
-            worldHomeLocal: { world_home_api: JSON.stringify({ baseUrl: 'w', apiKey: secret('home'), model: 'w' }), world_custom_styles: '[]' },
             theme: { fontSize: 15 },
         };
         stripSingleBackupSettings(backupData);
@@ -249,7 +247,6 @@ describe('单用户格式', () => {
         // 模拟单用户恢复：表整表换成备份里去掉密钥的行，设置写成备份里的值
         await DB.importFullData({
             characters: dbRows().characters.map(row => stripStoreRow('characters', row)),
-            worlds: dbRows().worlds.map(row => stripStoreRow('worlds', row)),
             vrSettings: dbRows().vr_settings.map(row => stripStoreRow('vr_settings', row)),
             assets: dbRows().assets.map(row => stripStoreRow('assets', row)),
         } as any);
@@ -268,7 +265,7 @@ describe('单用户格式', () => {
 describe('登记表', () => {
     it('已知存密钥的本地设置键都登记了', () => {
         const known = [
-            'os_api_config', 'os_api_presets', 'check_phone_api', 'date_api', 'study_api_config', 'world_home_api', 'os_memory_palace_config',
+            'os_api_config', 'os_api_presets', 'check_phone_api', 'date_api', 'study_api_config', 'os_memory_palace_config',
             'os_realtime_config', 'os_remote_vector_config', 'os_cloud_backup_config', 'push_vapid_v1', 'aetheros.mcp.servers',
             'sully_music_cfg_v1', USER_LOCATION_STORAGE_KEY, 'browser_brave_key', 'sully_firecrawl_api_key', 'sully_firecrawl_api_key_v1',
             'sully:tikhub:key:v1', 'sully_video_parse_key_v1', 'vr_po_admin_token', 'aetheros.luckin.mcpToken', 'aetheros.mcd.mcpToken',
@@ -286,7 +283,7 @@ describe('登记表', () => {
 
     it('代码里名字像密钥的本地设置键，要么登记了，要么是不进备份的设备状态', () => {
         // 抓 localStorage 读写和全大写常量赋值里出现的键名；新加一个存密钥的键而没登记，这里会挂。
-        const notSecret = new Set(['llm-credentials', 'home-secrets-updated']);
+        const notSecret = new Set(['llm-credentials']);
         const patterns = [
             /(?:localStorage|storage)\.(?:getItem|setItem|removeItem)\(\s*['"`]([^'"`$]+)['"`]/g,
             /\b[A-Z][A-Z0-9_]*\s*=\s*['"`]([a-z][^'"`\s$]*)['"`]/g,

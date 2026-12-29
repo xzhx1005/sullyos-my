@@ -2221,7 +2221,7 @@ export async function processNewMessages(
         // 一键存入的边界按全部原文算，force 一并沿用全量读取；日常路径每次回复后都会来，
         // 只需要水位线之后的那一段，在下面另读。
         const readAll = force || drainBuffer;
-        const allMessages = readAll ? await DB.getMessagesByCharId(charId, true, drainBuffer) : [];
+        const allMessages = readAll ? await DB.getMessagesByCharId(charId, true) : [];
         const privateMessages = allMessages
             .filter(message => !message.groupId)
             .sort((a, b) => a.id - b.id);

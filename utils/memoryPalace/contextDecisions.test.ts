@@ -201,7 +201,7 @@ describe('管线：什么时候发、发几次', () => {
         ['旗全关', () => { configureDecision(); configureFlags({ interactionAdaptation: true }); }, 'chat_app'],
         ['没配', () => configureFlags({ recallRouter: true, deepEngagement: true }), 'chat_app'],
         ['演示模式', () => { configureDecision(DEMO_MODEL_BASE); configureFlags({ recallRouter: true, deepEngagement: true }); }, 'chat_app'],
-        ['入口不在范围', () => { configureDecision(); configureFlags({ recallRouter: true, deepEngagement: true }); }, 'world_home'],
+        ['入口不在范围', () => { configureDecision(); configureFlags({ recallRouter: true, deepEngagement: true }); }, 'vr_world'],
         ['聊天智能语境用途关着', () => { configureDecision(undefined, false); configureFlags({ recallRouter: true, deepEngagement: true }); }, 'chat_app'],
         ['旧版深度引擎且只开谈话参与', () => {
             configureDecision(); configureFlags({ deepEngagement: true });

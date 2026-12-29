@@ -55,7 +55,7 @@ export function computeStreamPreviewBubbles(fullText: string): string[] {
     fullText = splitInlineThinking(fullText).content;
     // A streamed opening tag can itself span lines before its final ">" arrives.
     fullText = fullText.replace(/<(?:think|thinking|thought)(?=\s|>)[^>]*$/i, '');
-    fullText = extractFriendFeedReplyTags(extractFriendFeedReplyTags(fullText).text,'HOME_VISIT_REPLY').text;
+    fullText = extractFriendFeedReplyTags(fullText).text;
     const lastNl = fullText.lastIndexOf('\n');
     const completed = lastNl < 0 ? '' : fullText.slice(0, lastNl);
     const trailing = lastNl < 0 ? fullText : fullText.slice(lastNl + 1);

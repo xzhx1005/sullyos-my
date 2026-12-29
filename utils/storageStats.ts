@@ -119,9 +119,8 @@ export const STORAGE_CATEGORY_LABELS = {
     songwriting: '写歌',
     music: '音乐',
     vrWorld: '彼方',
-    worldHome: '家园',
     date: '见面',
-    room: '小小窝',
+    room: '小屋',
     roomPacks: '小屋资源包',
     bank: '存钱罐',
     lifeRecord: '生活记录',
@@ -222,8 +221,6 @@ const STORE_CATEGORY: Record<string, StorageCategoryKey> = {
     story_theaters: 'date',
     story_theater_presets: 'date',
     story_theater_masks: 'date',
-    worlds: 'worldHome',
-    world_episodes: 'worldHome',
     vr_novels: 'vrWorld',
     vr_annotations: 'vrWorld',
     vr_music: 'vrWorld',
@@ -266,8 +263,6 @@ const ASSET_KEY_CATEGORY: [prefix: string, category: StorageCategoryKey][] = [
     ['bank_', 'bank'],
     ['pixel_', 'room'],
     ['room_custom_assets', 'room'],
-    ['home_visits', 'room'],
-    ['home_secrets', 'room'],
     // 外观上传和字幕导入共用的字体库，一个文件常有十几 MB，单列一行，面板上带去外观管理的入口。
     ['font_library_', 'fonts'],
 ];

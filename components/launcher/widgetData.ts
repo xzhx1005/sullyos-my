@@ -12,7 +12,6 @@ import { CONTRACT_APPOINTMENTS_CHANGED } from '../../utils/contractAppointments'
 import { getDailyScheduleForChar } from '../../utils/dailySchedule';
 import { getCurrentScheduleSlotIndex } from '../../utils/scheduleTime';
 import { isScheduleFeatureOn } from '../../utils/scheduleFeature';
-import { homeEmotionEnabled } from '../../utils/homeEmotion';
 import { SCHEDULE_LANDED_EVENT } from '../../utils/scheduleGenerator';
 import { SCHEDULE_CHANGE_EVENT } from '../../utils/scheduleChange';
 import { resolveCharTimeZone } from '../../utils/timezone';
@@ -143,10 +142,10 @@ export function useCharSchedule(char: CharacterProfile | null, staticPreview: bo
     }, [staticPreview, char, enabled, loaded, loadKey, virtualTime]);
 }
 
-/** 角色此刻的情绪：只有开了家园情绪的角色才有，取第一个 buff。 */
+/** 角色此刻的情绪：只有开了日程情绪评估的角色才有，取第一个 buff。 */
 export function useCharMood(char: CharacterProfile | null, staticPreview: boolean) {
     if (staticPreview) return PREVIEW_MOOD;
-    return char && homeEmotionEnabled(char) ? char.activeBuffs?.[0] ?? null : null;
+    return char && isScheduleFeatureOn(char) && !!char.emotionConfig?.enabled ? char.activeBuffs?.[0] ?? null : null;
 }
 
 /**

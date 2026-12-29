@@ -4,16 +4,15 @@ import { editCharacterEmotion } from './emotionEditing';
 import { ContextBuilder } from './context';
 import type { CharacterBuff, CharacterProfile } from '../types';
 
-const original: CharacterBuff = { id: 'emotion-one', name: 'old', label: '难过', description: '旧说明', intensity: 2, homeBehavior: { energy: -.5, approach: -.2, interaction: -.3 }, homeBehaviorAt: 1 };
+const original: CharacterBuff = { id: 'emotion-one', name: 'old', label: '难过', description: '旧说明', intensity: 2 };
 const other: CharacterBuff = { id: 'emotion-two', name: 'calm', label: '平静', intensity: 1 };
 const char = { id: 'edit-emotion-role', name: '测试角色', activeBuffs: [original, other], buffInjection: '旧叙事：难过与旧说明', scheduleFeatureEnabled: true, emotionConfig: { enabled: true } } as CharacterProfile;
 beforeEach(async () => { localStorage.clear(); await DB.saveCharacter(char); });
 
-it('edits display and actual next-request input together, dropping stale behavior only for the edited emotion', async () => {
+it('edits display and actual next-request input together', async () => {
     await editCharacterEmotion(char.id, original, { label: '开心', description: '想去散步', intensity: 3 });
     const current = (await DB.getCharacter(char.id))!;
     expect(current.activeBuffs?.[0]).toMatchObject({ id: original.id, label: '开心', description: '想去散步', intensity: 3 });
-    expect(current.activeBuffs?.[0]).not.toHaveProperty('homeBehavior');
     expect(current.activeBuffs?.[1]).toEqual(other);
     const context = ContextBuilder.buildEmotionContext(current, { surface: 'chat' });
     expect(context).toContain('开心'); expect(context).toContain('想去散步'); expect(context).toContain('平静');
