@@ -59,32 +59,33 @@ describe('latestDiary', () => {
 describe('todayTasks', () => {
     const task = (id: string, deadline: string | undefined, createdAt: number, isCompleted = false): Task =>
         ({ id, title: id, supervisorId: '', tone: 'gentle', deadline, isCompleted, createdAt });
-    it('只留今天已经开始的个人待办：没日期的、过期的照留，未来才开始的、已完成的、角色约定的不列', () => {
+    it('只留日期覆盖今天的个人待办：已完成的也列出，过期未完成的、未来才开始的、没日期的、角色约定的不列', () => {
         const rows = todayTasks([
             {...task('contract', undefined, 1),supervisorId:'c1'},
             task('future', '2026-12-05', 1),
-            task('done', '2026-11-01', 1, true),
+            task('doneToday', '2026-12-01', 3, true),
             task('past', '2026-11-20T10:00', 1),
+            task('pastDone', '2026-11-20', 1, true),
             task('bad', 'abc', 3),
             task('today', '2026-12-01', 1),
             task('noDate', undefined, 1),
             { ...task('range', '2026-12-03', 2), startDate: '2026-11-28' },
+            { ...task('rangeDone', '2026-12-02', 5, true), startDate: '2026-11-30' },
             { ...task('futureRange', '2026-12-06', 2), startDate: '2026-12-04' },
-            { ...task('startOnly', undefined, 2), startDate: '2026-11-30' },
+            { ...task('startOnly', undefined, 2), startDate: '2026-12-01' },
+            { ...task('startPastNoDeadline', undefined, 2), startDate: '2026-11-30' },
         ], '2026-12-01');
-        expect(rows.map(row => row.id)).toEqual(['past', 'today', 'range', 'bad', 'startOnly', 'noDate']);
-        expect(rows.map(row => row.overdue)).toEqual([true, false, false, false, false, false]);
-        expect(rows[0].date).toBe('2026-11-20');
-        expect(rows[3].date).toBe('');
+        expect(rows.map(row => row.id)).toEqual(['today', 'doneToday', 'rangeDone', 'range', 'startOnly']);
+        expect(rows.map(row => row.done)).toEqual([false, true, true, false, false]);
+        expect(rows[3].date).toBe('2026-12-03');
+        expect(rows[4].date).toBe('');
     });
-    it('同一天按创建时间，没日期的按创建新的在前', () => {
+    it('同一天按创建时间', () => {
         const rows = todayTasks([
             task('sameDayNew', '2026-12-01', 9),
             task('sameDayOld', '2026-12-01', 2),
-            task('plainOld', undefined, 2),
-            task('plainNew', undefined, 9),
         ], '2026-12-01');
-        expect(rows.map(row => row.id)).toEqual(['sameDayOld', 'sameDayNew', 'plainNew', 'plainOld']);
+        expect(rows.map(row => row.id)).toEqual(['sameDayOld', 'sameDayNew']);
     });
     it('日期短写：今天、明天，其余 M/D', () => {
         expect(taskDateText('2026-12-01', '2026-12-01')).toBe('今天');
@@ -231,7 +232,7 @@ describe('生活类组件：私人数据只在文本节点里', () => {
         vi.doMock('../components/launcher/widgetData/life', () => ({
             useOpenCharacterApp: () => () => {},
             useLatestDiary: () => ({ date: '2026-12-01', opening: POISON.diary, replied: true }),
-            useTodayTasks: () => [{ id: 't1', title: POISON.task, supervisorId: 'c1', date: '2026-11-01', overdue: true }],
+            useTodayTasks: () => [{ id: 't1', title: POISON.task, supervisorId: 'c1', date: '2026-12-01', done: false }],
             useHotNews: () => ({ fetchedAt: Date.now(), rows: [{ title: POISON.hot, source: POISON.source, hot: true }] }),
             useCharListening: () => ({ songName: POISON.song, artists: POISON.artist, vibe: POISON.vibe }),
             useHourlyGalleryPhoto: () => ({ url: 'data:image/png;base64,AAAA', review: POISON.review }),

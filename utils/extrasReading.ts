@@ -3,6 +3,14 @@ import { parseStoryDisplayBlocks, REAL_COMPANION_MEMORY_GUARD, stripStoryMarkdow
 
 export const EXTRAS_REALITY_LABELS: Record<StoryExtrasReality, string> = { real: '真实', fiction: '架空' };
 
+export const formatExtrasTime = (timestamp: number): string => new Date(timestamp).toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+});
+
 export const resolveExtrasReality = (
     entry: Pick<StoryTheaterEntry, 'extrasReality' | 'writesToCharacterMemory'>,
 ): StoryExtrasReality => (

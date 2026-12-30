@@ -32,6 +32,7 @@ import {
   failInstantChatPending,
   getInstantChatPending,
   listInstantChatPendings,
+  noteLandedInstantReplyBeforePending,
   settleInstantChatApiLog,
   settleInstantChatExpiredNotices,
   settleLateCloudEmotionEvalLog,
@@ -1992,6 +1993,11 @@ const flushInboxToChatImpl = async (trigger: FlushTrigger, charId?: string): Pro
           // 挂起没传的 fire_pack（销账前挡板拦下的那些）现在可以走了，别等 60s 回看。
           void flushAmsgState('instant-chat-settled');
         }
+      } else if (isInstantReply && message.taskUuid && isLastSegment) {
+        // 推送跑在 202 前面（或这一轮已被顶掉）：回复已经落库，但待收记录还没挂上。
+        // 记下末条的用量，等 202 回来由 sendInstantChatTurn 直接销账——不记的话 202
+        // 回来会把待收记录挂成「一直等」，60s 点名把这一轮误判成「回复没能取回」。
+        noteLandedInstantReplyBeforePending(message.charId, message.taskUuid, message.metadata as Record<string, any> | null);
       } else if (!isInstantReply && isLastSegment) {
         void recordProactiveCloudApiLog(message);
         // 打包时带进模板的回执，这条定时消息落地了才算告知过，下一次定时消息不再重提

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, BookOpen, Books, CaretLeft, CaretRight, ChatCircleDots, GearSix, SpinnerGap, Trash, X } from '@phosphor-icons/react';
+import { ArrowLeft, BookmarkSimple, BookOpen, Books, CaretLeft, CaretRight, ChatCircleDots, GearSix, SpinnerGap, Trash, X } from '@phosphor-icons/react';
 import { useOS } from '../context/OSContext';
-import type { StoryExtrasReality, StoryTheaterEntry, StoryTheaterMask } from '../types';
+import type { StoryExtrasLineNote, StoryExtrasReality, StoryTheaterEntry, StoryTheaterMask } from '../types';
 import { DB } from '../utils/db';
 import { buildStoryExtrasSections, isStoryInExtras, type StoryExtrasSection } from '../utils/storyExtras';
 import { normalizeStoryTheater, resolveStoryTheaterMask, storyTheaterThreadId } from '../utils/storyTheater';
@@ -15,6 +15,7 @@ import {
     buildExtrasReviewMessages,
     EXTRAS_REALITY_LABELS,
     extractExtrasStoryBlocks,
+    formatExtrasTime,
     resolveExtrasReality,
 } from '../utils/extrasReading';
 
@@ -67,7 +68,9 @@ const ExtrasReader: React.FC<ReaderProps> = ({ entry, masks, onBack, onEntryChan
     const [readerSettings, setReaderSettings] = useState<ExtrasReaderSettings>(loadExtrasReaderSettings);
     const [reviewOpen, setReviewOpen] = useState(false);
     const [reviewing, setReviewing] = useState(false);
+    const [bookmarksOpen, setBookmarksOpen] = useState(false);
     const reviewLockRef = useRef(false);
+    const pendingJumpNoteRef = useRef<string | null>(null);
     const mainRef = useRef<HTMLElement>(null);
     const entryRef = useRef(entry);
     useEffect(() => {
@@ -79,7 +82,16 @@ const ExtrasReader: React.FC<ReaderProps> = ({ entry, masks, onBack, onEntryChan
     const current = sections?.[sectionIndex];
     const reality = resolveExtrasReality(entry);
     const review = entry.extrasReview;
-    useModalOpenMarker(settingsOpen || reviewOpen);
+    useModalOpenMarker(settingsOpen || reviewOpen || bookmarksOpen);
+    const bookmarks = useMemo(() => {
+        const order = new Map<number, number>();
+        (sections || []).forEach((item, index) => order.set(item.message.id, index));
+        return (entry.extrasLineNotes || [])
+            .map(note => ({ note, order: order.get(note.sectionId) }))
+            .filter((item): item is { note: StoryExtrasLineNote; order: number } => item.order !== undefined)
+            .sort((a, b) => a.order - b.order || a.note.blockIndex - b.note.blockIndex || a.note.start - b.note.start || a.note.createdAt - b.note.createdAt)
+            .map(item => ({ note: item.note, sectionNumber: item.order + 1 }));
+    }, [entry.extrasLineNotes, sections]);
 
     const load = useCallback(async () => {
         setSections(null);
@@ -97,8 +109,36 @@ const ExtrasReader: React.FC<ReaderProps> = ({ entry, masks, onBack, onEntryChan
 
     useEffect(() => { void load(); }, [load]);
     useEffect(() => {
+        const pendingNoteId = pendingJumpNoteRef.current;
+        if (pendingNoteId) {
+            pendingJumpNoteRef.current = null;
+            requestAnimationFrame(() => {
+                const target = document.getElementById(`extras-sentence-${pendingNoteId}`);
+                if (target) target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                else if (mainRef.current) mainRef.current.scrollTop = 0;
+            });
+            return;
+        }
         if (mainRef.current) mainRef.current.scrollTop = 0;
     }, [sectionIndex]);
+
+    const jumpToBookmark = useCallback((note: StoryExtrasLineNote) => {
+        setBookmarksOpen(false);
+        const targetIndex = (sections || []).findIndex(item => item.message.id === note.sectionId);
+        if (targetIndex < 0) {
+            addToast?.('这句话所在的节已经不在了', 'error');
+            return;
+        }
+        if (targetIndex === sectionIndex) {
+            requestAnimationFrame(() => {
+                const target = document.getElementById(`extras-sentence-${note.id}`);
+                if (target) target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            });
+            return;
+        }
+        pendingJumpNoteRef.current = note.id;
+        setSectionIndex(targetIndex);
+    }, [addToast, sectionIndex, sections]);
 
     const updateReaderSettings = useCallback((patch: Partial<ExtrasReaderSettings>) => {
         setReaderSettings(currentSettings => {
@@ -209,6 +249,10 @@ const ExtrasReader: React.FC<ReaderProps> = ({ entry, masks, onBack, onEntryChan
                     <h1 className='font-serif font-semibold truncate'>{entry.title}</h1>
                 </div>
                 <button type='button' disabled={!current} onClick={() => setReviewOpen(true)} className='h-9 shrink-0 px-3 rounded-full border border-slate-200 bg-white text-[10px] font-bold text-violet-600 flex items-center gap-1.5 disabled:opacity-30' aria-label='打开整篇评论'><ChatCircleDots size={15} />整篇评论</button>
+                <button type='button' onClick={() => setBookmarksOpen(true)} className='relative w-9 h-9 shrink-0 rounded-full border border-slate-200 bg-white grid place-items-center text-violet-600' aria-label='打开书签'>
+                    <BookmarkSimple size={16} />
+                    {bookmarks.length > 0 && <span className='absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-violet-500 text-white text-[9px] font-bold grid place-items-center tabular-nums'>{bookmarks.length}</span>}
+                </button>
                 <button type='button' onClick={() => setSettingsOpen(true)} className='w-9 h-9 shrink-0 rounded-full border border-slate-200 bg-white grid place-items-center text-violet-600' aria-label='打开阅读设置'><GearSix size={16} /></button>
             </div>
         </header>
@@ -222,7 +266,7 @@ const ExtrasReader: React.FC<ReaderProps> = ({ entry, masks, onBack, onEntryChan
                     <span className='shrink-0 text-[10px] text-slate-400'>共 {sections.length} 节</span>
                 </div>
                 <article key={current.id} className='space-y-8'>
-                    {current.userMessage && <section className='meeting-user-turn pl-4 border-l-2 border-violet-300'><div className='meeting-user-label text-[9px] tracking-[.16em] font-bold text-violet-500'>你写下</div><p className='meeting-prose mt-2 text-sm leading-7 text-slate-600 whitespace-pre-wrap'>{current.userMessage.content}</p></section>}
+                    {current.userMessage && <section className='meeting-user-turn pl-4 border-l-2 border-violet-300'><div className='meeting-user-label text-[9px] tracking-[.16em] font-bold text-violet-500'>你写下</div><p className='meeting-prose mt-2 text-sm leading-7 text-slate-600 whitespace-pre-wrap italic'>{current.userMessage.content}</p></section>}
                     <ExtrasReading entry={entry} section={current} sectionNumber={sectionIndex + 1} sectionCount={sections.length} actors={actors} identityName={mask.name} onEntryChange={onEntryChange} />
                 </article>
             </div> : null}
@@ -235,6 +279,28 @@ const ExtrasReader: React.FC<ReaderProps> = ({ entry, masks, onBack, onEntryChan
                 <button type='button' disabled={sectionIndex >= sections.length - 1} onClick={() => setSectionIndex(index => Math.min(sections.length - 1, index + 1))} className='h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold flex items-center gap-1 disabled:opacity-25'>下一节<CaretRight size={15} /></button>
             </nav>
         </footer>}
+
+        {bookmarksOpen && <div className='fixed inset-0 z-[75] flex items-end bg-slate-900/30' onClick={() => setBookmarksOpen(false)} role='presentation'>
+            <div className='story-safe-sheet flex max-h-[72vh] w-full flex-col rounded-t-3xl bg-stone-100 px-5 pt-4 pb-5 shadow-2xl' onClick={event => event.stopPropagation()} role='dialog' aria-modal='true' aria-labelledby='extras-bookmarks-title'>
+                <div className='mx-auto mb-3 h-1 w-9 rounded-full bg-slate-300' />
+                <div className='flex items-start justify-between gap-4 pb-3'>
+                    <div><div className='text-[9px] tracking-[.18em] font-bold text-violet-500'>书签</div><h2 id='extras-bookmarks-title' className='mt-1 font-serif text-base font-semibold'>{entry.title}</h2></div>
+                    <button type='button' onClick={() => setBookmarksOpen(false)} className='w-8 h-8 rounded-full grid place-items-center text-slate-400' aria-label='关闭书签'><X size={16} /></button>
+                </div>
+                <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-slate-200'>
+                    {bookmarks.length === 0
+                        ? <p className='py-10 text-center text-xs text-slate-400'>还没有划线的句子</p>
+                        : <ul className='divide-y divide-slate-200'>
+                            {bookmarks.map(({ note, sectionNumber }) => <li key={note.id}>
+                                <button type='button' onClick={() => jumpToBookmark(note)} className='w-full py-3 text-left active:bg-stone-200/40'>
+                                    <span className='flex items-center gap-2 text-[10px] text-slate-400'><span className='font-bold text-violet-500'>第 {sectionNumber} 节</span><span>{formatExtrasTime(note.createdAt)}</span></span>
+                                    <span className='mt-1 block font-serif text-sm leading-6 text-slate-700'>{note.quote}</span>
+                                </button>
+                            </li>)}
+                        </ul>}
+                </div>
+            </div>
+        </div>}
 
         {settingsOpen && <div className='fixed inset-0 z-[75] flex items-end bg-slate-900/30' onClick={() => setSettingsOpen(false)} role='presentation'>
             <div className='story-safe-sheet flex max-h-[72vh] w-full flex-col rounded-t-3xl bg-stone-100 px-5 pt-4 pb-5 shadow-2xl' onClick={event => event.stopPropagation()} role='dialog' aria-modal='true' aria-labelledby='extras-settings-title'>

@@ -75,6 +75,7 @@ import { ActiveMsgClient } from './activeMsgClient';
 import {
   AMSG_INSTANT_CHAT_PENDING_LS_KEY,
   AMSG_INSTANT_CHAT_STAGED_NOTICES_LS_KEY,
+  AMSG_INSTANT_LANDED_REPLY_LS_KEY,
   AMSG_OUTBOX_ADOPTED_LS_KEY,
   clearInstantChatPending,
   discardInstantChatExpiredNotices,
@@ -85,6 +86,7 @@ import {
   hasWorkerUnreachableXhs,
   isInstantChatReady,
   INSTANT_CHAT_REPROBE_TIMEOUT_MS,
+  noteLandedInstantReplyBeforePending,
   resetInstantChatReprobeCooldown,
   resolveInstantChatReadiness,
   sendInstantChatTurn,
@@ -94,6 +96,7 @@ import {
   settleInstantChatExpiredNotices,
   settleLateCloudEmotionEvalLog,
   stageInstantChatExpiredNotices,
+  takeLandedInstantReplyBeforePending,
 } from './amsgInstantChat';
 import { FIRE_PACK_VERSION, unpackStateValue } from './amsgFirePack';
 import { AMSG_BUNDLE_VERSION } from './amsgBundleVersion';
@@ -136,6 +139,7 @@ const mockInstantChatFetch = (status: number, body: unknown) => {
 beforeEach(() => {
   localStorage.removeItem(AMSG_INSTANT_CHAT_PENDING_LS_KEY);
   localStorage.removeItem(AMSG_INSTANT_CHAT_STAGED_NOTICES_LS_KEY);
+  localStorage.removeItem(AMSG_INSTANT_LANDED_REPLY_LS_KEY);
   localStorage.removeItem(AMSG_OUTBOX_ADOPTED_LS_KEY);
   storeState.inbox = [];
   storeState.saved = [];
@@ -949,6 +953,65 @@ describe('上云的这一轮也进「API 调用记录」', () => {
     settleLateCloudEmotionEvalLog('uuid-late-emo', true);
     await vi.waitFor(() => expect(logged).toHaveLength(1));
     expect(logged[0]).toMatchObject({ id: 'cloud-emotion-uuid-late-emo', pending: false, ok: true });
+  });
+});
+
+// 云端推送偶尔跑在 202 响应前面：回复已经落进聊天记录，待收记录却还没挂上。
+// 202 回来再照常挂待收的话，那盏灯会一直亮到 60s 点名——云端行已删、账本已销，
+// 正好落进最笼统的「回复没能取回」。用户明明看着完整的回复，却被劝着重发一遍。
+describe('推送比 202 先到（回复先落库）', () => {
+  it('回复已经先落库 → 202 回来不挂待收，调用记录按末条用量当场结清', async () => {
+    stubFirePackDeps();
+    mockInstantChatFetch(202, { status: 'accepted', uuid: 'uuid-early' });
+    const logged: any[] = [];
+    vi.spyOn(DB, 'appendApiCallLog').mockImplementation(async (entry: any) => { logged.push(entry); });
+    noteLandedInstantReplyBeforePending(CHAR.id, 'uuid-early', {
+      amsgUsage: { promptTokens: 900, completionTokens: 60 },
+      charId: CHAR.id,
+    });
+
+    const result = await sendInstantChatTurn({
+      char: CHAR, chatMessages: [{ role: 'user', content: '在吗' }], api: API,
+      userProfile: USER, groups: [], realtimeConfig: {} as any,
+    });
+
+    expect(result).toMatchObject({ ok: true, uuid: 'uuid-early', alreadyLanded: true });
+    expect(getInstantChatPending(CHAR.id), '回复已经收齐，不该再挂待收').toBeNull();
+    await vi.waitFor(() => expect(logged.some(e => e.id === 'cloud-uuid-early' && e.pending === false)).toBe(true));
+    expect(logged.filter(e => e.id === 'cloud-uuid-early').at(-1)).toMatchObject({
+      pending: false, promptTokens: 900, completionTokens: 60, totalTokens: 960,
+    });
+  });
+
+  it('落库记录取走即删：同一轮不会重复认领', () => {
+    noteLandedInstantReplyBeforePending(CHAR.id, 'uuid-once', { amsgUsage: { promptTokens: 1, completionTokens: 1 } });
+    expect(takeLandedInstantReplyBeforePending(CHAR.id, 'uuid-once')?.metadata).toMatchObject({
+      amsgUsage: { promptTokens: 1, completionTokens: 1 },
+    });
+    expect(takeLandedInstantReplyBeforePending(CHAR.id, 'uuid-once')).toBeNull();
+  });
+
+  it('202 丢了但回复已经先落库 → 按已受理收尾，不报发送失败', async () => {
+    stubFirePackDeps();
+    const logged: any[] = [];
+    vi.spyOn(DB, 'appendApiCallLog').mockImplementation(async (entry: any) => { logged.push(entry); });
+    vi.spyOn(ActiveMsgClient, 'sendInstantChat').mockImplementation(async (options: any) => {
+      // 推送跑在响应前面：落库那侧已经记下这一轮，响应却丢了。
+      noteLandedInstantReplyBeforePending(CHAR.id, options.uuid, { amsgUsage: { promptTokens: 300, completionTokens: 20 } });
+      throw new Error('network down');
+    });
+
+    const result = await sendInstantChatTurn({
+      char: CHAR, chatMessages: [{ role: 'user', content: '在吗' }], api: API,
+      userProfile: USER, groups: [], realtimeConfig: {} as any,
+    });
+
+    expect(result).toMatchObject({ ok: true, alreadyLanded: true });
+    expect(getInstantChatPending(CHAR.id)).toBeNull();
+    await vi.waitFor(() => expect(logged.some(e => e.id === `cloud-${result.uuid}` && e.pending === false)).toBe(true));
+    expect(logged.filter(e => e.id === `cloud-${result.uuid}`).at(-1)).toMatchObject({
+      pending: false, promptTokens: 300, completionTokens: 20, totalTokens: 320,
+    });
   });
 });
 

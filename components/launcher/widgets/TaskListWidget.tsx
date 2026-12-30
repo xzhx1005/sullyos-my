@@ -1,6 +1,6 @@
 /**
- * 待办清单：今天要做的个人待办（已经开始或没写日期、还没勾掉的），优先显示有截止日期的并标出过期。
- * 2×2 抬头加 4 条；4×2 左边是待办数和过期数，右边 5 条。点击打开生活记录的待办页。
+ * 待办清单：今天的个人待办（起始日到截止日覆盖今天，含已完成的）。
+ * 2×2 抬头加 4 条；4×2 左边是待办数和已完成数，右边 5 条。点击打开生活记录的待办页。
  */
 import { appShortcutLaunch } from '../../../utils/appShortcutLaunch';
 import React from 'react';
@@ -18,9 +18,9 @@ const DIVIDER = 'color-mix(in srgb, currentColor 14%, transparent)';
 const TaskRow = ({ task, todayKey, accent }: { task: WidgetTask; todayKey: string; accent?: string }) => {
     return (
         <span className="sully-widget-row flex items-center gap-1.5 min-w-0 py-1 border-b last:border-b-0" style={{ borderColor: DIVIDER }}>
-            <span className="sully-widget-text flex-1 min-w-0 truncate text-[12px] font-medium">{task.title}</span>
-            {task.overdue
-                ? <span className="sully-widget-time shrink-0 text-[10px] font-bold" style={{ color: accent }}>过期</span>
+            <span className={`sully-widget-text flex-1 min-w-0 truncate text-[12px] font-medium ${task.done ? 'line-through opacity-55' : ''}`}>{task.title}</span>
+            {task.done
+                ? <span className="sully-widget-time shrink-0 text-[10px] font-bold" style={{ color: accent }}>已完成</span>
                 : task.date && <span className="sully-widget-time shrink-0 text-[10px] font-medium opacity-60 tabular-nums">{taskDateText(task.date, todayKey)}</span>}
         </span>
     );
@@ -33,7 +33,7 @@ const TaskListWidget: React.FC<LauncherWidgetProps> = ({ size, editing, staticPr
     const tasks = useTodayTasks(staticPreview);
     const wide = size.w >= 4;
     const shown = (tasks || []).slice(0, wide ? 5 : 4);
-    const overdue = tasks?.filter(task => task.overdue).length || 0;
+    const done = tasks?.filter(task => task.done).length || 0;
     const open = () => {
         appShortcutLaunch.request({ appId: AppID.LifeRecord, entryId: 'life_todo' });
         openApp(AppID.LifeRecord);
@@ -50,7 +50,7 @@ const TaskListWidget: React.FC<LauncherWidgetProps> = ({ size, editing, staticPr
                     <span className="flex-1" />
                     <span className="sully-widget-value block text-[34px] font-bold leading-none tabular-nums" style={{ opacity: tasks ? undefined : 0.35 }}>{tasks?.length ?? 0}</span>
                     <span className="sully-widget-label block mt-1 text-[10.5px] font-semibold opacity-65">项待办</span>
-                    {overdue > 0 && <span className="sully-widget-meta block text-[10.5px] font-bold" style={{ color: accent }}>{overdue} 项过期</span>}
+                    {done > 0 && <span className="sully-widget-meta block text-[10.5px] font-bold" style={{ color: accent }}>已完成 {done} 项</span>}
                 </span>
                 {list}
             </WidgetCard>

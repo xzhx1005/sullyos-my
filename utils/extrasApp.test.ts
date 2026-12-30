@@ -11,7 +11,7 @@ import { createStoryTheaterDraft } from './storyTheater';
 const mocks = vi.hoisted(() => ({ addToast: vi.fn(), closeApp: vi.fn() }));
 
 vi.mock('@phosphor-icons/react', () => ({
-    ArrowLeft: () => null, BookOpen: () => null, Books: () => null, CaretLeft: () => null,
+    ArrowLeft: () => null, BookmarkSimple: () => null, BookOpen: () => null, Books: () => null, CaretLeft: () => null,
     CaretRight: () => null, ChatCircleDots: () => null, GearSix: () => null, ListBullets: () => null,
     PaperPlaneTilt: () => null, SpinnerGap: () => null, Trash: () => null, X: () => null,
 }));
@@ -103,6 +103,7 @@ describe('番外旧书纸页阅读', () => {
         expect(host.querySelector('main')?.classList.contains('meeting-reading-page')).toBe(true);
         expect(host.querySelector('[data-force-reading="true"]')?.textContent).toContain('雨落在旧站台上。');
         expect(host.textContent).toContain('走进车站。');
+        expect(host.querySelector('.meeting-user-turn p')?.classList.contains('italic')).toBe(true);
     });
 
     it('阅读设置可调字号行距并切换真实/架空，整篇评论入口可打开', async () => {
@@ -152,5 +153,34 @@ describe('番外旧书纸页阅读', () => {
         expect(dialog.closest('main')).toBeNull();
         expect(dialog.querySelector<HTMLInputElement>('input[placeholder^="写一句"]')).toBeTruthy();
         expect(dialog.querySelector('[aria-label="发送"]')).toBeTruthy();
+    });
+
+    it('右上角书签列出已划线的句子，点击关闭面板并跳到原句', async () => {
+        const scroll = vi.fn();
+        const originalScroll = HTMLElement.prototype.scrollIntoView;
+        const originalRaf = globalThis.requestAnimationFrame;
+        HTMLElement.prototype.scrollIntoView = scroll;
+        globalThis.requestAnimationFrame = ((callback: FrameRequestCallback) => { callback(0); return 1; }) as typeof requestAnimationFrame;
+        try {
+            vi.mocked(DB.getStoryTheaters).mockResolvedValue([{
+                ...entry,
+                extrasLineNotes: [{ id: 'n1', sectionId: 2, blockIndex: 0, start: 0, end: 4, quote: '雨落在旧', context: '雨落在旧站台上。', thread: [], createdAt: 1, updatedAt: 1 }],
+            }]);
+            await mount();
+            const openButton = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent?.includes('车站来信'))!;
+            await act(async () => { openButton.click(); });
+            const bookmarkButton = host.querySelector<HTMLButtonElement>('[aria-label="打开书签"]')!;
+            await act(async () => { bookmarkButton.click(); });
+            const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+            expect(dialog.textContent).toContain('第 1 节');
+            expect(dialog.textContent).toContain('雨落在旧');
+            const item = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent?.includes('雨落在旧'))!;
+            await act(async () => { item.click(); });
+            expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+            expect(scroll).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
+        } finally {
+            HTMLElement.prototype.scrollIntoView = originalScroll;
+            globalThis.requestAnimationFrame = originalRaf;
+        }
     });
 });

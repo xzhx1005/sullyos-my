@@ -47,7 +47,7 @@ import { disarmDateLeaveReminder } from '../utils/dateLeaveReminder';
 import { getPendingTasks, hasActiveAiTask, isAmsg2EnabledForChar } from '../utils/amsg2Tasks';
 import { buildAmsg2NoticesText, buildAmsg2TaskContextText, collectAmsg2TaskContext, insertAmsg2TaskContextBlock } from '../utils/amsg2TaskContext';
 import { resolveCharTimeZone } from '../utils/timezone';
-import { announceInstantChatRoute, getInstantChatPending, hasWorkerUnreachableXhs, resolveInstantChatReadiness, sendInstantChatTurn, stageInstantChatExpiredNotices } from '../utils/amsgInstantChat';
+import { announceInstantChatRoute, getInstantChatPending, hasWorkerUnreachableXhs, resolveInstantChatReadiness, sendInstantChatTurn, settleInstantChatExpiredNotices, stageInstantChatExpiredNotices } from '../utils/amsgInstantChat';
 // worker 模块的常量叶子（零运行时依赖，前端引它不带进 worker 环境）：
 // 云端 fire 的总时长上限，安全网超时从它推导，worker 调预算时前端自动跟上。
 import { INSTANT_TOTAL_TIMEOUT_MS } from '../worker/amsg/src/instantChat';
@@ -71,7 +71,7 @@ import { buildClaudeProxyCompatibilityBody, shouldRetryClaudeProxyCompatibility 
 import { applyEmotionEvalRaw, extractAssistantText } from '../utils/emotionApply';
 import { announceChatGen, CHAT_GEN_EVENTS } from '../utils/chatGenEvents';
 import { isEmotionEvalSkipped } from '../utils/devDebug';
-import {prepareFriendFeedEmotionTask, releaseFriendFeedEmotionTask, acknowledgeFriendFeedNotices,stageFriendFeedCloudTask} from '../utils/friendFeedEmotion';
+import {prepareFriendFeedEmotionTask, releaseFriendFeedEmotionTask, acknowledgeFriendFeedNotices,stageFriendFeedCloudTask, settleFriendFeedCloudTask} from '../utils/friendFeedEmotion';
 import {prepareFriendFeedMainTask,friendFeedUserDisclosure} from '../utils/friendFeedMain';
 import type { WorldbookSceneId } from '../utils/worldbookScenes';
 import {
@@ -1232,8 +1232,18 @@ export const useChatAI = ({
                     // 本地路径同一口径：回复 applyAssistantPostProcessing 落库之后才标记。
                     if (amsg2ExpiredIds.length && instantChatResult.uuid) {
                         stageInstantChatExpiredNotices(char.id, instantChatResult.uuid, amsg2ExpiredIds);
+                        // 回复比 202 先落库的那一轮：落库那一刻回执还没记账，销账只能现在补。
+                        if (instantChatResult.alreadyLanded) {
+                            void settleInstantChatExpiredNotices(char.id, instantChatResult.uuid);
+                        }
                     }
-                    if(friendFeedMainTask && instantChatResult.uuid)await stageFriendFeedCloudTask(char.id,friendFeedMainTask.id,instantChatResult.uuid).catch(()=>{});
+                    if(friendFeedMainTask && instantChatResult.uuid) {
+                        await stageFriendFeedCloudTask(char.id,friendFeedMainTask.id,instantChatResult.uuid).catch(()=>{});
+                        // 同上：落库时还没 stage 云端那条，收尾现在补一次。
+                        if (instantChatResult.alreadyLanded) {
+                            await settleFriendFeedCloudTask(char.id, instantChatResult.uuid, true).catch(()=>{});
+                        }
+                    }
                 } else {
                     sendProgress.failed();
                     // 没发出去就是没发出去：明确落一条系统消息 + 弹错，用户可以直接重发。

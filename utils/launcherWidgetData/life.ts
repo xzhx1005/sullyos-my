@@ -26,7 +26,7 @@ export function latestDiary(diaries: readonly DiaryEntry[]): WidgetDiary | null 
 
 // ---- 待办清单 ----
 
-export interface WidgetTask { id: string; title: string; supervisorId: string; /** 截止日 `YYYY-MM-DD`，没有或写错时为空 */ date: string; overdue: boolean }
+export interface WidgetTask { id: string; title: string; supervisorId: string; /** 截止日 `YYYY-MM-DD`，没有或写错时为空 */ date: string; done: boolean }
 
 /** 日期字段取前 10 位后仍要是个合法日期，否则当作没写日期。 */
 const taskDateKey = (value?: string): string => {
@@ -35,25 +35,26 @@ const taskDateKey = (value?: string): string => {
 };
 
 /**
- * 今天要做的个人待办：还没勾掉，而且已经开始（起始日不晚于今天）或没写日期。
- * 截止日早于今天的算过期，仍然留在便签上；日期写错的按没写日期处理。
- * 排序照旧：有截止日的按日期在前，没日期的按创建时间新的在前；同一天按创建时间。
+ * 今天的个人待办：起始日到截止日覆盖今天的个人待办，不管有没有勾掉都列出来。
+ * 过期没做完的、还没开始的、没写日期的都不上组件；日期写错的按没写日期处理。
+ * 排序：有截止日的按日期在前，没日期的按创建时间新的在前；同一天按创建时间。
  */
 export function todayTasks(tasks: readonly Task[], todayKey: string): WidgetTask[] {
     const rows = tasks
-        .filter(task => !task.isCompleted && isPersonalTodo(task))
+        .filter(isPersonalTodo)
         .map(task => {
             const date = taskDateKey(task.deadline);
             const start = taskDateKey(task.startDate) || date;
-            return { task, date, start };
+            const end = date || start;
+            return { task, date, start, end };
         })
-        .filter(({ start }) => !start || start <= todayKey);
+        .filter(({ start, end }) => !!start && !!end && start <= todayKey && todayKey <= end);
     rows.sort((a, b) => {
         if (a.date && b.date) return a.date.localeCompare(b.date) || a.task.createdAt - b.task.createdAt;
         if (a.date || b.date) return a.date ? -1 : 1;
         return b.task.createdAt - a.task.createdAt;
     });
-    return rows.map(({ task, date }) => ({ id: task.id, title: task.title, supervisorId: task.supervisorId, date, overdue: !!date && date < todayKey }));
+    return rows.map(({ task, date }) => ({ id: task.id, title: task.title, supervisorId: task.supervisorId, date, done: task.isCompleted }));
 }
 
 /** 待办日期的短写法：今天、明天，其余 M/D。 */
@@ -130,13 +131,13 @@ export function hourlyPickIndex(count: number, now: Date = new Date()): number {
 export const previewDiary = (todayKey: string = getLocalDateKey()): WidgetDiary =>
     ({ date: todayKey, opening: '今天下了一整天的雨，窝在窗边把那本书看完了。', replied: true });
 export function previewTasks(todayKey: string = getLocalDateKey()): WidgetTask[] {
-    const row = (id: string, title: string, date: string): WidgetTask =>
-        ({ id, title, supervisorId: '', date, overdue: !!date && date < todayKey });
+    const row = (id: string, title: string, done = false): WidgetTask =>
+        ({ id, title, supervisorId: '', date: todayKey, done });
     return [
-        row('t1', '交读书笔记', addLocalDays(todayKey, -1)),
-        row('t2', '给猫咪买罐头', todayKey),
-        row('t3', '整理房间', todayKey),
-        row('t4', '学一首新歌', ''),
+        row('t1', '交读书笔记', true),
+        row('t2', '给猫咪买罐头'),
+        row('t3', '整理房间'),
+        row('t4', '学一首新歌'),
     ];
 }
 export const previewHotNews = (now: number = Date.now()): WidgetHotNews => ({

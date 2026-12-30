@@ -7,6 +7,7 @@ import {
     buildExtrasActorContext,
     buildExtrasLineMessages,
     findExtrasNoteInRange,
+    formatExtrasTime,
     makeExtrasNoteId,
     resolveExtrasNoteRange,
     resolveExtrasReality,
@@ -29,14 +30,6 @@ interface ExtrasReadingProps {
 
 const sentenceDomId = (noteId: string) => `extras-sentence-${noteId}`;
 
-const formatExtrasTime = (timestamp: number): string => new Date(timestamp).toLocaleString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-});
-
 const makeThreadMessageId = () => `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 const ExtrasStoryParagraph: React.FC<{
@@ -57,6 +50,7 @@ const ExtrasStoryParagraph: React.FC<{
         return list;
     }, [notes, text]);
     const nodes: React.ReactNode[] = [];
+    const anchoredNotes = new Set<string>();
     let cursor = 0;
     for (const sentence of sentences) {
         if (sentence.start > cursor) nodes.push(<span key={`gap-${cursor}`}>{text.slice(cursor, sentence.start)}</span>);
@@ -64,7 +58,8 @@ const ExtrasStoryParagraph: React.FC<{
         const pending = Boolean(pendingSelection && pendingSelection.blockIndex === blockIndex
             && pendingSelection.start <= sentence.start && sentence.end <= pendingSelection.end);
         const active = hit?.note.id === activeNoteId;
-        const isNoteStart = Boolean(hit && hit.start >= sentence.start && hit.start < sentence.end);
+        const isNoteStart = Boolean(hit && !anchoredNotes.has(hit.note.id));
+        if (isNoteStart && hit) anchoredNotes.add(hit.note.id);
         nodes.push(
             <span
                 key={`sentence-${sentence.start}`}
@@ -81,7 +76,7 @@ const ExtrasStoryParagraph: React.FC<{
                     ? `cursor-pointer rounded-sm bg-rose-50 underline decoration-rose-300 decoration-2 underline-offset-4 ${active ? 'bg-rose-100' : ''}`
                     : pending
                         ? 'cursor-pointer rounded-sm bg-violet-100 underline decoration-violet-300 decoration-2 underline-offset-4'
-                        : 'cursor-pointer rounded-sm hover:bg-stone-200/50'}
+                        : 'cursor-pointer rounded-sm'}
             >
                 {text.slice(sentence.start, sentence.end)}
             </span>,

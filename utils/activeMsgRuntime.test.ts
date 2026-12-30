@@ -54,6 +54,7 @@ import { MULTIPART_FAILURE_REASON } from '@rei-standard/amsg-shared';
 import * as Analytics from './analytics';
 import {
   AMSG_INSTANT_CHAT_PENDING_LS_KEY,
+  AMSG_INSTANT_LANDED_REPLY_LS_KEY,
   AMSG_OUTBOX_ADOPTED_LS_KEY,
   INSTANT_CHAT_STATUS_CHECK_INTERVAL_MS,
   getInstantChatPending,
@@ -61,6 +62,7 @@ import {
   listInstantChatPendings,
   setInstantChatPending,
   stageInstantChatExpiredNotices,
+  takeLandedInstantReplyBeforePending,
 } from './amsgInstantChat';
 import { ActiveMsgClient } from './activeMsgClient';
 import { ActiveMsgStore } from './activeMsgStore';
@@ -1961,6 +1963,7 @@ describe('即时对话的待收记录（走真库）', () => {
 
   beforeEach(() => {
     localStorage.removeItem(AMSG_INSTANT_CHAT_PENDING_LS_KEY);
+    localStorage.removeItem(AMSG_INSTANT_LANDED_REPLY_LS_KEY);
     // 默认「账本读得到、里面是空的」。要区分「读到了、确实没有」和「压根没读成」的
     // 那几条自己覆盖：前者才构成结论，后者只能继续等。
     vi.spyOn(ActiveMsgClient, 'listOutboxEntries').mockResolvedValue([]);
@@ -2042,6 +2045,35 @@ describe('即时对话的待收记录（走真库）', () => {
     await flushInboxToChat('SW通知');
 
     expect(getInstantChatPending(charId)).toBeNull();
+  }, 20000);
+
+  // 推送偶尔跑在 202 前面：回复落库时待收记录还没挂上。这里把末条的用量记下来，
+  // 等 202 回来 sendInstantChatTurn 直接销账，别让待收挂成「一直等」→ 60s 误判未取回。
+  it('推送比 202 先到：即时回复落库时还没挂待收 → 记下末条用量等 202 回来销账', async () => {
+    const charId = 'char-instant-early-land';
+    await DB.saveCharacter({ id: charId, name: '即时角色' } as any);
+
+    await ActiveMsgStore.saveInboxMessage({
+      messageId: 'msg-instant-early-land',
+      charId,
+      charName: '即时角色',
+      body: '来了',
+      messageType: 'text',
+      taskUuid: 'uuid-early-land',
+      receivedAt: Date.now(),
+      sentAt: Date.now(),
+      metadata: {
+        charId, amsgInstantChat: true, messageIndex: 1, totalMessages: 1,
+        amsgUsage: { promptTokens: 300, completionTokens: 20 },
+      },
+    } as any);
+    await flushInboxToChat('SW通知');
+
+    expect(getInstantChatPending(charId), '202 还没回来，不该凭空挂待收').toBeNull();
+    const landed = takeLandedInstantReplyBeforePending(charId, 'uuid-early-land');
+    expect(landed?.metadata, '末条用量要留给 202 回来时结清调用记录').toMatchObject({
+      amsgUsage: { promptTokens: 300, completionTokens: 20 },
+    });
   }, 20000);
 
   // 「任务被作废」的回执随 chat 段一起上云，发出时只记账（worker 回 202 仅表示受理）。

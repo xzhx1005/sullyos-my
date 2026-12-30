@@ -172,6 +172,82 @@ export const clearInstantChatPending = (charId: string): boolean => {
   return true;
 };
 
+// ─── 推送比 202 先到的暂存 ───
+
+/**
+ * 云端推送偶尔会跑在 202 响应前面：回复已经经收件箱落进聊天记录，客户端这边还没收到
+ * 受理回执、也就还没挂上待收记录。落库那侧（activeMsgRuntime）把这一轮末条的用量先记
+ * 在这里，等 202 回来由 sendInstantChatTurn 直接销账——不记的话 202 回来会把待收记录
+ * 挂成「一直等」，加载气泡亮到 60s 点名把这一轮误判成「回复没能取回」。
+ * 落 localStorage：202 和推送之间隔着重启也不至于把账丢了。
+ */
+export const AMSG_INSTANT_LANDED_REPLY_LS_KEY = 'amsg2_instant_landed_replies';
+const MAX_LANDED_REPLIES_TRACKED = 16;
+const LANDED_REPLY_TTL_MS = 10 * 60_000;
+
+export interface LandedInstantReply {
+  charId: string;
+  uuid: string;
+  at: number;
+  /** 末条推送里用来结清「API 调用记录」的那几项（用量 / 工具痕迹 / 模型调用明细 / 情绪结果）。 */
+  metadata: Record<string, any> | null;
+}
+
+const LANDED_SETTLE_META_KEYS = [
+  'amsgUsage', 'amsgToolTrace', 'amsgModelCalls', 'amsgUsageComplete',
+  'amsgEmotionPending', 'amsgEmotionUsage', 'amsgEmotionError',
+] as const;
+
+const pickLandedSettleMetadata = (metadata?: Record<string, any> | null): Record<string, any> | null => {
+  if (!metadata) return null;
+  const picked: Record<string, any> = {};
+  for (const key of LANDED_SETTLE_META_KEYS) {
+    if (metadata[key] !== undefined) picked[key] = metadata[key];
+  }
+  return picked;
+};
+
+const readLandedReplies = (): LandedInstantReply[] => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(AMSG_INSTANT_LANDED_REPLY_LS_KEY) || '[]');
+    if (!Array.isArray(parsed)) return [];
+    const now = Date.now();
+    return parsed.filter((item): item is LandedInstantReply => !!item
+      && typeof item.charId === 'string' && typeof item.uuid === 'string'
+      && typeof item.at === 'number' && now - item.at <= LANDED_REPLY_TTL_MS);
+  } catch {
+    return [];
+  }
+};
+
+const writeLandedReplies = (list: LandedInstantReply[]) => {
+  try {
+    if (list.length === 0) localStorage.removeItem(AMSG_INSTANT_LANDED_REPLY_LS_KEY);
+    else localStorage.setItem(AMSG_INSTANT_LANDED_REPLY_LS_KEY, JSON.stringify(list.slice(-MAX_LANDED_REPLIES_TRACKED)));
+  } catch { /* 写不进去只会让极端时序下的待收多挂一会儿，不值得连累这一轮 */ }
+};
+
+/** 回复先落库、待收记录还没挂上时记一笔（由落库那侧调）。 */
+export const noteLandedInstantReplyBeforePending = (
+  charId: string,
+  uuid: string,
+  metadata?: Record<string, any> | null,
+): void => {
+  if (!charId || !uuid) return;
+  const kept = readLandedReplies().filter(item => item.charId !== charId || item.uuid !== uuid);
+  kept.push({ charId, uuid, at: Date.now(), metadata: pickLandedSettleMetadata(metadata) });
+  writeLandedReplies(kept);
+};
+
+/** 202 回来时取走这一轮先到的落库记录（取走即删，只认一次）。 */
+export const takeLandedInstantReplyBeforePending = (charId: string, uuid: string): LandedInstantReply | null => {
+  if (!charId || !uuid) return null;
+  const list = readLandedReplies();
+  const hit = list.find(item => item.charId === charId && item.uuid === uuid) ?? null;
+  if (hit) writeLandedReplies(list.filter(item => item !== hit));
+  return hit;
+};
+
 // ─── 随这一轮上云的作废回执 ───
 
 /**
@@ -574,6 +650,8 @@ export const isInstantChatSendInFlight = (charId: string): boolean => inFlightSe
 export interface InstantChatSendResult {
   ok: boolean;
   uuid?: string;
+  /** 回复比 202 先落库（推送跑在受理回执前面）：这一轮已经收完，待收记录没挂。 */
+  alreadyLanded?: boolean;
   /** 失败时给用户看的整句（已经是能照着做的话）。 */
   error?: string;
 }
@@ -646,33 +724,14 @@ export const sendInstantChatTurn = async (params: {
     charName: params.char.name,
     purpose: '情绪评估',
   };
-  try {
-    params.signal?.throwIfAborted();
-    const { uuid } = await ActiveMsgClient.sendInstantChat({
-      uuid: requestedUuid,
-      signal: params.signal,
-      char: params.char,
-      chatMessages: params.chatMessages,
-      ...(params.timelyInsertAt !== undefined ? { timelyInsertAt: params.timelyInsertAt } : {}),
-      api: params.api,
-      ...(typeof params.temperature === 'number' ? { temperature: params.temperature } : {}),
-      ...(params.maxTokens ? { maxTokens: params.maxTokens } : {}),
-      ...(params.extraBody ? { extraBody: params.extraBody } : {}),
-      userProfile: params.userProfile,
-      groups: params.groups,
-      realtimeConfig: params.realtimeConfig,
-      ...(params.palaceRecall ? { palaceRecall: params.palaceRecall } : {}),
-      ...(params.emotionEval ? { emotionEval: params.emotionEval } : {}),
-      ...(supersedes ? { supersedesUuid: supersedes.uuid } : {}),
-    });
-    // A stop during POST still needs the accepted UUID so the remote task can be cancelled.
-    if (params.signal?.aborted) {
-      markReplyStopped(uuid);
-      await ActiveMsgClient.cancelTask(uuid);
-      throw replyAbortError();
-    }
+  /**
+   * 受理已成立（202 收到，或 202 丢了但回复已经先落库）之后的记账。
+   * `landed` 非空 = 推送跑在 202 前面，回复已经进聊天记录：这一轮不再挂待收记录，
+   * 调用记录按末条推送带回来的用量当场结清，别让加载气泡挂到 60s 点名误判「未取回」。
+   */
+  const finalizeAccepted = async (uuid: string, landed: LandedInstantReply | null): Promise<InstantChatSendResult> => {
     // 先记待收再释放占位（finally），挡板的两个信号无缝交接，不留「都不认」的空窗。
-    setInstantChatPending(params.char.id, uuid, Date.now(), params.char.name);
+    if (!landed) setInstantChatPending(params.char.id, uuid, Date.now(), params.char.name);
     recordCloudApiCall({
       id: cloudApiCallLogId(uuid),
       route: 'cloud-instant-chat',
@@ -702,14 +761,50 @@ export const sendInstantChatTurn = async (params: {
         settleCloudApiCall({ id: cloudEmotionApiCallLogId(supersedes.uuid), ok: true, superseded: true });
       }
     }
+    if (landed) {
+      // 落库那一刻待收记录还没挂上，调用记录也还没落——现在两笔都齐了，补一次结清。
+      try { await settleInstantChatApiLog(uuid, landed.metadata); }
+      catch (e) { console.warn(`${HEADER} 先到的回复结清调用记录失败`, { uuid, error: e }); }
+    }
     noteInstantChatRound();
-    return { ok: true, uuid };
+    return { ok: true, uuid, ...(landed ? { alreadyLanded: true } : {}) };
+  };
+  try {
+    params.signal?.throwIfAborted();
+    const { uuid } = await ActiveMsgClient.sendInstantChat({
+      uuid: requestedUuid,
+      signal: params.signal,
+      char: params.char,
+      chatMessages: params.chatMessages,
+      ...(params.timelyInsertAt !== undefined ? { timelyInsertAt: params.timelyInsertAt } : {}),
+      api: params.api,
+      ...(typeof params.temperature === 'number' ? { temperature: params.temperature } : {}),
+      ...(params.maxTokens ? { maxTokens: params.maxTokens } : {}),
+      ...(params.extraBody ? { extraBody: params.extraBody } : {}),
+      userProfile: params.userProfile,
+      groups: params.groups,
+      realtimeConfig: params.realtimeConfig,
+      ...(params.palaceRecall ? { palaceRecall: params.palaceRecall } : {}),
+      ...(params.emotionEval ? { emotionEval: params.emotionEval } : {}),
+      ...(supersedes ? { supersedesUuid: supersedes.uuid } : {}),
+    });
+    // A stop during POST still needs the accepted UUID so the remote task can be cancelled.
+    if (params.signal?.aborted) {
+      markReplyStopped(uuid);
+      await ActiveMsgClient.cancelTask(uuid);
+      throw replyAbortError();
+    }
+    return await finalizeAccepted(uuid, takeLandedInstantReplyBeforePending(params.char.id, uuid));
   } catch (error: any) {
     if (params.signal?.aborted) {
       // A response can be lost after the task was created. We still know which task to cancel.
       await ActiveMsgClient.cancelTask(requestedUuid).catch(() => {});
       throw error;
     }
+    // 202 丢了 / 超时，但回复已经先落库（推送跑在响应前面）：这一轮其实已经成了，
+    // 别报失败让用户对着已经收到的回复再重发一遍。
+    const landedAfterLostResponse = takeLandedInstantReplyBeforePending(params.char.id, requestedUuid);
+    if (landedAfterLostResponse) return await finalizeAccepted(requestedUuid, landedAfterLostResponse);
     // 只报失败、只有事件名（跟送达端那几条同一条口径）：失败原因里带着 HTTP 状态和
     // 上游报文，不进上报。用户侧同一时刻已经有明确的报错提示，这里只记「发生过」。
     trackEvent('即时对话发送失败');
