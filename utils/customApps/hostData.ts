@@ -16,10 +16,13 @@ import { normalizeMessageContent } from '../messageFormat';
 import { extractContent, safeFetchJson } from '../safeApi';
 import { splitInlineThinking } from '../assistantThinking';
 import { canSynthesizeSpeech, cleanTextForTtsProvider, synthesizeSpeech } from '../ttsRouter';
+import { VOICE_ACTING_GUIDE } from '../minimaxTts';
+import { resolveTtsProvider } from '../ttsProvider';
 import type { CustomAppHostData, CustomAppModelRequest } from './hostApi';
 import { HostApiError } from './protocol';
 import type { CustomAppChatMessage, CustomAppWorldbookEntry } from './types';
 import { disposeCustomAppAudio, playCustomAppAudio, playSpeech, stopCustomAppAudio, stopSpeech } from './hostAudio';
+import { applyMiniMaxSpeechTextDirectives, applyMiniMaxVoiceDirectivesToCharacter, parseMiniMaxVoiceDirectives } from './speechDirectives';
 import { saveCustomAppChatHtml, saveCustomAppDailyMemory } from './writes';
 
 export interface CustomAppHostState {
@@ -62,6 +65,8 @@ function chatMessageText(message: Message, charName: string): string {
 
 /** app 的名字来自不可信的包，只用来写调用记录。getState 每次调用时现取，拿到的是当下的角色和 API 配置。 */
 export function createCustomAppHostData(app: { id: string; name: string }, getState: () => CustomAppHostState): CustomAppHostData {
+  // 动作词按句轮换用；每次打开 App 从头数，重启后不接着上一轮。
+  let speechTagCursor = 0;
   const findCharacter = (id: string) => getState().characters.find((char) => char.id === id);
   const requireCharacter = (id: string) => {
     const char = findCharacter(id);
@@ -226,8 +231,21 @@ export function createCustomAppHostData(app: { id: string; name: string }, getSt
       if (!canSynthesizeSpeech(char, apiConfig)) throw new HostApiError('unavailable');
       const cleaned = cleanTextForTtsProvider(text, apiConfig).trim();
       if (!cleaned) throw new HostApiError('model_failed');
+      let speechChar = char;
+      let speechText = cleaned;
+      // MiniMax 的「语音提示词」本来是教模型写表演标记的；自定义 App 的台词已经写好，
+      // 这里从提示词里取出明确写出的 emotion / 语速 / 动作词 / 停顿，直接落到这次合成上。
+      if (resolveTtsProvider(apiConfig) === 'minimax') {
+        const guide = (apiConfig.voicePrompts?.minimax || '').trim() || VOICE_ACTING_GUIDE;
+        const directives = parseMiniMaxVoiceDirectives(guide);
+        if (Object.keys(directives).length > 0) {
+          speechChar = applyMiniMaxVoiceDirectivesToCharacter(char, directives);
+          speechText = applyMiniMaxSpeechTextDirectives(cleaned, directives, speechTagCursor);
+          if (directives.tags?.length) speechTagCursor += 1;
+        }
+      }
       try {
-        return await synthesizeSpeech(cleaned, char, apiConfig, {
+        return await synthesizeSpeech(speechText, speechChar, apiConfig, {
           languageBoost: char.chatVoiceLang,
           groupId: apiConfig.minimaxGroupId,
           signal,
