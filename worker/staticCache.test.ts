@@ -425,6 +425,18 @@ describe('static resource cache', () => {
     f.bodies['index.html'] = '<html>two</html>';
     expect(await f.text('')).toContain('one');
   });
+  it('never hands an HTML fallback to a hashed chunk missing from an older manifest', async () => {
+    const f = await fixture(); await f.engine.install();
+    const unknown = 'assets/build/NewerPage-abcdefgh.js';
+    f.bodies[unknown] = '<html>two</html>'; f.types[unknown] = 'text/html';
+    f.bodies['index.html'] = '<html>two</html>';
+    f.requestModes.length = 0;
+    const response = await f.engine.handle(new Request(BASE + unknown))!;
+    expect(response.type).toBe('error');
+    await f.settle();
+    expect(f.requestModes).toEqual(['default', 'reload']);
+    expect(await f.text('')).toContain('two');
+  });
   it('evicts optional resources beyond the byte budget', async () => {
     const f = await fixture('one', new MemoryCaches(), { maxBytes: 4 });
     await f.engine.handle(new Request('https://example.com/SullyOS/themes/a.webp')); await Promise.all(f.pending);

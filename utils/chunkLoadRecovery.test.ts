@@ -90,7 +90,8 @@ describe('tryAutoReloadForChunkError', () => {
     it('sessionStorage 不可用时不自动刷新 (没法防循环)', () => {
         const reload = vi.fn();
         vi.stubGlobal('window', { location: { reload } });
-        // 不 stub sessionStorage → 访问抛 ReferenceError → 内部 catch → 不自刷
+        // 显式模拟存储不可用（部分 Node 版本自带可用的 sessionStorage）→ 访问抛错 → 内部 catch → 不自刷
+        vi.stubGlobal('sessionStorage', undefined);
         expect(tryAutoReloadForChunkError()).toBe('storage-unavailable');
         expect(reload).not.toHaveBeenCalled();
     });
@@ -115,6 +116,27 @@ describe('tryAutoReloadForChunkError', () => {
     it.each([true, undefined])('onLine 为 %s 时不作为离线拦截', onLine => {
         const { reload } = stubEnv({ onLine });
         expect(tryAutoReloadForChunkError()).toBe('reloading');
+        expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('传入刷新前回调时先执行修复再整页刷新', async () => {
+        const { reload } = stubEnv();
+        const order: string[] = [];
+        const beforeReload = vi.fn(async () => {
+            await Promise.resolve();
+            order.push('repair');
+        });
+        expect(tryAutoReloadForChunkError(beforeReload)).toBe('reloading');
+        expect(reload).not.toHaveBeenCalled();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(order).toEqual(['repair']);
+        expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('修复回调失败时仍然刷新页面', async () => {
+        const { reload } = stubEnv();
+        expect(tryAutoReloadForChunkError(() => Promise.reject(new Error('boom')))).toBe('reloading');
+        await new Promise(resolve => setTimeout(resolve, 0));
         expect(reload).toHaveBeenCalledTimes(1);
     });
 });

@@ -2261,14 +2261,17 @@ function createStaticCache(deps) {
         reloaded = true;
         response = await fetchResource(new Request(request, { cache: "reload" }));
       }
-      if (entry && hashed && missing(response)) {
+      if (hashed && (entry || code) && missing(response)) {
         if (!reloaded) {
           void response.body?.cancel().catch(() => {
           });
           response = await fetchResource(new Request(request, { cache: "reload" }));
         }
         reloaded = true;
-        if (missing(response)) waitUntil(markShellStale());
+        if (missing(response)) {
+          waitUntil(markShellStale());
+          if (!entry) return Response.error();
+        }
       }
       if (entry && isBuildScript(entry) && response.ok && !missing(response)) {
         let verified = await verifiedScript(response, entry);

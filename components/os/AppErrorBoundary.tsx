@@ -1,6 +1,6 @@
 import React, { Component, ErrorInfo } from 'react';
 import { cleanErrorStack, errorDetails, formatUnknownError } from '../../utils/errorSelfCheck';
-import { isChunkLoadError, tryAutoReloadForChunkError } from '../../utils/chunkLoadRecovery';
+import { isChunkLoadError, prepareChunkRecovery, tryAutoReloadForChunkError } from '../../utils/chunkLoadRecovery';
 import { formatDiagnosticTimestamp, readCompactBuildString, redactRelayTokensInText } from '../../utils/networkRequestSource';
 import { trackEvent } from '../../utils/analytics';
 import { INSTALLED_APPS, HIDDEN_APP_NAMES } from '../../constants';
@@ -16,6 +16,7 @@ const CHUNK_ERROR_TITLE = '\u8d44\u6e90\u52a0\u8f7d\u5931\u8d25';
 const CHUNK_ERROR_HINT = '页面组件未能加载或解析，可能与网络中断或版本更新有关。可以刷新重试；如果仍然报错，请复制报错信息反馈。';
 const CHUNK_ERROR_OFFLINE_HINT = '检测到网络已断开，已暂停自动刷新。请联网后点击「刷新重试」；如果仍然报错，请复制报错信息反馈。';
 const CHUNK_ERROR_RELOADING = '\u6b63\u5728\u81ea\u52a8\u5237\u65b0\u6062\u590d\u2026';
+const CHUNK_ERROR_REPAIRING = '\u6b63\u5728\u4fee\u590d\u8d44\u6e90\u5e76\u5237\u65b0\u2026';
 const CHUNK_ERROR_RELOAD_LABEL = '\u5237\u65b0\u91cd\u8bd5';
 const CHUNK_ERROR_RECOVERY_LABEL = '检查更新并修复';
 
@@ -36,6 +37,8 @@ type AppErrorBoundaryState = {
     autoReloading: boolean;
     /** 加载失败时明确离线，保留页面等待用户联网后手动重试 */
     offlineRecovery: boolean;
+    /** 手动点了刷新重试，正在修复资源缓存并等待 SW 接管 */
+    manualRepairing: boolean;
 };
 
 class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundaryState> {
@@ -51,6 +54,7 @@ class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundary
             isChunkError: false,
             autoReloading: false,
             offlineRecovery: false,
+            manualRepairing: false,
         };
     }
 
@@ -82,7 +86,7 @@ class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundary
         });
         // chunk 加载失败需要整页重试；明确离线时保留页面，不在联网后擅自刷新。
         if (isChunkLoadError(error)) {
-            const result = tryAutoReloadForChunkError();
+            const result = tryAutoReloadForChunkError(() => prepareChunkRecovery(this.props.resetKey));
             trackEvent('自动刷新恢复资源加载失败', {
                 恢复方式: result === 'reloading' ? '已自动刷新'
                     : result === 'offline' ? '离线不刷'
@@ -103,6 +107,7 @@ class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundary
                 isChunkError: false,
                 autoReloading: false,
                 offlineRecovery: false,
+                manualRepairing: false,
             });
         }
     }
@@ -194,12 +199,16 @@ class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundary
             isChunkError: false,
             autoReloading: false,
             offlineRecovery: false,
+            manualRepairing: false,
         });
         this.props.onCloseApp();
     };
 
-    private handleReload = () => {
+    private handleReload = async () => {
+        if (this.state.manualRepairing) return;
         trackEvent('点刷新重试（资源加载失败）');
+        this.setState({ manualRepairing: true });
+        await prepareChunkRecovery(this.props.resetKey);
         window.location.reload();
     };
 
@@ -237,9 +246,10 @@ class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundary
                             <button
                                 type="button"
                                 onClick={this.handleReload}
-                                className="w-full px-6 py-3 bg-red-600 rounded-full font-bold text-sm shadow-lg active:scale-95 transition-transform"
+                                disabled={this.state.manualRepairing}
+                                className="w-full px-6 py-3 bg-red-600 rounded-full font-bold text-sm shadow-lg active:scale-95 transition-transform disabled:opacity-60"
                             >
-                                {CHUNK_ERROR_RELOAD_LABEL}
+                                {this.state.manualRepairing ? CHUNK_ERROR_REPAIRING : CHUNK_ERROR_RELOAD_LABEL}
                             </button>
                             {import.meta.env.MODE !== 'capacitor' && (
                                 <a

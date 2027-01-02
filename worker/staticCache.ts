@@ -345,14 +345,19 @@ export function createStaticCache(deps: CacheDependencies) {
         reloaded = true;
         response = await fetchResource(new Request(request, { cache: 'reload' }));
       }
-      if (entry && hashed && missing(response)) {
+      if ((hashed && (entry || code)) && missing(response)) {
         // An HTTP cache can hold a fallback page under this name; ask the server before deciding.
         if (!reloaded) {
           void response.body?.cancel().catch(() => {});
           response = await fetchResource(new Request(request, { cache: 'reload' }));
         }
         reloaded = true;
-        if (missing(response)) waitUntil(markShellStale());
+        if (missing(response)) {
+          waitUntil(markShellStale());
+          // A newer page under an older worker can request hashed files this manifest does not
+          // know. Never hand its SPA fallback HTML to a module script as if it were code.
+          if (!entry) return Response.error();
+        }
       }
       if (entry && isBuildScript(entry) && response.ok && !missing(response)) {
         let verified = await verifiedScript(response, entry);
