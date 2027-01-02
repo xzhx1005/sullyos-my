@@ -4,6 +4,8 @@ import { MessageReplyQuote } from './MessageReplyQuote';
 import { renderContent } from './renderChatText';
 import { ChatLocationPin } from './ChatLocationPin';
 import { SullyHelpCard } from './SullyHelpCard';
+import InviteCard from './InviteCard';
+import { readCharInvite } from '../../utils/charInviteCard';
 import { BUILTIN_SULLY_ID } from '../../utils/sullyIdentity';
 import { avatarDecorationImageStyle, isAnniversaryFrame } from '../../utils/anniversaryGifts';
 
@@ -2958,6 +2960,12 @@ const MessageItem = React.memo(({
 
     if (m.type === 'gift_card') return commonLayout(<GiftCard m={m} isUser={isUser} />);
 
+    if (m.type === 'invite_card') {
+        // 数据可能来自别人的备份，形状不对整条不画
+        if (!readCharInvite(m)) return null;
+        return commonLayout(<InviteCard message={m} selectionMode={selectionMode} />);
+    }
+
     if (m.type === 'contract_card') return commonLayout(<ContractCardMessage message={m} selecting={selectionMode} />);
 
     if (m.type === 'life_card') {
@@ -3461,6 +3469,7 @@ const MessageItem = React.memo(({
            prev.msg.metadata?.reviewStatus === next.msg.metadata?.reviewStatus &&
            prev.msg.metadata?.status === next.msg.metadata?.status &&
            prev.msg.metadata?.receipt === next.msg.metadata?.receipt &&
+           prev.msg.metadata?.invite?.status === next.msg.metadata?.invite?.status &&
            prev.msg.metadata?.thinkingChain === next.msg.metadata?.thinkingChain &&
            prev.msg.metadata?.thinkingChainTranslation?.source === next.msg.metadata?.thinkingChainTranslation?.source &&
            prev.msg.metadata?.thinkingChainTranslation?.text === next.msg.metadata?.thinkingChainTranslation?.text &&

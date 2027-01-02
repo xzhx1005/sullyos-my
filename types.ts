@@ -3000,6 +3000,8 @@ export interface CharacterProfile {
   /** 应用内锁：允许这个角色上锁 / 允许主动上锁（docs/app-lock.md）。分享角色时不带。 */
   appLockEnabled?: boolean;
   appLockProactive?: boolean;
+  /** 主动来电：'allow' 允许，'deny' 不允许，缺省跟随通话偏好里的默认值。分享角色时不带。 */
+  proactiveCall?: 'allow' | 'deny';
   id: string;
   name: string;
   avatar: string;
@@ -4429,7 +4431,7 @@ export interface GameSession {
 }
 
 // secret_note / world_card 为已下线功能的历史消息类型，保留取值仅用于隐藏旧消息。
-export type MessageType = 'contract_card' | 'friend_feed_share_card' | 'friend_feed_card' | 'sully_help_card' | 'secret_note' | 'text' | 'image' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'gift_card' | 'system' | 'social_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'novel_card' | 'world_card' | 'sim_card' | 'phone_card' | 'webpage_card' | 'theater_card' | 'monitor_card' | 'room_card' | 'life_card' | 'group_topic_card';
+export type MessageType = 'contract_card' | 'invite_card' | 'friend_feed_share_card' | 'friend_feed_card' | 'sully_help_card' | 'secret_note' | 'text' | 'image' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'gift_card' | 'system' | 'social_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'novel_card' | 'world_card' | 'sim_card' | 'phone_card' | 'webpage_card' | 'theater_card' | 'monitor_card' | 'room_card' | 'life_card' | 'group_topic_card';
 
 export interface Message {
     id: number;

@@ -1,3 +1,4 @@
+import { loadCallPreferences } from './callPreferences';
 import { DB } from './db';
 import { Capacitor } from '@capacitor/core';
 import { VOICE_LANGUAGE_OPTIONS } from './voiceLanguage';
@@ -231,6 +232,7 @@ export async function readHelpDeskSettings(os: SettingsSource, char?: CharacterP
             心象提示词范围: thinking?.scope === 'character' ? '仅当前角色' : '所有角色（共用）',
             心象提示词模式: thinking?.mode === 'replace' ? '替换默认提示词' : '追加',
             时间感知: char.timeAwarenessEnabled !== false, 主动消息角色开关: char.activeMsg2Config?.enabled === true,
+            主动来电: char.proactiveCall === 'allow' ? '允许' : char.proactiveCall === 'deny' ? '不允许' : `跟随默认（${loadCallPreferences().proactiveCallDefault ? '允许' : '不允许'}）`,
             应用锁: { 允许上锁: char.appLockEnabled === true, 允许主动上锁: char.appLockProactive === true },
             陪伴默认体验: {
                 行动选择: char.dateActionChoicesEnabled === true,

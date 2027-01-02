@@ -122,6 +122,7 @@ import AppErrorBoundary from './os/AppErrorBoundary';
 import AppLockScreen from './os/AppLockScreen';
 import { findAppLock, useAppLocks } from '../utils/appLock';
 import NavigationBall from './os/NavigationBall';
+import IncomingCallHost from './call/IncomingCallHost';
 import PersonaSimIndicator from './os/PersonaSimIndicator';
 import CloudGenIndicator from './os/CloudGenIndicator';
 import CloudGenSheet from './os/CloudGenSheet';
@@ -1093,6 +1094,7 @@ const PhoneShell: React.FC = () => {
           )}
 
           <NavigationBall />
+          {isDataLoaded&&!isLocked&&<IncomingCallHost/>}
           {isDataLoaded&&!isLocked&&<Suspense fallback={null}><FriendFeedNotification/></Suspense>}
 
           {/* Overlays: 人格模拟生成全局指示条 */}

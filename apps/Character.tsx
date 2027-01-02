@@ -6,6 +6,9 @@ import CharacterStatsPanel from '../components/character/CharacterStatsPanel';
 import { characterRemark } from '../utils/characterRemark';
 import { useLocalBackHandler } from '../hooks/useLocalBackHandler';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
+import { loadCallPreferences } from '../utils/callPreferences';
+import { isProactiveCallAllowed } from '../utils/charInvites';
+import { trackInviteSwitch } from '../utils/charInviteAnalytics';
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useOS } from '../context/OSContext';
@@ -1682,6 +1685,39 @@ ${isInitialGeneration ? `
                                    />
                                </div>
                            </div>
+                           </CharacterSettingsSection>
+
+                           <CharacterSettingsSection title="主动来电" summary={isProactiveCallAllowed(formData) ? '已允许' : '未开启'}>
+                           {/* 私聊里打来电话；来电的默认值在电话 App 的「通话偏好」里 */}
+                               <div className="bg-white rounded-3xl p-4 shadow-sm border border-slate-100 space-y-2.5">
+                                   <div>
+                                       <p className="text-xs font-bold text-slate-700">允许 TA 主动来电</p>
+                                       <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">默认值在「电话 › 通话偏好」中设置，当前为{loadCallPreferences().proactiveCallDefault ? '允许' : '不允许'}。应用未打开时，来电记为未接。</p>
+                                   </div>
+                                   <div role="group" aria-label="允许 TA 主动来电" className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
+                                       {([
+                                           { value: 'follow', label: '跟随默认' },
+                                           { value: 'allow', label: '允许' },
+                                           { value: 'deny', label: '不允许' },
+                                       ] as const).map(option => {
+                                           const selected = (formData.proactiveCall ?? 'follow') === option.value;
+                                           return (
+                                               <button
+                                                   key={option.value}
+                                                   type="button"
+                                                   aria-pressed={selected}
+                                                   onClick={() => {
+                                                       handleChange('proactiveCall', option.value === 'follow' ? undefined : option.value);
+                                                       trackInviteSwitch('call', option.value === 'follow' ? 'follow' : option.value === 'allow' ? 'on' : 'off');
+                                                   }}
+                                                   className={`rounded-lg py-1.5 text-xs font-semibold transition ${selected ? 'bg-white text-primary shadow-sm' : 'text-slate-500'}`}
+                                               >
+                                                   {option.label}
+                                               </button>
+                                           );
+                                       })}
+                                   </div>
+                               </div>
                            </CharacterSettingsSection>
 
                            <CharacterSettingsSection title="角色语音音色" summary={formData.voiceProfile?.voiceName || '音色与合成参数'}>

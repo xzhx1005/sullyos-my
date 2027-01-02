@@ -26,6 +26,7 @@ import { sanitizeForNotification } from '../../../utils/sanitize';
 import { extractTransferCommands, parseTransferAmount } from '../../../utils/transferFormat';
 import { extractScheduleChangeDirectives } from '../../../utils/scheduleChangeParse';
 import { extractAppLockDirectives, type AppLockKind } from '../../../utils/appLockParse';
+import { extractCharInviteDirectives } from '../../../utils/charInviteParse';
 import {extractFriendFeedReplyTags} from '../../../utils/friendFeedReplyFormat';
 
 export type ToolCall = {
@@ -71,6 +72,9 @@ export type Directive =
   // 共用 utils/appLockParse。字段形状与客户端 PostProcessDirective 的同名两种一致，客户端拼回标签执行。
   | { type: 'app_lock'; kind: AppLockKind; target: string; minutes: number; note?: string }
   | { type: 'app_unlock'; kind?: AppLockKind; target?: string }
+  // 主动来电 [[ACTION:CALL | 理由]]。解析跟客户端共用 utils/charInviteParse，
+  // 开关、响不响铃都由手机判断。
+  | { type: 'invite_call'; note?: string }
   | { type: 'schedule_message'; time: string; text: string }
   // song 是可选的后补字段（见 MusicActionSong），只有主动消息 2.0 的定时路径会填。
   | { type: 'music_action'; verb: string; args: string[]; song?: MusicActionSong }
@@ -427,11 +431,15 @@ export function classifyLLMOutput(text: string): ClassificationResult {
   // 2.0c 应用内锁同理：留在正文里会被 sanitize 连 raw 一起剥掉，角色说「锁上了」而手机上什么都没锁。
   // 参数残缺的也从正文摘掉（同客户端），只是不出指令。
   const lockParsed = extractAppLockDirectives(scheduleParsed.cleanedText);
-  const textAfterSchedule = lockParsed.cleanedText;
+  const inviteParsed = extractCharInviteDirectives(lockParsed.cleanedText);
+  const textAfterSchedule = inviteParsed.cleanedText;
   for (const d of lockParsed.directives) {
     directives.push(d.op === 'lock'
       ? { type: 'app_lock', kind: d.kind, target: d.target, minutes: d.minutes, ...(d.note ? { note: d.note } : {}) }
       : { type: 'app_unlock', ...(d.kind ? { kind: d.kind } : {}), ...(d.target ? { target: d.target } : {}) });
+  }
+  for (const { note } of inviteParsed.directives) {
+    directives.push({ type: 'invite_call', ...(note ? { note } : {}) });
   }
 
   for (const spec of SIDE_EFFECT_TAGS) {

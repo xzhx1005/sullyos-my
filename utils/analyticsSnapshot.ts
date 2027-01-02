@@ -510,13 +510,13 @@ export interface FeatureSources {
 }
 
 /** 快照里的功能简称：值要短（「上报值全是短枚举」那条守卫限 12 个字），所以人格模拟写成人格。 */
-const CLOUD_GEN_SNAPSHOT_NAMES: Record<CloudGenPurpose, string> = { schedule: '日程', 'persona-sim': '人格' };
+const CLOUD_GEN_SNAPSHOT_NAMES: Record<CloudGenPurpose, string> = { schedule: '日程', 'persona-sim': '人格', 'memory-extract': '记忆' };
 
 /**
  * 日程 / 人格模拟 / 梦境的云端生成此刻实际开着没有、完成时通不通知，压成一格（这条快照的属性宽度有上限，
  * 见测试里的「快照事件的属性宽度」）。没连上过 Worker、总开关暂停报 `关`，和「即时对话」那格同一个口径；
  * 否则按固定顺序逐项写一个字：`开` 云端生成、完成时不通知，`通` 云端生成且完成时通知，`关` 本机生成，
- * 如 `日程开 人格通 梦境关`。每一段都取自字面量，存档里是什么都不会原样进上报。
+ * 如 `日程开 人格通 记忆开`。每一段都取自字面量，存档里是什么都不会原样进上报。
  */
 export function cloudGenSnapshotValue(global: FeatureSources['amsg2Global']): string {
     const live = isAmsg2GloballyEnabled(global) && Boolean(global.initializedAt && global.workerUrl?.trim());

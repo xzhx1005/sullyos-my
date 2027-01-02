@@ -1752,7 +1752,7 @@ var CLOUD_GEN_TTL_DAYS = 3;
 var cloudGenJobKey = (jobId) => `gen:${jobId}`;
 var CLOUD_GEN_PURPOSE_META_KEY = "amsgCloudGenPurpose";
 var CLOUD_GEN_TOTAL_TIMEOUT_MS = 6e5;
-var CLOUD_GEN_PURPOSES = ["schedule", "persona-sim"];
+var CLOUD_GEN_PURPOSES = ["schedule", "persona-sim", "memory-extract"];
 var isCloudGenPurpose = (value) => typeof value === "string" && CLOUD_GEN_PURPOSES.includes(value);
 var cloudGenSerializeKey = (charId, purpose) => `${charId}#${CLOUD_GEN_KIND}#${purpose}`;
 var isRole = (value) => value === "system" || value === "user" || value === "assistant";
@@ -13673,6 +13673,38 @@ var extractAppLockDirectives = (text2) => {
   };
 };
 
+// utils/charInviteParse.ts
+var MAX_NOTE = 120;
+var KEYWORDS = "CALL|\u6253\u7535\u8BDD|\u6765\u7535";
+var BRACKETED_RE = new RegExp(
+  `(\\[{1,2}|\u3010{1,2})\\s*(ACTION\\s*[:\uFF1A]\\s*)?(${KEYWORDS})\\s*(?:[:\uFF1A|\uFF5C]([^\\[\\]\u3010\u3011\\r\\n]{0,360}))?(?:\\]{1,2}|\u3011{1,2})`,
+  "giu"
+);
+var BARE_LINE_RE = new RegExp(
+  `^[ \\t]*ACTION[ \\t]*[:\uFF1A][ \\t]*(${KEYWORDS})[ \\t]*(?:[:\uFF1A|\uFF5C]([^\\r\\n]{0,360}))?$`,
+  "gimu"
+);
+var cleanField2 = (value, max) => Array.from(value.replace(/[|｜]/gu, "/").replace(/[[\]【】]/gu, "").replace(/\s+/gu, " ").trim()).slice(0, max).join("");
+var parseBody = (rest) => {
+  const note = cleanField2(rest, MAX_NOTE);
+  return { kind: "call", ...note ? { note } : {} };
+};
+var extractCharInviteDirectives = (text2) => {
+  const directives = [];
+  let malformedCount = 0;
+  const consume = (rest) => {
+    directives.push(parseBody(rest));
+    return "";
+  };
+  const cleaned = (text2 || "").replace(BRACKETED_RE, (whole, open2, prefix, _keyword, rest) => open2.length === 2 || prefix ? consume(rest ?? "") : whole).replace(BARE_LINE_RE, (_whole, _keyword, rest) => consume(rest ?? ""));
+  if (!directives.length && !malformedCount) return { cleanedText: text2 || "", directives, malformedCount };
+  return {
+    cleanedText: cleaned.replace(/[ \t]+\r?\n/gu, "\n").replace(/\n{3,}/gu, "\n\n").trim(),
+    directives,
+    malformedCount
+  };
+};
+
 // utils/contractDirective.ts
 function extractContractDirectives(input) {
   const actions = [];
@@ -13928,9 +13960,13 @@ function classifyLLMOutput(text2) {
     directives.push({ type: "change_schedule", time: d.startTime, activity: d.activity });
   }
   const lockParsed = extractAppLockDirectives(scheduleParsed.cleanedText);
-  const textAfterSchedule = lockParsed.cleanedText;
+  const inviteParsed = extractCharInviteDirectives(lockParsed.cleanedText);
+  const textAfterSchedule = inviteParsed.cleanedText;
   for (const d of lockParsed.directives) {
     directives.push(d.op === "lock" ? { type: "app_lock", kind: d.kind, target: d.target, minutes: d.minutes, ...d.note ? { note: d.note } : {} } : { type: "app_unlock", ...d.kind ? { kind: d.kind } : {}, ...d.target ? { target: d.target } : {} });
+  }
+  for (const { note } of inviteParsed.directives) {
+    directives.push({ type: "invite_call", ...note ? { note } : {} });
   }
   for (const spec of SIDE_EFFECT_TAGS) {
     const matches = Array.from(textAfterSchedule.matchAll(spec.re));
@@ -15154,7 +15190,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-17";
+var AMSG_BUNDLE_VERSION = "2027-01-02.1";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {

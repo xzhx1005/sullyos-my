@@ -20,16 +20,25 @@ describe('call preferences', () => {
       characterInitiative: false,
       voiceAutoPlay: true,
       idleNudgeEnabled: false,
+      proactiveCallDefault: false,
     });
     expect(parseCallPreferences(JSON.stringify({ voiceAutoPlay: false }))).toEqual({
       characterInitiative: true,
       voiceAutoPlay: false,
       idleNudgeEnabled: false,
+      proactiveCallDefault: false,
     });
     expect(parseCallPreferences(JSON.stringify({ idleNudgeEnabled: true }))).toEqual({
       characterInitiative: true,
       voiceAutoPlay: true,
       idleNudgeEnabled: true,
+      proactiveCallDefault: false,
+    });
+    expect(parseCallPreferences(JSON.stringify({ proactiveCallDefault: true }))).toEqual({
+      characterInitiative: true,
+      voiceAutoPlay: true,
+      idleNudgeEnabled: false,
+      proactiveCallDefault: true,
     });
   });
 

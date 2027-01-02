@@ -9,7 +9,7 @@ import { buildAmsgCapabilityRows, type AmsgCapabilityInput } from './amsgCapabil
 
 const healthy: AmsgCapabilityInput = {
   enabled: true, worker: 'ok', push: 'ok', cronPaused: false, instantOn: true, instantBlocked: '',
-  cloudGenOn: ['schedule', 'persona-sim'], cloudGenNotify: true, cloudGenSupport: 'supported',
+  cloudGenOn: ['schedule', 'persona-sim', 'memory-extract'], cloudGenNotify: true, cloudGenSupport: 'supported',
   scheduleChars: 2, awayChars: 1, dateChars: 1, mcpServers: 1,
 };
 const states = (input: AmsgCapabilityInput) => Object.fromEntries(buildAmsgCapabilityRows(input).map(row => [row.id, row.state]));
@@ -65,15 +65,16 @@ describe('buildAmsgCapabilityRows', () => {
     const rows = buildAmsgCapabilityRows(healthy);
     expect(rows.find(row => row.id === 'instant')?.label).toBe('私聊云端生成');
     expect(rows.map(row => row.id).slice(3, 5)).toEqual(['instant', 'cloudGen']);
-    expect(rows.find(row => row.id === 'cloudGen')?.label).toBe('云端生成（日程 / 人格模拟）');
+    expect(rows.find(row => row.id === 'cloudGen')?.label).toBe('云端生成（日程 / 人格模拟 / 记忆提取）');
   });
 
-  describe('云端生成（日程 / 人格模拟）', () => {
+  describe('云端生成（日程 / 人格模拟 / 记忆提取）', () => {
     const cloudGen = (input: Partial<AmsgCapabilityInput>) => buildAmsgCapabilityRows({ ...healthy, ...input }).find(row => row.id === 'cloudGen')!;
 
-    it('两项都关是灰色；部分开写出开了哪几项，全开不写', () => {
+    it('全关是灰色；部分开写出开了哪几项，全开不写', () => {
       expect(cloudGen({ cloudGenOn: [] })).toMatchObject({ state: 'off', note: '都在本机生成' });
       expect(cloudGen({ cloudGenOn: ['schedule'] })).toMatchObject({ state: 'ok', note: '已开：日程' });
+      expect(cloudGen({ cloudGenOn: ['schedule', 'persona-sim'] })).toMatchObject({ state: 'ok', note: '已开：日程 / 人格模拟' });
       expect(cloudGen({}).note).toBe('');
     });
 

@@ -38,7 +38,7 @@ import {
 } from './waterline';
 
 /** 从 localStorage 读取远程向量配置（避免在每个调用点都传参） */
-function getRemoteVectorConfig(): RemoteVectorConfig | undefined {
+export function getRemoteVectorConfig(): RemoteVectorConfig | undefined {
     try {
         const raw = localStorage.getItem('os_remote_vector_config');
         if (!raw) return undefined;
@@ -70,7 +70,7 @@ function getRerankConfig(): { baseUrl: string; apiKey: string; model: string; to
         };
     } catch { return undefined; }
 }
-import { extractMemoriesFromBuffer } from './extraction';
+import { buildExtractionRequest, extractMemoriesFromBuffer, splitExtractionMessages } from './extraction';
 import type { RelatedMemoryRef, PinnedMemoryRef } from './extraction';
 import { fetchRelatedMemoriesForExtraction, sampleSnippetsFromMessages, splitMessagesToSpikes } from './relatedMemories';
 import { getReceiptIdsInRange } from './recallReceipts';
@@ -1201,7 +1201,7 @@ export async function retrieveMemories(
  * 获取全局记忆宫殿 embedding 配置。
  * 优先使用全局配置（localStorage），如果没有则回退到角色级别配置。
  */
-function getEmbeddingConfig(charEmbeddingConfig?: any): EmbeddingConfig | null {
+export function getEmbeddingConfig(charEmbeddingConfig?: any): EmbeddingConfig | null {
     try {
         const raw = localStorage.getItem('os_memory_palace_config');
         if (raw) {
@@ -1835,6 +1835,8 @@ interface ExtractCoreResult {
     crossTimeLinks: { newMemoryId: string; existingMemoryId: string }[];
     eventBoxHints: import('./extraction').EventBoxHint[];
     corrections: { targetId: string; note: string }[];
+    /** 这份提取交给了云端（或已有一份在云端跑）：本轮到此为止，结果回来后由 extractionCloud 入库 */
+    handedToCloud?: true;
 }
 
 /**
@@ -1856,6 +1858,8 @@ async function extractAndStoreMemories(
     onProgress: ((stage: string) => void) | undefined,
     skipDedup: boolean,
     requireAllBatches: boolean = false,
+    /** 日常自动提取才给：允许把提取请求交给云端代跑。waterline / snapshotAt 是读缓冲区那一刻的水位和时间 */
+    cloud?: { waterline: number; snapshotAt: number },
 ): Promise<ExtractCoreResult> {
         // 5. 构建精简上下文：角色档案 + 用户档案 + 相关已有记忆
         let charContext = '';
@@ -1944,8 +1948,8 @@ async function extractAndStoreMemories(
         // 6. 收集当前便利贴（供 LLM 判断是否需要提前摘除）
         const now = Date.now();
         const allCharNodes = await MemoryNodeDB.getByCharId(charId);
-        const pinnedRefs: PinnedMemoryRef[] = allCharNodes
-            .filter(n => n.pinnedUntil && n.pinnedUntil > now)
+        const pinnedNodes = allCharNodes.filter(n => n.pinnedUntil && n.pinnedUntil > now);
+        const pinnedRefs: PinnedMemoryRef[] = pinnedNodes
             .map(n => ({ id: n.id, content: n.content.slice(0, 80) }));
 
         // 7. LLM 提取记忆 — 大缓冲区分批处理（每批 ~250 条消息）
@@ -1954,6 +1958,20 @@ async function extractAndStoreMemories(
         const chunks: Message[][] = [];
         for (let i = 0; i < toProcess.length; i += CHUNK_SIZE) {
             chunks.push(toProcess.slice(i, i + CHUNK_SIZE));
+        }
+
+        // 切完多于一份时只交最前面那一份，其余的等它入库、水位前进之后，由后面的日常触发接着交。
+        // 同一角色的提取在云端同时只能有一份在跑；每一份独立落袋，切走不丢；按顺序走，进度不会跳过中间一份。
+        if (cloud) {
+            const [firstPart] = splitExtractionMessages(toProcess, charName, userName || '用户');
+            const { submitExtractionToCloud } = await import('./extractionCloud');
+            const handedToCloud = await submitExtractionToCloud({
+                request: buildExtractionRequest(firstPart, charId, charName, charContext, userName, relatedMemoryRefs, pinnedRefs),
+                pinnedNodes, charName, userName, llmConfig, ...cloud,
+            });
+            if (handedToCloud) {
+                return { stored: 0, skipped: 0, memories: [], batches: [], crossTimeLinks: [], eventBoxHints: [], corrections: [], handedToCloud };
+            }
         }
 
         console.log(`🏰 [Pipeline] 开始提取记忆：${toProcess.length} 条消息，分 ${chunks.length} 批（每批 ~${CHUNK_SIZE} 条）`);
@@ -2055,7 +2073,7 @@ async function extractAndStoreMemories(
  * 从 processNewMessages 抽出，自动路径与手动路径共用。每一步独立 try/catch，
  * 失败不影响已保存的记忆。
  */
-async function applyMemorySideEffects(
+export async function applyMemorySideEffects(
     charId: string,
     charName: string,
     memories: import('./types').MemoryNode[],
@@ -2214,6 +2232,11 @@ export async function processNewMessages(
     processingLocks.add(charId);
 
     try {
+        // 上一次云端提取回来的结果，先在本机入库再继续读水位和缓冲区。
+        // 没处理成（向量接口不通等）就这一轮先跳过，结果留着下次再来。
+        const { settlePendingExtraction } = await import('./extractionCloud');
+        if (!(await settlePendingExtraction(charId))) return makeSkipResult('lock');
+
         // 1. 加载全部消息（含已处理的），计算热区和缓冲区
         //    过滤：保留任何有语义的消息类型（文字、带转写的语音、卡片、系统事件等），
         //    只排除纯视觉资源和无转写的纯音频，避免 URL / base64 污染 LLM。
@@ -2317,10 +2340,16 @@ export async function processNewMessages(
         //       skipDedup=true：聊天总结里"上周担心工作 / 这周担心工作"cosine 完全可能 > 0.9
         //       但是两件不同时间的事，cosine 去重会精准误杀；而 high-water-mark 已保证
         //       消息不会被重复处理，去重在这条路径上收益小、误伤大。
+        // 日常自动提取才交云端；手动一键存入、强制整理和手动维护步都留在本机。
+        const cloudContext = (!force && !drainBuffer && !options.manualMaintenanceStep)
+            ? { waterline: lastProcessedId, snapshotAt: Date.now() }
+            : undefined;
         const core = await extractAndStoreMemories(
             toProcess, charId, charName, embeddingConfig, llmConfig, userName, onProgress, true,
             true, // A failed batch must never be hidden by another batch's successful waterline advance.
+            cloudContext,
         );
+        if (core.handedToCloud) return makeSkipResult('lock');
 
         if (core.memories.length === 0) {
             const allBatchesSucceeded = core.batches.length > 0 && core.batches.every(batch => batch.ok);

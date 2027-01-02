@@ -150,6 +150,7 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { Capacitor } from '@capacitor/core';
 import { formatBytes } from '../utils/format';
 import { isBenignApplicationConsoleMessage } from '../utils/applicationConsole';
+import type { CallRequest } from '../utils/charInviteCard';
 
 import { initLocalStorageMirror, snapshotLocalStorageMirror } from '../utils/lsMirror';
 import { setReliableMemoryPalaceHighWaterMark } from '../utils/memoryPalace/highWaterMark';
@@ -533,8 +534,8 @@ interface OSContextType {
   handleBack: () => void;
 
   // Call Suspend
-  suspendedCall: { charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[] } | null;
-  suspendCall: (info: { charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[] }) => void;
+  suspendedCall: { charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[]; answeredRequest?: CallRequest | null } | null;
+  suspendCall: (info: { charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[]; answeredRequest?: CallRequest | null }) => void;
   resumeCall: () => void;
   clearSuspendedCall: () => void;
 
@@ -549,6 +550,11 @@ interface OSContextType {
   dateAutoStartCharId: string | null;
   openDateWithChar: (charId: string) => void;
   consumeDateAutoStart: () => void;
+
+  // 接听角色来电或回拨：电话页挂载时取走，直接接通
+  callRequest: CallRequest | null;
+  startCallWithChar: (request: CallRequest) => void;
+  consumeCallRequest: () => void;
 
   // 自定义 App（docs/custom-apps.md）：运行页按这个标识取包；不是自定义 App 时为 null 或上一次打开的那个
   activeCustomAppId: string | null;
@@ -1085,12 +1091,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const backHandlerRef = useRef<(() => boolean) | null>(null);
 
   // Call Suspend
-  const [suspendedCall, setSuspendedCall] = useState<{ charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[] } | null>(null);
+  const [suspendedCall, setSuspendedCall] = useState<{ charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[]; answeredRequest?: CallRequest | null } | null>(null);
   const [suspendedDate, setSuspendedDate] = useState<SuspendedDate | null>(null);
   const suspendedDateRef = useRef(suspendedDate);
   suspendedDateRef.current = suspendedDate;
   // 聊天「见面」按钮 → 见面：记录目标角色，DateApp 挂载后消费一次并自动进入见面
   const [dateAutoStartCharId, setDateAutoStartCharId] = useState<string | null>(null);
+  const [callRequest, setCallRequest] = useState<CallRequest | null>(null);
   const [activeCustomAppId, setActiveCustomAppId] = useState<string | null>(null);
   const [customAppLaunch, setCustomAppLaunch] = useState<CustomAppLaunch | null>(null);
   const [appManagerFocusId, setAppManagerFocusId] = useState<string | null>(null);
@@ -5804,6 +5811,18 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     setActiveApp(AppID.Date);
   };
   const consumeDateAutoStart = () => setDateAutoStartCharId(null);
+  // 接听角色来电、回拨未接来电：打开电话页并直接接通
+  const startCallWithChar = (request: CallRequest) => {
+    if (suspendedCall) { addToast('请先结束当前通话', 'info'); return; }
+    // 电话 App 被锁时不留请求，锁到期后要重新点一次才接通
+    setCallRequest(findAppLock(readAppLocks(), 'app', AppID.Call, Date.now()) ? null : request);
+    setActiveApp(AppID.Call);
+  };
+  const consumeCallRequest = () => setCallRequest(null);
+  // 页面没能挂载（加载失败、被锁）就离开的，请求作废：否则下次打开电话时会自己接通
+  useEffect(() => {
+    if (activeApp !== AppID.Call) consumeCallRequest();
+  }, [activeApp]);
   const openCustomApp = (id: string, launch?: CustomAppLaunch) => {
     if (!packageHas('customApps')) return;
     setActiveCustomAppId(id);
@@ -5827,7 +5846,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const consumeAppManagerFocus = () => { setAppManagerFocusId(null); setAppManagerInstallPackage(null); };
   const unlock = () => setIsLocked(false);
 
-  const suspendCall = (info: { charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[] }) => {
+  const suspendCall = (info: { charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[]; answeredRequest?: CallRequest | null }) => {
     setSuspendedCall(info);
     setActiveApp(AppID.Launcher);
   };
@@ -5974,6 +5993,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     dateAutoStartCharId,
     openDateWithChar,
     consumeDateAutoStart,
+    callRequest,
+    startCallWithChar,
+    consumeCallRequest,
     activeCustomAppId,
     customAppLaunch,
     openCustomApp,

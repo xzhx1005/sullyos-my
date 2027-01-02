@@ -455,39 +455,38 @@ function extractionFailureReport(
     });
 }
 
+/** 拼好的一次提取请求（本机直连和云端代跑共用同一份 prompt/参数/解析现场）。 */
+export interface ExtractionRequest {
+    messages: { role: 'system' | 'user'; content: string }[];
+    params: { temperature: number; max_tokens: number; stream: false };
+    parse: ExtractionParseContext;
+}
+
+/** 解析提取结果需要知道的现场；云端落地时从提交时存下的上下文恢复，不重新读设置。 */
+export interface ExtractionParseContext {
+    charId: string;
+    messages: Message[];
+    relatedMemories?: RelatedMemoryRef[];
+    pinnedMemories?: PinnedMemoryRef[];
+    includeEntities: boolean;
+    linkDates: boolean;
+    /** 决定第 i 条记忆的 id；不给就用随机 id。云端落地用任务号定 id，重试不会重复入库。 */
+    memoryId?: (index: number) => string;
+}
+
 /**
- * 从消息缓冲区直接提取记忆节点。
- * 用于缓冲区机制：积累的聊天消息达到阈值后，一次 LLM 调用提取记忆。
- *
- * @param relatedMemories 向量检索命中的已有记忆，供 LLM 判断跨时间事件关联（搭便车，不额外调用）
- * @param pinnedMemories 当前生效的便利贴，供 LLM 判断是否应提前摘除（搭便车）
+ * 照本机直连的样子拼好提取请求：系统提示词、对话正文、采样参数，以及解析时需要的现场。
+ * 不碰网络、不读库，纯函数（除了读当前功能开关快照）。
  */
-export async function extractMemoriesFromBuffer(
+export function buildExtractionRequest(
     messages: Message[],
     charId: string,
     charName: string,
-    llmConfig: LightLLMConfig,
-    charContext?: string,
-    userName?: string,
+    charContext: string | undefined,
+    userName: string | undefined,
     relatedMemories?: RelatedMemoryRef[],
     pinnedMemories?: PinnedMemoryRef[],
-): Promise<BufferExtractionResult> {
-    if (messages.length === 0) return { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
-
-    const batches = splitExtractionMessages(messages, charName, userName || '用户');
-    if (batches.length > 1) {
-        const result: BufferExtractionResult = { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
-        for (const batch of batches) {
-            const next = await extractMemoriesFromBuffer(batch, charId, charName, llmConfig, charContext, userName, relatedMemories, pinnedMemories);
-            result.memories.push(...next.memories);
-            result.crossTimeLinks.push(...next.crossTimeLinks);
-            result.eventBoxHints.push(...next.eventBoxHints);
-            result.unpinIds.push(...next.unpinIds);
-            result.corrections.push(...next.corrections);
-        }
-        return result;
-    }
-
+): ExtractionRequest {
     const includeEntities = readRecallRuntimeSnapshot().featureFlagsSnapshot.recallRouter;
     const linkDates = relativeTimeEnabled();
     const userLabel = userName || '用户';
@@ -497,15 +496,11 @@ export async function extractMemoriesFromBuffer(
         ? `\n## 你的人设（供参考，帮助你理解对话中的关系和角色定位）\n${charContext}\n`
         : '';
 
-    // 构建已有记忆引用块（带 O-编号，供 LLM 输出 relatedTo）
     const hasRelated = relatedMemories && relatedMemories.length > 0;
-    const relatedBlock = hasRelated
-        ? buildRelatedMemoriesBlock(relatedMemories!)
-        : '';
+    const relatedBlock = hasRelated ? buildRelatedMemoriesBlock(relatedMemories!) : '';
     const relatedToRule = hasRelated ? buildRelatedToRule() : '';
     const relatedToFormat = hasRelated ? buildRelatedToFormatHint() : '';
 
-    // 便利贴摘除判断
     const hasPinned = pinnedMemories && pinnedMemories.length > 0;
     const pinnedBlock = hasPinned
         ? `\n## 当前便利贴（如果对话内容表明某条便利贴已失效，在输出末尾用 unpin 标注）\n${
@@ -546,6 +541,105 @@ date 必填，按该记忆实际发生当天填（参考消息行首的时间戳
 pinDays 仅在需要置顶时才写，大多数记忆不需要。
 如果对话过于琐碎无值得记忆的内容，返回空数组 []。`;
 
+    return {
+        messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: `对话内容：\n${conversationText}` },
+        ],
+        params: { temperature: 0.4, max_tokens: 12000, stream: false },
+        parse: { charId, messages, relatedMemories, pinnedMemories, includeEntities, linkDates },
+    };
+}
+
+/**
+ * 把模型回复解析成记忆节点和关联/摘除/纠正指令。
+ * 本机直连和云端代跑的结果都走这里；格式不对、输出被截断时抛错，调用方按失败处理。
+ */
+export function parseExtractionResponse(
+    response: { choices?: Array<{ message?: { content?: string }; finish_reason?: string | null }> },
+    ctx: ExtractionParseContext,
+): BufferExtractionResult {
+    const { charId, messages, relatedMemories, pinnedMemories, includeEntities, linkDates } = ctx;
+    const reply = response.choices?.[0]?.message?.content || '';
+    if (['length', 'max_tokens'].includes(response.choices?.[0]?.finish_reason || '')) {
+        throw new Error('记忆提取输出被截断，请降低每批原文数量后重试');
+    }
+    const parsed = safeParseJsonArray(reply);
+    if (parsed.length === 0 && !/^\s*(?:```(?:json)?\s*)?\[\s*\]\s*(?:```)?\s*$/i.test(reply)) {
+        throw new Error('记忆提取未返回有效 JSON，原文保留，请重试');
+    }
+
+    const firstTs = messages[0]?.timestamp;
+    const lastTs = messages[messages.length - 1]?.timestamp;
+    const d1 = (firstTs != null && firstTs > 0) ? new Date(firstTs) : new Date();
+    const d2 = (lastTs != null && lastTs > 0) ? new Date(lastTs) : d1;
+    const fmt = (d: Date) => `${d.getMonth() + 1}/${d.getDate()}`;
+    const batchLabel = fmt(d1) === fmt(d2) ? fmt(d1) : `${fmt(d1)}-${fmt(d2)}`;
+
+    const memories = parseMemoryNodesFromBuffer(parsed, charId, messages, batchLabel, includeEntities, linkDates);
+    if (ctx.memoryId) memories.forEach((memory, index) => { memory.id = ctx.memoryId!(index); });
+
+    const hasRelated = !!relatedMemories && relatedMemories.length > 0;
+    const { crossTimeLinks, eventBoxHints } = parseRelatedToAndHints(parsed, memories, hasRelated ? relatedMemories! : []);
+
+    const unpinIds: string[] = [];
+    if (pinnedMemories && pinnedMemories.length > 0) {
+        for (const item of parsed) {
+            if (item.unpin && typeof item.unpin === 'string') {
+                const idx = parseInt(item.unpin.replace(/^P/i, ''), 10);
+                if (idx >= 0 && idx < pinnedMemories.length) unpinIds.push(pinnedMemories[idx].id);
+            }
+        }
+    }
+
+    const corrections: { targetId: string; note: string }[] = [];
+    if (hasRelated) {
+        for (const item of parsed) {
+            if (!item || typeof item.correct !== 'string') continue;
+            const note = typeof item.note === 'string' ? item.note.trim() : '';
+            if (!note) continue;
+            const idx = parseInt(item.correct.replace(/^O/i, ''), 10);
+            if (idx >= 0 && idx < relatedMemories!.length) corrections.push({ targetId: relatedMemories![idx].id, note });
+        }
+    }
+
+    return { memories, crossTimeLinks, eventBoxHints, unpinIds, corrections };
+}
+
+/**
+ * 从消息缓冲区直接提取记忆节点。
+ * 用于缓冲区机制：积累的聊天消息达到阈值后，一次 LLM 调用提取记忆。
+ *
+ * @param relatedMemories 向量检索命中的已有记忆，供 LLM 判断跨时间事件关联（搭便车，不额外调用）
+ * @param pinnedMemories 当前生效的便利贴，供 LLM 判断是否应提前摘除（搭便车）
+ */
+export async function extractMemoriesFromBuffer(
+    messages: Message[],
+    charId: string,
+    charName: string,
+    llmConfig: LightLLMConfig,
+    charContext?: string,
+    userName?: string,
+    relatedMemories?: RelatedMemoryRef[],
+    pinnedMemories?: PinnedMemoryRef[],
+): Promise<BufferExtractionResult> {
+    if (messages.length === 0) return { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
+
+    const batches = splitExtractionMessages(messages, charName, userName || '用户');
+    if (batches.length > 1) {
+        const result: BufferExtractionResult = { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
+        for (const batch of batches) {
+            const next = await extractMemoriesFromBuffer(batch, charId, charName, llmConfig, charContext, userName, relatedMemories, pinnedMemories);
+            result.memories.push(...next.memories);
+            result.crossTimeLinks.push(...next.crossTimeLinks);
+            result.eventBoxHints.push(...next.eventBoxHints);
+            result.unpinIds.push(...next.unpinIds);
+            result.corrections.push(...next.corrections);
+        }
+        return result;
+    }
+
+    const request = buildExtractionRequest(messages, charId, charName, charContext, userName, relatedMemories, pinnedMemories);
     const responseInfo: LlmResponseInfo = {};
     try {
         const data = await safeFetchJson(
@@ -559,84 +653,21 @@ pinDays 仅在需要置顶时才写，大多数记忆不需要。
                 },
                 body: JSON.stringify({
                     model: llmConfig.model,
-                    messages: [
-                        { role: 'system', content: systemPrompt },
-                        { role: 'user', content: `对话内容：\n${conversationText}` },
-                    ],
-                    temperature: 0.4,
+                    messages: request.messages,
+                    temperature: request.params.temperature,
                     // 12000 比 16000 留余量：避免 LLM 顶满 cap 导致 JSON 输出被 truncate
                     // buffer 路径 pipeline 上层 CHUNK_SIZE=250 已经在切分 → 单 call 输出可控
-                    max_tokens: 12000,
-                    stream: false,
+                    max_tokens: request.params.max_tokens,
+                    stream: request.params.stream,
                 }),
             },
             2, 180_000, { appId: 'memorypalace', appName: '记忆宫殿', charId, charName, purpose: '记忆提取' }
         );
 
         responseInfo.bodyRead = true;
-        const reply = data.choices?.[0]?.message?.content || '';
-        if (['length', 'max_tokens'].includes(data.choices?.[0]?.finish_reason)) {
-            throw new Error('记忆提取输出被截断，请降低每批原文数量后重试');
-        }
-        const parsed = safeParseJsonArray(reply);
-
-        if (parsed.length === 0 && !/^\s*(?:```(?:json)?\s*)?\[\s*\]\s*(?:```)?\s*$/i.test(reply)) {
-            throw new Error('记忆提取未返回有效 JSON，原文保留，请重试');
-        }
-
-        console.log(`🏰 [Extraction] 缓冲区提取完成：从 ${messages.length} 条消息中提取 ${parsed.length} 条记忆`);
-
-        // 生成日期标签
-        const firstTs = messages[0]?.timestamp;
-        const lastTs = messages[messages.length - 1]?.timestamp;
-        const d1 = (firstTs != null && firstTs > 0) ? new Date(firstTs) : new Date();
-        const d2 = (lastTs != null && lastTs > 0) ? new Date(lastTs) : d1;
-        const fmt = (d: Date) => `${d.getMonth() + 1}/${d.getDate()}`;
-        const batchLabel = fmt(d1) === fmt(d2) ? fmt(d1) : `${fmt(d1)}-${fmt(d2)}`;
-
-        const memories = parseMemoryNodesFromBuffer(parsed, charId, messages, batchLabel, includeEntities, linkDates);
-
-        // 解析跨时间关联（→ EventBox 绑定信号）+ eventName/eventTags 提示
-        const { crossTimeLinks, eventBoxHints } = parseRelatedToAndHints(
-            parsed, memories, hasRelated ? relatedMemories! : [],
-        );
-
-        // 解析便利贴摘除指令：{ "unpin": "P0" } → 真实 ID
-        const unpinIds: string[] = [];
-        if (hasPinned) {
-            for (const item of parsed) {
-                if (item.unpin && typeof item.unpin === 'string') {
-                    const idx = parseInt(item.unpin.replace(/^P/i, ''), 10);
-                    if (idx >= 0 && idx < pinnedMemories!.length) {
-                        unpinIds.push(pinnedMemories![idx].id);
-                    }
-                }
-            }
-            if (unpinIds.length > 0) {
-                console.log(`📌 [Extraction] LLM 建议摘除 ${unpinIds.length} 条便利贴`);
-            }
-        }
-
-        // 解析纠正指令：{ "correct": "O0", "note": "实情是..." } → 真实 ID
-        // 仅在有 relatedMemories 时才有意义（O 编号必须能解析回真节点 id）
-        const corrections: { targetId: string; note: string }[] = [];
-        if (hasRelated) {
-            for (const item of parsed) {
-                if (!item || typeof item.correct !== 'string') continue;
-                const note = typeof item.note === 'string' ? item.note.trim() : '';
-                if (!note) continue;
-                const idx = parseInt(item.correct.replace(/^O/i, ''), 10);
-                if (idx >= 0 && idx < relatedMemories!.length) {
-                    corrections.push({ targetId: relatedMemories![idx].id, note });
-                }
-            }
-            if (corrections.length > 0) {
-                console.log(`✏️ [Extraction] LLM 标记 ${corrections.length} 条纠正：${corrections.map(c => c.targetId.slice(0, 12) + '…').join(', ')}`);
-            }
-        }
-
-        return { memories, crossTimeLinks, eventBoxHints, unpinIds, corrections };
-
+        const result = parseExtractionResponse(data, request.parse);
+        console.log(`🏰 [Extraction] 缓冲区提取完成：从 ${messages.length} 条消息中提取 ${result.memories.length} 条记忆`);
+        return result;
     } catch (err) {
         console.error(extractionFailureReport(llmConfig, responseInfo, messages.length, charName, err));
         throw err;

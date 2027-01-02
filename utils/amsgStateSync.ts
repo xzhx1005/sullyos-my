@@ -49,6 +49,8 @@ import { trackEvent } from './analytics';
 import { AMSG_OWNER_CONFLICT_EVENT } from './amsgOwnerReconcile';
 import { DB } from './db';
 import { APP_LOCKS_CHANGED_EVENT } from './appLock';
+import { PROACTIVE_CALL_DEFAULT_CHANGED_EVENT } from './callPreferences';
+import { CHAR_INVITE_SETTLED_EVENT } from './charInviteCard';
 import { allSpaceCharacters } from './userSpaceCloudSettings';
 
 /** 失败重试的退避起点，逐次翻倍（30s → 60s → 120s）。 */
@@ -268,6 +270,38 @@ const onAppLocksChanged = async () => {
 };
 // 只听本页的写入，不听 storage 事件：写锁的那个标签页自己会打脏（同其他打脏点，不跨标签页转发）。
 if (typeof window !== 'undefined') window.addEventListener(APP_LOCKS_CHANGED_EVENT, () => { void onAppLocksChanged(); });
+
+/** 来电卡片状态变了（接听 / 拒接 / 回拨）：聊天记录里的那句话随之变了，重打这个角色的快照。 */
+const onInviteSettled = async (charId: string) => {
+  try {
+    const [characters, userProfile, groups] = await Promise.all([DB.getAllCharacters(), DB.getUserProfile(), DB.getGroups()]);
+    if (!userProfile) return;
+    const char = characters.find((item) => item.id === charId);
+    if (!char) return;
+    const { loadRealtimeConfigFromLocalStorage } = await import('./activeMsgRuntime');
+    markAmsgStateDirty({ char, userProfile, groups, realtimeConfig: loadRealtimeConfigFromLocalStorage() });
+  } catch (error) {
+    console.warn(`${HEADER} 来电状态变化后没能给云端快照打脏`, error);
+  }
+};
+/** 默认允许主动来电变了：只有跟随默认的角色需要重传。 */
+const onProactiveCallDefaultChanged = async () => {
+  try {
+    const [characters, userProfile, groups] = await Promise.all([DB.getAllCharacters(), DB.getUserProfile(), DB.getGroups()]);
+    if (!userProfile) return;
+    const targets = characters.filter((char) => !char.proactiveCall);
+    if (targets.length === 0) return;
+    const { loadRealtimeConfigFromLocalStorage } = await import('./activeMsgRuntime');
+    const realtimeConfig = loadRealtimeConfigFromLocalStorage();
+    for (const char of targets) markAmsgStateDirty({ char, userProfile, groups, realtimeConfig });
+  } catch (error) {
+    console.warn(`${HEADER} 默认主动来电变化后没能给云端快照打脏`, error);
+  }
+};
+if (typeof window !== 'undefined') {
+  window.addEventListener(CHAR_INVITE_SETTLED_EVENT, (event) => { void onInviteSettled((event as CustomEvent<string>).detail); });
+  window.addEventListener(PROACTIVE_CALL_DEFAULT_CHANGED_EVENT, () => { void onProactiveCallDefaultChanged(); });
+}
 
 /**
  * 把没传上去的快照放回待传队列。

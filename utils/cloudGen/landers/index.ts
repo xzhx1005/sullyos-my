@@ -8,6 +8,7 @@ import type { CloudGenLander, CloudGenPurpose } from '../types';
 const LOADERS: Partial<Record<CloudGenPurpose, () => Promise<{ lander: CloudGenLander }>>> = {
   schedule: () => import('./schedule'),
   'persona-sim': () => import('./personaSim'),
+  'memory-extract': () => import('./memoryExtract'),
 };
 
 export const loadCloudGenLander = async (purpose: CloudGenPurpose): Promise<CloudGenLander> => {

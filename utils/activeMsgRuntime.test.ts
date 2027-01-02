@@ -199,7 +199,7 @@ describe('purgeInboxArtifacts（走真库）', () => {
 
   it('一条都没写过 → 删 0 条，也不报错（首次处理走的就是这条）', async () => {
     await expect(purgeInboxArtifacts({ charId: 'char-empty', messageId: 'msg_x' } as any))
-      .resolves.toEqual({ removed: 0, evidence: 0 });
+      .resolves.toEqual({ removed: 0, evidence: 0, invited: false });
   });
 
   // 副作用产物跟正文气泡带着同一个 activeMsg2.messageId（chatParser 落库时统一挂的）。

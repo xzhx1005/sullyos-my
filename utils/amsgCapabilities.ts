@@ -42,7 +42,7 @@ export interface AmsgCapabilityInput {
   instantOn: boolean;
   /** 私聊云端生成开着但被挡住的原因（Worker 不支持等），没有为空 */
   instantBlocked: string;
-  /** 「云端生成」开着的功能（日程 / 人格模拟） */
+  /** 「云端生成」开着的功能（日程 / 人格模拟 / 记忆提取） */
   cloudGenOn: CloudGenPurpose[];
   /** 开着的功能里有没有打开「完成时通知」的。只有这一项要靠推送。 */
   cloudGenNotify: boolean;
@@ -60,7 +60,7 @@ const LABELS: Record<AmsgCapabilityId, string> = {
   push: '这台设备的通知',
   schedule: '定时主动消息',
   instant: '私聊云端生成',
-  cloudGen: '云端生成（日程 / 人格模拟）',
+  cloudGen: '云端生成（日程 / 人格模拟 / 记忆提取）',
   away: '离开后消息',
   date: '见面离开提醒',
   mcp: '后台调用 MCP 工具',

@@ -11,6 +11,7 @@
  * 抽到这里后单点维护。
  */
 
+import { charInviteContextText } from './charInviteCard';
 import { formatContractCardForContext } from './contractCard';
 import type { Message, Emoji } from '../types';
 import { formatQixiEventCardForContext, tryParseQixiEventChatCard } from './qixiChatCard';
@@ -103,6 +104,7 @@ export function normalizeMessageContent(
     const type = msg.type as string;
     if (type === 'contract_card') return msg.metadata?.contractCard
         ? formatContractCardForContext(msg.metadata.contractCard, undefined, charName, userName) : '[时光契约卡片]';
+    if (type === 'invite_card') return charInviteContextText(msg, charName, userName);
     if (type === 'friend_feed_share_card') return msg.metadata?.friendFeedShare
         ? friendFeedShareContext(msg.metadata.friendFeedShare,msg.charId)+(msg.metadata.friendFeedShare.imagesEnabled&&typeof msg.metadata.visionDescription==='string'?'\n配图描述（仅材料）：'+msg.metadata.visionDescription:'')
         : msg.content || '[分享的帖子内容不可用]';

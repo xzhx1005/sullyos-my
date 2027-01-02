@@ -79,6 +79,8 @@ import { listLockableApps, type AppLockExecResult } from './appLock';
 import { applyAppLockDirectives } from './appLockActions';
 import { trackAppLockResults } from './appLockAnalytics';
 import { extractAppLockDirectives, formatAppLockTag, type AppLockKind } from './appLockParse';
+import { extractCharInviteDirectives, formatCharInviteTag, type CharInviteDirective } from './charInviteParse';
+import { deliverCharInvites } from './charInvites';
 import {consumeFriendFeedMainReply} from './friendFeedMain';
 import { buildDuplicateToolMessage, buildToolResultMessage, neverRan, toolCallFingerprint, type ToolCallRecord } from './agenticToolFeedback';
 import { TOOL_ROUND_PLACEHOLDER } from './amsg2ToolLoop';
@@ -300,6 +302,7 @@ export type PostProcessDirective =
     // 应用内锁：字段同 appLockParse 的 AppLockDirective，拼回标签时交给 formatAppLockTag。
     | { type: 'app_lock'; kind: AppLockKind; target: string; minutes: number; note?: string }
     | { type: 'app_unlock'; kind?: AppLockKind; target?: string }
+    | { type: 'invite_call'; note?: string }
     | { type: 'schedule_message'; time: string; text: string }
     // song 是主动消息 2.0 的定时路径后补的「角色说的是哪首歌」（见 chatParser 的
     // FrozenMusicSong）；标签里只有歌单名带不动它，所以单独走 directive 字段。
@@ -372,6 +375,9 @@ function reconstructDirectiveTags(directives: PostProcessDirective[] | undefined
                 break;
             case 'app_unlock':
                 parts.push(formatAppLockTag({ op: 'unlock', kind: d.kind, target: d.target }));
+                break;
+            case 'invite_call':
+                parts.push(formatCharInviteTag({ kind: 'call', note: d.note }));
                 break;
             case 'music_action': {
                 const tail = d.args && d.args.length > 0 ? `|${d.args.join('|')}` : '';
@@ -1268,10 +1274,17 @@ export async function applyAssistantPostProcessing(
      * 一轮正文的副作用与展示。aiContent 是这一轮的正文；回连标签在这里只剥不执行。
      * isLastRound 决定这一轮没话时补不补一句。
      */
+    const pendingInvites: CharInviteDirective[] = [];
+    let malformedInvites = 0;
     const processRoundText = async (roundThinkingChain: string | null, isLastRound: boolean): Promise<void> => {
         // 应用锁排在这一轮所有副作用的最前面：下面的小红书卡片也带继承标记、先于正文落库，
         // 锁排在它后面的话，卡片落库后中断，重试会当成副作用已跑完、不再重放，锁就丢了。
         aiContent = await replyStep(async () => consumeAppLocks(aiContent));
+        // 来电先收着，整条回复说完再发（见循环后面的 deliverCharInvites）。
+        const invites = extractCharInviteDirectives(aiContent);
+        aiContent = invites.cleanedText;
+        pendingInvites.push(...invites.directives);
+        malformedInvites += invites.malformedCount;
         // 聊天生图：标签先摘掉——主链路要拿这段描述去画图，不能让它进气泡
         // （sanitize 里也登记了 GEN_IMAGE，那是给重 roll / 格式校对这类不走本链路的兜底）。
         // 真正画图和落库排在正文之后（见 Step 7）：正文先到，图慢慢来。
@@ -2049,5 +2062,20 @@ export async function applyAssistantPostProcessing(
             diaryCarry = '';
         }
         roundThinkingChain = extractThinkingChain(roundData);
+    }
+
+    // 排在所有气泡后面：角色先把话说完，电话才响，卡片也接在那句话下面。
+    // 云端回复中断重试时，它不跟着别的副作用一起跳过（activeMsgRuntime.prepareInboxRetry）。
+    if (pendingInvites.length || malformedInvites) {
+        await replyStep(async () => deliverCharInvites({
+            char,
+            directives: pendingInvites,
+            malformedCount: malformedInvites,
+            // 来电按这条消息说出口的时刻判断还响不响；本机生成的刚说完，就是现在
+            spokenAt: skipSecondPassLLM ? utteranceAt.getTime() : Date.now(),
+            fromCloud: !!skipSecondPassLLM,
+            save: card => persistMessage({ ...card, charId: char.id, role: 'assistant', metadata: { ...(mcdInheritMeta || {}), ...card.metadata } }),
+        }));
+        setMessages(await replyStep(readRefreshTail));
     }
 }
